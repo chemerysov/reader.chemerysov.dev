@@ -217,7 +217,7 @@ export function App() {
 
   return (
     <TooltipProvider>
-      <div className="flex h-svh flex-col">
+      <div className="flex h-screen flex-col supports-[height:1svh]:h-svh">
         <header className="flex h-11 shrink-0 items-center justify-between border-b px-3">
           <div className="flex items-center gap-2 px-1 text-[13px] font-medium">
             <Logo />
@@ -346,6 +346,17 @@ export function App() {
             onSpeed={(speed) => player.setSpeed(speed)}
           />
         </main>
+        <footer className="flex h-7 shrink-0 items-center border-t px-4 text-[11px] text-muted-foreground">
+          {/* A new tab, so that the text pasted here stays. */}
+          <a
+            href="https://chemerysov.dev"
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-foreground"
+          >
+            Created by Andrii Chemerysov
+          </a>
+        </footer>
       </div>
     </TooltipProvider>
   )

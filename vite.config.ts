@@ -37,6 +37,11 @@ export default defineConfig({
     strictPort: true,
     headers: { ...isolation, ...policy },
   },
+  build: {
+    // Browsers back to March 2022, the first with cascade layers. An older one
+    // drops a color or a width range it does not know, which breaks the page.
+    cssTarget: ["chrome99", "edge99", "firefox97", "safari15.4", "ios15.4"],
+  },
   worker: {
     format: "es",
     plugins: () => [ortMemory(), notices.worker],
