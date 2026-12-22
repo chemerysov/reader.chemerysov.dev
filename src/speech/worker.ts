@@ -9,7 +9,7 @@ import {
   releaseAll,
   type Runtime,
 } from "./engines/engine"
-import { areKept, filesOf, type Setup } from "./files"
+import { areKept, DownloadError, filesOf, type Setup } from "./files"
 import { detectLanguage } from "./detect"
 import type { Language } from "./languages"
 import type { FromWorker, Preferences, ToWorker } from "./messages"
@@ -154,10 +154,10 @@ async function prepare(
     if (stop.signal.aborted) {
       return null
     }
-    console.error(error)
     await releaseAll()
-    if (setup.device === "webgpu") {
+    if (setup.device === "webgpu" && !(error instanceof DownloadError)) {
       // Not every graphics card runs every model; the processor does.
+      console.warn(error)
       offCard.add(setup.model)
       return await prepare({ ...setup, device: "wasm" }, download)
     }

@@ -142,6 +142,7 @@ export class SpeechPlayer {
   #generating: number | null = null
   #nextStartTime = 0
   #playback = new AbortController()
+  #latency = 0
   #detections = new Map<number, (language: Language) => void>()
   #detectionId = 0
 
@@ -226,7 +227,18 @@ export class SpeechPlayer {
     }
     this.#reading = { text, end: span?.end ?? text.length }
     this.#session++
-    this.#update({ pending: true, error: null, sample, finished: false })
+    this.#update({
+      // With the voice loaded, the reading is under way at once, though its
+      // first sound is still being made.
+      status: this.#state.status === "ready" ? "playing" : this.#state.status,
+      pending: true,
+      buffering: true,
+      chunkIndex: 0,
+      chunkCount: 0,
+      error: null,
+      sample,
+      finished: false,
+    })
     this.#post({
       type: "read",
       requestId: this.#session,
@@ -365,11 +377,14 @@ export class SpeechPlayer {
       return null
     }
     // The audio clock runs ahead of the speaker by the time audio takes to
-    // get out, which can be a fifth of a second with wireless headphones.
+    // get out, which can be a fifth of a second with wireless headphones. A
+    // browser reports none for a moment after a pause; the last it gave
+    // stands until it gives another.
+    if (context.outputLatency > 0) {
+      this.#latency = context.outputLatency
+    }
     const heard =
-      context.currentTime -
-      (context.outputLatency || 0) -
-      (context.baseLatency || 0)
+      context.currentTime - this.#latency - (context.baseLatency || 0)
     const playing = [this.#ended, ...this.#scheduled].find(
       (scheduled) =>
         scheduled !== null && heard < scheduled.at + scheduled.length
@@ -499,8 +514,13 @@ export class SpeechPlayer {
         this.#update({ ...common, status: message.status })
         return
       case "ready":
-        // The voice of a reading under way is ready before its chunks come.
-        this.#update(reading ? common : { ...common, status: "ready" })
+        // The voice of a reading that waited for it is ready before the
+        // reading's chunks come.
+        this.#update(
+          reading
+            ? common
+            : { ...common, status: this.#state.pending ? "playing" : "ready" }
+        )
         return
       case "error":
         this.#fail(message.message ?? "The voice could not be loaded.")

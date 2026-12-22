@@ -38,7 +38,9 @@ export function VoiceStatus({
     <Tooltip>
       <TooltipTrigger
         onClick={onOpen}
-        aria-label={`Voices: ${about.label}`}
+        // For the checks, which wait for the voice to be looked for.
+        data-status={state.status}
+        aria-label={`Voices: ${about.label}${state.status === "idle" ? ", not downloaded" : ""}`}
         aria-keyshortcuts={shortcuts.voices.aria}
         className="flex h-6 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
       >

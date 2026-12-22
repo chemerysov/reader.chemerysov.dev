@@ -139,27 +139,68 @@ export async function areKept(files: readonly ModelFile[]): Promise<boolean> {
   }
 }
 
+/** A file could not be fetched: the connection's fault, not the model's. */
+export class DownloadError extends Error {}
+
+/**
+ * Fetches a file, keeping a copy in the cache as it arrives. The copy is
+ * fed from the download itself: WebKit refuses to keep one made afterwards
+ * from the whole file.
+ */
 async function download(
   file: ModelFile,
+  cache: Cache | null,
   signal: AbortSignal,
   onBytes: (bytes: number) => void
-): Promise<Blob> {
-  const response = await fetch(file.url, { signal })
-  if (!response.ok || response.body === null) {
-    throw new Error(`Could not download ${file.url} (${response.status}).`)
-  }
-  const parts: Uint8Array<ArrayBuffer>[] = []
-  const reader = response.body.getReader()
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- A stream is read in order.
-    const { done, value } = await reader.read()
-    if (done) {
-      break
+): Promise<ArrayBuffer> {
+  try {
+    const response = await fetch(file.url, { signal })
+    if (!response.ok || response.body === null) {
+      throw new Error(String(response.status))
     }
-    parts.push(value)
-    onBytes(value.length)
+    const [copy, body] = response.body.tee()
+    // A full disk loses the copy, not the reading.
+    const keeping = cache
+      ?.put(file.url, new Response(copy, { headers: response.headers }))
+      .catch(() => undefined)
+    // Gathered into one stretch of memory, which grows when the server did
+    // not say how much is coming. (WebKit fails to read back a Blob made of
+    // as many pieces as a model arrives in.)
+    let bytes = new Uint8Array(
+      Number(response.headers.get("content-length")) || 1 << 20
+    )
+    let length = 0
+    const reader = body.getReader()
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- A stream is read in order.
+      const { done, value } = await reader.read()
+      if (done) {
+        break
+      }
+      if (length + value.length > bytes.length) {
+        const grown = new Uint8Array(
+          Math.max(bytes.length * 2, length + value.length)
+        )
+        grown.set(bytes.subarray(0, length))
+        bytes = grown
+      }
+      bytes.set(value, length)
+      length += value.length
+      onBytes(value.length)
+    }
+    await keeping
+    return length === bytes.length
+      ? bytes.buffer
+      : bytes.buffer.slice(0, length)
+  } catch (error) {
+    // A copy cut short is no copy.
+    await cache?.delete(file.url).catch(() => undefined)
+    signal.throwIfAborted()
+    throw new DownloadError(
+      "The voice could not be downloaded. Check the connection and try again.",
+      { cause: error }
+    )
   }
-  return new Blob(parts)
 }
 
 /**
@@ -185,22 +226,18 @@ export async function loadFiles(
     0
   )
   let done = 0
-  const blobs = await Promise.all(
+  return Promise.all(
     files.map(async (file, i) => {
       const copy = found[i]
       if (copy !== undefined) {
-        return copy.blob()
+        return copy.arrayBuffer()
       }
-      const blob = await download(file, signal, (bytes) => {
+      return download(file, cache, signal, (bytes) => {
         done += bytes / 1e6
         onProgress(Math.min(1, done / total))
       })
-      // A full disk loses the copy, not the reading.
-      await cache?.put(file.url, new Response(blob)).catch(() => undefined)
-      return blob
     })
   )
-  return Promise.all(blobs.map((blob) => blob.arrayBuffer()))
 }
 
 // Which model a kept file belongs to, by the repository in its address.

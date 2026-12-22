@@ -156,13 +156,18 @@ export function Voices() {
             it can, with an accent. Reader tells you when that happens and
             offers a model that speaks the language, where one does.
           </p>
-          <div className="mt-8 overflow-x-auto">
-            <table className="w-full min-w-[34rem] text-left text-sm">
+          {/* Its own frame, so that what only screen readers read in it does
+              not widen the page. */}
+          <div className="relative mt-8 overflow-x-auto">
+            <table className="w-full text-left text-sm max-sm:text-xs">
               <thead>
-                <tr className="border-b text-muted-foreground">
-                  <th className="py-2 pr-4 font-normal">Language</th>
+                <tr className="border-b align-bottom text-muted-foreground">
+                  <th className="py-2 pr-3 font-normal">Language</th>
                   {MODELS.map((model) => (
-                    <th key={model.id} className="px-2 py-2 font-normal">
+                    <th
+                      key={model.id}
+                      className="w-[19%] px-1.5 py-2 font-normal sm:px-2"
+                    >
                       {model.name}
                     </th>
                   ))}
@@ -214,9 +219,9 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 function Speakers({ language }: { language: Language }) {
   return (
     <tr className="border-b">
-      <th className="py-2 pr-4 font-normal">{LANGUAGES[language].name}</th>
+      <th className="py-2 pr-3 font-normal">{LANGUAGES[language].name}</th>
       {MODELS.map((model) => (
-        <td key={model.id} className="px-2 py-2">
+        <td key={model.id} className="px-1.5 py-2 sm:px-2">
           {languagesOf(model).includes(language) && (
             <>
               <Check className="size-4 text-primary" aria-hidden="true" />

@@ -182,3 +182,13 @@
     background-color: color-mix(in oklab, var(--primary) 28%, transparent);
   }
 }
+
+/* A faint wash of the accent behind the top of the landing page. */
+.top-glow {
+  background-image: radial-gradient(
+    60rem 34rem at 78% 0%,
+    color-mix(in oklab, var(--primary) 10%, transparent),
+    transparent 70%
+  );
+  background-repeat: no-repeat;
+}

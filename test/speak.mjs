@@ -1,12 +1,12 @@
 // Reads text aloud in Chromium from the build (pnpm build first): a download
 // that fails and is tried again, a reading paused, resumed and finished, one
-// started and stopped from the keyboard. Checks what the About dialog says
+// started and stopped from the keyboard. Checks what the legal page says
 // about privacy too: nothing goes to another server before the first reading,
-// and once the model is in the browser nothing does at all. The browser
-// profile is kept in node_modules/.cache/, so the model downloads once;
-// FRESH=1 starts from an empty one.
+// and once the model is in the browser nothing does at all. Every run starts
+// with an empty browser, and the models come from the build's server, which
+// keeps them on disk.
 //   node test/speak.mjs
-import { mkdir, rm } from "node:fs/promises"
+import { mkdir } from "node:fs/promises"
 
 import { chromium, firefox, webkit } from "playwright"
 
@@ -17,21 +17,34 @@ const own = process.env.BASE ? null : await serve()
 const base = process.env.BASE ?? own.url
 // ENGINE=webkit or firefox runs it in those instead.
 const engine = process.env.ENGINE ?? "chromium"
-const profile = `node_modules/.cache/reader-speak-${engine}`
-if (process.env.FRESH) {
-  await rm(profile, { recursive: true, force: true })
-}
-
 const context = await { chromium, firefox, webkit }[
   engine
-].launchPersistentContext(profile, {
+].launchPersistentContext("", {
   ...muted[engine],
   viewport: { width: 1280, height: 800 },
 })
 await context.addInitScript(muteWebAudio)
+// The library has a check of its own (`test/library.mjs`); here every visit
+// starts with an empty field.
+await context.addInitScript(() => {
+  if (localStorage.getItem("reader-settings") === null) {
+    localStorage.setItem(
+      "reader-settings",
+      JSON.stringify({ keepTexts: false })
+    )
+  }
+})
 const page = context.pages()[0] ?? (await context.newPage())
 const origins = new Set()
-context.on("request", (request) => origins.add(new URL(request.url()).origin))
+// The build's own server hands out the models in place of Hugging Face, at
+// addresses that hold theirs.
+context.on("request", (request) =>
+  origins.add(
+    request.url().includes("/https://huggingface.co/")
+      ? "https://huggingface.co"
+      : new URL(request.url()).origin
+  )
+)
 const errors = []
 page.on("pageerror", (error) => errors.push(String(error)))
 // ONNX Runtime logs its warnings, such as where it runs each operation, as
@@ -126,9 +139,13 @@ function differingPixels(a, b) {
 
 async function visit() {
   origins.clear()
-  await page.goto(base, { waitUntil: "load" })
-  await page.getByText(/Voice not downloaded|Loading voice|Heart/).waitFor()
-  return page.locator("header").innerText()
+  await page.goto(`${base}/app/`, { waitUntil: "load" })
+  // Once the worker has looked for the voice in this browser.
+  const voice = page.locator(
+    'button[data-status]:not([data-status="starting"])'
+  )
+  await voice.waitFor()
+  return voice.getAttribute("aria-label")
 }
 
 const button = (name) => page.getByRole("button", { name })
@@ -142,13 +159,13 @@ console.log(`cross-origin isolated: ${isolated}`)
 if (!isolated) fail("the page is not cross-origin isolated")
 const own_origin = new URL(base).origin
 const before = [...origins].filter((origin) => origin !== own_origin)
-if (status.includes("Voice not downloaded") && before.length > 0) {
+if (status.includes("not downloaded") && before.length > 0) {
   fail(`other servers reached before any reading: ${before.join(", ")}`)
 }
 await page.getByLabel("Text to read aloud").fill(text)
 
 // A download that fails drops the reading, and pressing again tries again.
-if (status.includes("Voice not downloaded")) {
+if (status.includes("not downloaded")) {
   await context.route(/huggingface\.co|hf\.co/, (route) => route.abort())
   await button(/Read aloud/).click()
   await page.getByText("Could not load the voice").waitFor({ timeout: 60_000 })
@@ -177,7 +194,7 @@ const field = await snap({ clip: textArea })
 
 const started = Date.now()
 await button(/Read aloud/).click()
-await page.getByText("Part 1 of 3").waitFor({ timeout: 600_000 })
+await page.getByText("Sentence 1 of 3").waitFor({ timeout: 600_000 })
 console.log(`speaking after ${((Date.now() - started) / 1000).toFixed(1)} s`)
 
 // Paused, the audio clock stands still; resumed, the reading goes on.
@@ -253,7 +270,7 @@ if (Math.abs(twice / played - 0.5) > 0.03) fail("2× does not halve the audio")
 // The speed changes at once in the middle of a sentence, from the keyboard.
 await page.evaluate(() => (window.played = 0))
 await button(/Read aloud/).click()
-await page.getByText("Part 1 of 3").waitFor({ timeout: 120_000 })
+await page.getByText("Sentence 1 of 3").waitFor({ timeout: 120_000 })
 await page.waitForTimeout(400)
 await page.keyboard.press(">")
 await page.keyboard.press(">")
@@ -268,13 +285,15 @@ console.log("the speed is kept")
 await page.evaluate(() => localStorage.removeItem("reader-speed"))
 await page.reload()
 await button("Speed, 1×").waitFor()
-await page.getByText(/Heart/).waitFor({ timeout: 120_000 })
+await page
+  .getByRole("button", { name: "Voices: Heart", exact: true })
+  .waitFor({ timeout: 120_000 })
 await page.getByLabel("Text to read aloud").fill(text)
 
 // The keyboard starts a reading, and Escape stops it.
 await page.evaluate(() => (window.played = 0))
 await page.getByLabel("Text to read aloud").press("ControlOrMeta+Enter")
-await page.getByText("Part 1 of 3").waitFor({ timeout: 120_000 })
+await page.getByText("Sentence 1 of 3").waitFor({ timeout: 120_000 })
 await page.keyboard.press("Escape")
 await page.getByText("Ready", { exact: true }).waitFor({ timeout: 10_000 })
 const stopped = await page.evaluate(() => [window.played, window.audio.state])
@@ -284,7 +303,9 @@ console.log(
 if (stopped[0] >= played) fail("Escape did not stop the reading")
 
 const again = await visit()
-await page.getByText(/Heart/).waitFor({ timeout: 120_000 })
+await page
+  .getByRole("button", { name: "Voices: Heart", exact: true })
+  .waitFor({ timeout: 120_000 })
 const others = [...origins].filter((origin) => origin !== own_origin)
 console.log(`status on return: ${again.replaceAll("\n", " ")}`)
 if (others.length > 0) {

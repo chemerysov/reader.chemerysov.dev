@@ -7,9 +7,16 @@ import { SOURCE } from "./links"
 const link = "text-muted-foreground hover:text-foreground"
 
 /** The frame of every page outside the app: its header and its footer. */
-export function Site({ children }: { children: ReactNode }) {
+export function Site({
+  children,
+  glow = false,
+}: {
+  children: ReactNode
+  /** A faint wash of the accent behind the top of the page. */
+  glow?: boolean
+}) {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className={`flex min-h-screen flex-col ${glow ? "top-glow" : ""}`}>
       <header className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-6">
         <a href="/" className="flex items-center gap-2 text-sm font-medium">
           <Logo />

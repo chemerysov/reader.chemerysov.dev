@@ -16,7 +16,7 @@ const [model, voice] = (process.env.VOICE ?? "kokoro/af_heart").split("/")
 // The longest pause Reader sets, between paragraphs, with some slack.
 const LONGEST = 0.6 / speed + 0.1
 
-const { context, page, errors } = await open(base, {
+const { context, page, errors } = await open({
   device: process.env.DEVICE ?? "auto",
   settings: { voice: { model, voice } },
 })
@@ -24,7 +24,7 @@ await context.addInitScript(
   (stored) => localStorage.setItem("reader-speed", stored),
   String(speed)
 )
-await page.goto(base, { waitUntil: "load" })
+await page.goto(`${base}/app/`, { waitUntil: "load" })
 const text = await readFile(
   process.env.TEXT ?? new URL("./fixtures/long.md", import.meta.url),
   "utf8"

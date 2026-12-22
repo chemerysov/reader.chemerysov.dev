@@ -92,9 +92,10 @@ jobs:
           labels: org.opencontainers.image.revision=${{ env.SHA }}
           cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
 
-      # Starts the image and asks it for what a visitor would: the page, every
-      # file of the build, byte for byte, the WebAssembly as such (or browsers
-      # will not compile it as it streams in), and a 404 for anything else.
+      # Starts the image and asks it for what a visitor would: the pages, the
+      # app at its addresses, every file of the build, byte for byte, the
+      # WebAssembly as such (or browsers will not compile it as it streams
+      # in), and a 404 for anything else.
       - name: the image must serve the app
         run: |
           docker run -d --name probe -p 127.0.0.1:8080:80 "${IMAGE}:test" >/dev/null
@@ -105,8 +106,12 @@ jobs:
           done
           get() { curl -sS -o /tmp/body -D /tmp/head -w '%{http_code}' -H 'Host: reader.chemerysov.dev' "http://127.0.0.1:8080$1"; }
 
-          [ "$(get /)" = "200" ] && grep -q '<div id="root">' /tmp/body ||
-            { docker logs probe; echo "the page is not served"; exit 1; }
+          [ "$(get /)" = "200" ] && grep -q 'Open Reader' /tmp/body ||
+            { docker logs probe; echo "the landing page is not served"; exit 1; }
+          for path in /app/ /app/settings; do
+            [ "$(get "$path")" = "200" ] && grep -q '<div id="root">' /tmp/body ||
+              { echo "the app is not served at $path"; exit 1; }
+          done
           files=$(cd dist && find . -type f | sed 's#^\.##')
           echo "$(echo "$files" | wc -l) files in the build"
           for file in $files; do
@@ -124,8 +129,8 @@ jobs:
           get /licenses.txt >/dev/null
           grep -qi '^content-type: text/plain; charset=utf-8' /tmp/head ||
             { echo "licenses.txt is not served as UTF-8"; exit 1; }
-          [ "$(get /no-such-page)" = "404" ] ||
-            { echo "an unknown path does not answer 404"; exit 1; }
+          [ "$(get /no-such-page)" = "404" ] && grep -q 'Nothing at this address' /tmp/body ||
+            { echo "an unknown path does not answer 404 with its page"; exit 1; }
 
       # The same build again, out of the cache the first one left. The server
       # pulls the commit's tag; latest is for running the newest build by hand.

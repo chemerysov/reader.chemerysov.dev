@@ -21,9 +21,11 @@ const SILENCE = "/__silence.js"
 const silence = `(${muteWebAudio.toString()})()\n`
 
 // The models' files, kept on disk between runs: every run serves the build
-// from another port, so a browser's own copy would never be found again. The
-// checks send the page here in place of Hugging Face (`test/voices.mjs`).
+// from another port, so a browser's own copy would never be found again.
+// The scripts served here ask this server for them in place of Hugging Face,
+// under this path followed by the file's own address.
 export const MODELS = "/__models/"
+const HUB = "https://huggingface.co/"
 const KEPT = "node_modules/.cache/reader-models"
 const fetching = new Map()
 
@@ -81,7 +83,7 @@ export function serve(dir = "dist", host = "127.0.0.1") {
     if (path.startsWith(MODELS)) {
       const url = path.slice(MODELS.length)
       try {
-        if (!url.startsWith("https://huggingface.co/")) {
+        if (!url.startsWith(HUB)) {
           throw new Error("Not a model.")
         }
         const file = await model(url)
@@ -115,6 +117,13 @@ export function serve(dir = "dist", host = "127.0.0.1") {
     }
     try {
       let body = await readFile(file)
+      if (extname(file) === ".js" && body.includes(HUB)) {
+        body = Buffer.from(
+          body
+            .toString()
+            .replaceAll(HUB, `http://${req.headers.host}${MODELS}${HUB}`)
+        )
+      }
       if (extname(file) === ".html") {
         body = Buffer.from(
           body

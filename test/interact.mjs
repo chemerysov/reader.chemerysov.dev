@@ -18,11 +18,16 @@ const base = process.env.BASE ?? own.url
 const engine = process.env.ENGINE ?? "chromium"
 const context = await { chromium, firefox, webkit }[
   engine
-].launchPersistentContext(`node_modules/.cache/reader-speak-${engine}`, {
+].launchPersistentContext("", {
   ...muted[engine],
   viewport: { width: 1280, height: 800 },
 })
 await context.addInitScript(muteWebAudio)
+// The library has a check of its own (`test/library.mjs`); here every visit
+// starts with an empty field.
+await context.addInitScript(() =>
+  localStorage.setItem("reader-settings", JSON.stringify({ keepTexts: false }))
+)
 const page = context.pages()[0] ?? (await context.newPage())
 const errors = []
 page.on("pageerror", (error) => errors.push(String(error)))
@@ -111,9 +116,9 @@ async function heard() {
 const second = text.indexOf("The second")
 const third = text.indexOf("The third")
 
-await page.goto(base, { waitUntil: "load" })
+await page.goto(`${base}/app/`, { waitUntil: "load" })
 await page
-  .getByText(/Voice not downloaded|Loading voice|Heart/)
+  .getByRole("button", { name: /^Voices: / })
   .first()
   .waitFor()
 
@@ -170,7 +175,7 @@ check(
 
 // Clicking a sentence reads from it to the end.
 await page.mouse.click(secondPoint.x, secondPoint.y)
-await page.getByText("Part 1 of 2").waitFor({ timeout: 600_000 })
+await page.getByText("Sentence 1 of 2").waitFor({ timeout: 600_000 })
 await page.waitForFunction(
   () => CSS.highlights.get("reader-word")?.size > 0,
   null,
@@ -181,13 +186,22 @@ check(
   "clicking a sentence reads from it, in two parts"
 )
 
-// Clicking another sentence while reading jumps there.
+// Clicking another sentence while reading goes there, in the same reading.
 const thirdPoint = await pointOf(third + 4, third + 9)
 await page.mouse.click(thirdPoint.x, thirdPoint.y)
-await page.getByText("Part 1 of 1").waitFor({ timeout: 60_000 })
+await page.getByText("Sentence 2 of 2").waitFor({ timeout: 60_000 })
+// The highlight follows a frame or two later.
+for (
+  let tries = 0;
+  tries < 50 &&
+  (await highlighted("reader-sentence")) !== "The third ends the text.";
+  tries++
+) {
+  await page.waitForTimeout(100)
+}
 check(
   (await highlighted("reader-sentence")) === "The third ends the text.",
-  "clicking another sentence while reading jumps there"
+  "clicking another sentence while reading goes there"
 )
 await page.getByText("Ready", { exact: true }).waitFor({ timeout: 60_000 })
 
@@ -201,7 +215,7 @@ await page.mouse.up()
 await button("Read selection").waitFor()
 check(true, "a selection offers Read selection")
 await button("Read selection").click()
-await page.getByText("Part 1 of 2").waitFor({ timeout: 60_000 })
+await page.getByText("Sentence 1 of 2").waitFor({ timeout: 60_000 })
 const { words } = await heard()
 console.log(`    words read: ${words.join(" ")}`)
 check(
@@ -230,7 +244,7 @@ await page.mouse.move(to.x, to.y, { steps: 8 })
 await page.mouse.up()
 await button("Read selection").waitFor()
 await page.keyboard.press("Enter")
-await page.getByText("Part 1 of 2").waitFor({ timeout: 60_000 })
+await page.getByText("Sentence 1 of 2").waitFor({ timeout: 60_000 })
 check(
   (await button("Read selection").count()) === 0,
   "Enter reads the selection offered"
@@ -287,7 +301,7 @@ const moved = await page.evaluate(
 check(moved === 0, `zoomed, the text stays in place (${moved} pixels differ)`)
 await page.reload()
 await page
-  .getByText(/Voice not downloaded|Loading voice|Heart/)
+  .getByRole("button", { name: /^Voices: / })
   .first()
   .waitFor()
 check(
@@ -341,14 +355,14 @@ await (await popup).close()
 await page.waitForTimeout(300)
 check(
   (await highlighted("reader-sentence")) === null &&
-    !(await page.getByText(/^Part \d/).isVisible()) &&
+    !(await page.getByText(/^Sentence \d/).isVisible()) &&
     (await button("Pause").count()) === 0,
   "a link opens apart and reads nothing"
 )
 
 const item = await pointAtWord("second item")
 await page.mouse.click(item.x, item.y)
-await page.getByText("Part 1 of 3").waitFor({ timeout: 60_000 })
+await page.getByText("Sentence 1 of 3").waitFor({ timeout: 60_000 })
 await page.waitForFunction(
   () => CSS.highlights.get("reader-word")?.size > 0,
   null,
@@ -486,14 +500,41 @@ check(
   "F follows the reading again"
 )
 
-// ? opens About, with the keys; E edits the text, which stops the reading.
-await page.keyboard.press("?")
-const about = page.getByRole("dialog", { name: "About Reader" })
-await about.waitFor()
-check(
-  await about.getByText("Edit the text").isVisible(),
-  "? opens About, which lists the keys"
+// Space pauses and resumes, and the arrows step from sentence to sentence.
+const sentence = async () =>
+  Number(
+    /Sentence (\d+)/.exec(await page.locator("main p").last().innerText())?.[1]
+  )
+await view.focus()
+await page.keyboard.press("Space")
+await button("Resume").waitFor()
+await page.keyboard.press("Space")
+await button("Pause").waitFor()
+check(true, "Space pauses and resumes")
+const at = await sentence()
+await page.keyboard.press("ArrowRight")
+await page.waitForFunction(
+  (was) =>
+    document
+      .querySelector("main")
+      ?.innerText.includes(`Sentence ${was + 1} of`),
+  at,
+  { timeout: 10_000 }
 )
+await page.keyboard.press("ArrowLeft")
+await page.waitForFunction(
+  (was) =>
+    document.querySelector("main")?.innerText.includes(`Sentence ${was} of`),
+  at,
+  { timeout: 10_000 }
+)
+check(true, "the arrows step a sentence forward and back")
+
+// ? lists the keys; E edits the text, which stops the reading.
+await page.keyboard.press("?")
+const about = page.getByRole("dialog", { name: "Keyboard" })
+await about.waitFor()
+check(await about.getByText("Edit the text").isVisible(), "? lists the keys")
 await page.keyboard.press("Escape")
 await about.waitFor({ state: "hidden" })
 await page.keyboard.press("e")
@@ -503,6 +544,34 @@ check(
     (await button("Pause").count()) === 0,
   "E edits the text and stops the reading"
 )
+
+// V, L and S open the voices, the library and the settings.
+await page.keyboard.press("Escape")
+await view.waitFor()
+for (const [key, name] of [
+  ["v", "Voices"],
+  ["l", "Library"],
+]) {
+  await page.keyboard.press(key)
+  const dialog = page.getByRole("dialog", { name })
+  await dialog.waitFor()
+  await page.keyboard.press("Escape")
+  await dialog.waitFor({ state: "hidden" })
+}
+await page.keyboard.press("s")
+await page.getByRole("heading", { name: "Settings" }).waitFor()
+const address = new URL(page.url()).pathname
+await page.keyboard.press("s")
+await view.waitFor()
+check(
+  address === "/app/settings" && new URL(page.url()).pathname === "/app/",
+  "V, L and S open the voices, the library and the settings"
+)
+
+// N starts a new text.
+await page.keyboard.press("n")
+await field.waitFor()
+check((await field.inputValue()) === "", "N starts a new text")
 
 if (errors.length > 0) fail(`errors: ${errors.join(" | ")}`)
 await context.close()

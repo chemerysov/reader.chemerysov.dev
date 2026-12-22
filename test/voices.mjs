@@ -9,7 +9,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 
 import { chromium, firefox, webkit } from "playwright"
 
-import { MODELS, serve } from "../tools/serve.mjs"
+import { serve } from "../tools/serve.mjs"
 import { muted, muteWebAudio } from "./silence.mjs"
 
 const ENGLISH =
@@ -99,11 +99,10 @@ export function keepAudio() {
 }
 
 /**
- * A browser on the build at `base`, silent, new each time as on a first
- * visit, with the reader's settings given. The models come from the build's
- * server, which keeps them on disk, in place of Hugging Face.
+ * A browser, silent, new each time as on a first visit, with the reader's
+ * settings given.
  */
-export async function open(base, { device = "auto", settings = {} } = {}) {
+export async function open({ device = "auto", settings = {} } = {}) {
   const engine = process.env.ENGINE ?? "chromium"
   const context = await { chromium, firefox, webkit }[
     engine
@@ -120,15 +119,6 @@ export async function open(base, { device = "auto", settings = {} } = {}) {
     }),
     viewport: { width: 1280, height: 800 },
   })
-  await context.route("https://huggingface.co/**", (route) =>
-    route.fulfill({
-      status: 302,
-      headers: {
-        location: `${base}${MODELS}${route.request().url()}`,
-        "access-control-allow-origin": "*",
-      },
-    })
-  )
   await context.addInitScript(muteWebAudio)
   await context.addInitScript(keepAudio)
   await context.addInitScript(
@@ -179,12 +169,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   for (const each of CASES.filter((c) => !only || c.name.includes(only))) {
     const [model, voice] = each.voice
-    const { context, page, errors } = await open(base, {
+    const { context, page, errors } = await open({
       device: process.env.DEVICE ?? "auto",
       settings: { voice: { model, voice } },
     })
     try {
-      await page.goto(base, { waitUntil: "load" })
+      await page.goto(`${base}/app/`, { waitUntil: "load" })
       const { pieces, first } = await readAloud(page, each.text)
       const seconds = pieces.reduce((sum, piece) => sum + piece.seconds, 0)
       const gaps = pieces
