@@ -4,11 +4,15 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/inter/wght-italic.css";
 
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* The theme is set on the root by ./public/theme.js. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Inter Variable", sans-serif;
+  --font-serif:
+    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia,
+    ui-serif, serif;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -37,7 +41,7 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --background: oklch(0.99 0 0);
   --foreground: oklch(0.2 0.004 286);
   --card: oklch(1 0 0);
@@ -59,27 +63,26 @@
   --radius: 0.5rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: oklch(0.15 0.004 286);
-    --foreground: oklch(0.96 0.002 286);
-    --card: oklch(0.19 0.005 286);
-    --card-foreground: oklch(0.96 0.002 286);
-    --popover: oklch(0.19 0.005 286);
-    --popover-foreground: oklch(0.96 0.002 286);
-    --primary: oklch(0.62 0.15 277);
-    --primary-foreground: oklch(0.99 0 0);
-    --secondary: oklch(0.23 0.006 286);
-    --secondary-foreground: oklch(0.96 0.002 286);
-    --muted: oklch(0.23 0.006 286);
-    --muted-foreground: oklch(0.66 0.012 286);
-    --accent: oklch(0.23 0.006 286);
-    --accent-foreground: oklch(0.96 0.002 286);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 8%);
-    --input: oklch(1 0 0 / 12%);
-    --ring: oklch(0.62 0.15 277);
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: oklch(0.15 0.004 286);
+  --foreground: oklch(0.96 0.002 286);
+  --card: oklch(0.19 0.005 286);
+  --card-foreground: oklch(0.96 0.002 286);
+  --popover: oklch(0.19 0.005 286);
+  --popover-foreground: oklch(0.96 0.002 286);
+  --primary: oklch(0.62 0.15 277);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.23 0.006 286);
+  --secondary-foreground: oklch(0.96 0.002 286);
+  --muted: oklch(0.23 0.006 286);
+  --muted-foreground: oklch(0.66 0.012 286);
+  --accent: oklch(0.23 0.006 286);
+  --accent-foreground: oklch(0.96 0.002 286);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.62 0.15 277);
 }
 
 @layer base {
@@ -107,4 +110,75 @@
 ::highlight(reader-word) {
   background-color: color-mix(in oklab, var(--primary) 28%, transparent);
   color: var(--foreground);
+}
+
+/* The picture of the reader on the landing page (src/site/landing.tsx): a
+   sentence lit up, and the word being heard moving along it. */
+.reading-sentence {
+  background-color: color-mix(in oklab, var(--primary) 10%, transparent);
+  border-radius: 0.2em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.reading-word {
+  border-radius: 0.2em;
+  animation: reading-word 4.8s steps(1) infinite;
+}
+
+@keyframes reading-word {
+  0% {
+    background-color: color-mix(in oklab, var(--primary) 28%, transparent);
+  }
+  8.33%,
+  100% {
+    background-color: transparent;
+  }
+}
+
+/* Twelve words, each lit for its turn of 0.4 s. */
+.reading-sentence > :nth-child(1) > .reading-word {
+  animation-delay: 0s;
+}
+.reading-sentence > :nth-child(2) > .reading-word {
+  animation-delay: 0.4s;
+}
+.reading-sentence > :nth-child(3) > .reading-word {
+  animation-delay: 0.8s;
+}
+.reading-sentence > :nth-child(4) > .reading-word {
+  animation-delay: 1.2s;
+}
+.reading-sentence > :nth-child(5) > .reading-word {
+  animation-delay: 1.6s;
+}
+.reading-sentence > :nth-child(6) > .reading-word {
+  animation-delay: 2s;
+}
+.reading-sentence > :nth-child(7) > .reading-word {
+  animation-delay: 2.4s;
+}
+.reading-sentence > :nth-child(8) > .reading-word {
+  animation-delay: 2.8s;
+}
+.reading-sentence > :nth-child(9) > .reading-word {
+  animation-delay: 3.2s;
+}
+.reading-sentence > :nth-child(10) > .reading-word {
+  animation-delay: 3.6s;
+}
+.reading-sentence > :nth-child(11) > .reading-word {
+  animation-delay: 4s;
+}
+.reading-sentence > :nth-child(12) > .reading-word {
+  animation-delay: 4.4s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reading-word {
+    animation: none;
+  }
+  .reading-sentence > :nth-child(5) > .reading-word {
+    background-color: color-mix(in oklab, var(--primary) 28%, transparent);
+  }
 }

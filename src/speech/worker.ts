@@ -1,16 +1,18 @@
-import "./stream-iteration"
-
-import { env, KokoroTTS, TextSplitterStream } from "kokoro-js"
-
-import { locateChunks, splitIntoChunks } from "./chunks"
-import type { Device, FromWorker, ToWorker } from "./messages"
-import { DTYPE, MODEL_ID, VOICE, VOICE_URL } from "./model"
-import { alignWords, spokenWords, type WordTiming } from "./timing"
-
-// transformers.js points onnxruntime-web at a CDN copy of its WebAssembly
-// files. Without a path, onnxruntime-web loads the copy bundled with the app.
-// kokoro-js types the setting without undefined, which onnxruntime-web accepts.
-;(env as { wasmPaths: unknown }).wasmPaths = undefined
+import { type Device, findVoice, modelOf, voiceFor } from "./catalog"
+import { chunksOf } from "./chunks"
+import { createStyleTts } from "./engines/styletts"
+import { createSupertonic } from "./engines/supertonic"
+import {
+  type Engine,
+  load,
+  loadRuntime,
+  releaseAll,
+  type Runtime,
+} from "./engines/engine"
+import { areKept, filesOf, type Setup } from "./files"
+import { detectLanguage } from "./detect"
+import type { Language } from "./languages"
+import type { FromWorker, Preferences, ToWorker } from "./messages"
 
 function post(message: FromWorker, transfer: Transferable[] = []) {
   self.postMessage(message, transfer)
@@ -20,7 +22,20 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function detectDevice(): Promise<Device> {
+// Where the models run, settled by the first message.
+let device: Promise<Device> | null = null
+// Models that failed on the graphics card and run on the processor since.
+const offCard = new Set<string>()
+
+async function pickDevice(
+  wanted: Device | "auto",
+  handheld: boolean
+): Promise<Device> {
+  // Phones keep to the processor unless told otherwise: their browsers end a
+  // page that takes hundreds of megabytes of graphics memory.
+  if (wanted === "wasm" || (wanted === "auto" && handheld)) {
+    return "wasm"
+  }
   try {
     return (await navigator.gpu?.requestAdapter()) ? "webgpu" : "wasm"
   } catch {
@@ -28,201 +43,232 @@ async function detectDevice(): Promise<Device> {
   }
 }
 
-let detection: Promise<Device> | null = null
+const languageOf = (text: string, preferences: Preferences): Language =>
+  preferences.language === "auto" ? detectLanguage(text) : preferences.language
 
-/** The device, asked for once. */
-function detected(): Promise<Device> {
-  detection ??= detectDevice()
-  return detection
-}
-
-// Where transformers.js and kokoro-js keep what they download, under the
-// address it was downloaded from.
-const remote = `https://huggingface.co/${MODEL_ID}/resolve/main/`
-const cached = [
-  { cache: "transformers-cache", url: `${remote}config.json` },
-  { cache: "transformers-cache", url: `${remote}tokenizer.json` },
-  { cache: "transformers-cache", url: `${remote}tokenizer_config.json` },
-  { cache: "kokoro-voices", url: VOICE_URL },
-]
-
-/** Whether every file the model needs is already in this browser. */
-async function isCached(device: Device): Promise<boolean> {
-  const weights =
-    DTYPE[device] === "fp32" ? "onnx/model.onnx" : "onnx/model_quantized.onnx"
-  try {
-    const found = await Promise.all(
-      [...cached, { cache: "transformers-cache", url: remote + weights }].map(
-        async ({ cache, url }) =>
-          (await (await caches.open(cache)).match(url)) !== undefined
-      )
-    )
-    return found.every(Boolean)
-  } catch {
-    return false
-  }
-}
-
-async function load(device: Device): Promise<KokoroTTS> {
-  post({ type: "loading", device, progress: null })
-  // transformers.js reports progress for files it reads from the browser's
-  // cache too, which would read as a download.
-  const downloading = !(await isCached(device))
-  const tts = await KokoroTTS.from_pretrained(MODEL_ID, {
-    device,
-    dtype: DTYPE[device],
-    progress_callback: (info) => {
-      if (
-        downloading &&
-        info.status === "progress" &&
-        info.file.endsWith(".onnx")
-      ) {
-        post({ type: "loading", device, progress: info.progress / 100 })
-      }
+/** What speaks a text in a language, given the reader's choices. */
+async function setupFor(
+  preferences: Preferences,
+  language: Language
+): Promise<{ setup: Setup; native: boolean }> {
+  const { ref, native } = voiceFor(preferences, language)
+  const model = modelOf(ref.model)
+  const voice = findVoice(ref)!.voice
+  const on = await device!
+  return {
+    setup: {
+      model: ref.model,
+      voice: ref.voice,
+      // Of the voice's languages, the one it is to speak.
+      language: voice.languages.includes(language)
+        ? language
+        : voice.languages[0]!,
+      device: model.webgpu && !offCard.has(model.id) ? on : "wasm",
     },
-  })
-  keepDurations(tts)
-  // The first run fetches the voice and compiles the model for the device.
-  await tts.generate("Ready.", { voice: VOICE })
-  post({ type: "ready", device })
-  return tts
-}
-
-let tts: Promise<KokoroTTS> | null = null
-
-type Tensor = { data: ArrayLike<number | bigint> }
-type Run = (inputs: { input_ids: Tensor }) => Promise<{ durations?: Tensor }>
-
-// kokoro-js keeps only the waveform of what the model returns. The
-// timestamped model also returns how long each token is spoken, which is kept
-// here, with the tokens, from the latest run.
-let timing: { ids: number[]; durations: number[] } | null = null
-
-function keepDurations(model: KokoroTTS) {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- kokoro-js calls model(inputs) and reads only the waveform.
-  const holder = model as unknown as { model: Run }
-  const run = holder.model
-  holder.model = async (inputs) => {
-    const outputs = await run(inputs)
-    timing =
-      outputs.durations === undefined
-        ? null
-        : {
-            ids: Array.from(inputs.input_ids.data, Number),
-            durations: Array.from(outputs.durations.data, Number),
-          }
-    return outputs
+    native,
   }
 }
 
-/** Loads the model once; after a failure, the next call tries again. */
-function ensureLoaded() {
-  if (tts !== null) {
-    return
-  }
-  const loading = detected().then(load)
-  tts = loading
-  loading.catch((error: unknown) => {
-    tts = null
-    post({ type: "error", message: describe(error) })
-  })
-}
+const keyOf = (setup: Setup) =>
+  `${setup.model}/${setup.voice}/${setup.language}/${setup.device}`
 
-function sentencesOf(line: string): string[] {
-  const splitter = new TextSplitterStream()
-  splitter.push(line)
-  splitter.close()
-  return splitter.sentences
-}
+let current: { key: string; engine: Engine } | null = null
+let loading: { key: string; stop: AbortController } | null = null
 
-// One run at a time: ONNX Runtime refuses a second run of a session while one
-// is going, and the durations kept are those of the run that just ended.
-let queue: Promise<void> = Promise.resolve()
-
-function generate(requestId: number, index: number, text: string) {
-  queue = queue.then(() => speak(requestId, index, text))
-}
-
-async function speak(requestId: number, index: number, text: string) {
-  try {
-    if (tts === null) {
-      throw new Error("The voice is not loaded.")
-    }
-    const model = await tts
-    timing = null
-    const audio = await model.generate(text, { voice: VOICE })
-    // A copy with a buffer of its own, which can be handed over to the page
-    // whatever memory the runtime allocated the output in.
-    const samples = audio.audio.slice()
-    post(
-      {
-        type: "audio",
-        requestId,
-        index,
-        samples,
-        sampleRate: audio.sampling_rate,
-        words: timeWords(text, samples.length / audio.sampling_rate),
-      },
-      [samples.buffer]
-    )
-  } catch (error) {
-    post({ type: "failed", requestId, index, message: describe(error) })
-  }
-}
-
-/** When each word of the text is spoken, from the run that just ended. */
-function timeWords(text: string, seconds: number): WordTiming[] {
-  if (timing === null || seconds <= 0) {
-    return []
-  }
-  // The durations add up to the length of the audio, so they are measured
-  // against it.
-  const total = timing.durations.reduce((sum, duration) => sum + duration, 0)
-  if (total <= 0) {
-    return []
-  }
-  return alignWords(
-    text,
-    spokenWords(timing.ids, timing.durations, total / seconds)
+async function megabytesMissing(setup: Setup): Promise<number> {
+  const files = filesOf(setup)
+  const kept = await Promise.all(files.map((file) => areKept([file])))
+  return Math.round(
+    files.reduce((sum, file, i) => sum + (kept[i] ? 0 : file.megabytes), 0)
   )
 }
 
-// ONNX Runtime starts its threads from this file too, named em-pthread. They
-// run only its code: here they would each look for the model and load it.
-if (!self.name.startsWith("em-pthread")) {
-  // Nothing is downloaded until the page asks: a model already in the browser
-  // loads at once, and one that is not waits for the first reading.
-  void detected().then(async (found) => {
-    if (await isCached(found)) {
-      ensureLoaded()
-    } else if (tts === null) {
-      post({ type: "idle", device: found })
+async function build(
+  ort: Runtime,
+  setup: Setup,
+  signal: AbortSignal
+): Promise<Engine> {
+  let reported = -1
+  const loaded = await load(ort, setup, signal, (done) => {
+    // A hundred messages for a download, not one for every piece of it.
+    const percent = Math.floor(done * 100)
+    if (percent !== reported) {
+      reported = percent
+      post({
+        type: "status",
+        status: "loading",
+        setup,
+        megabytes: 0,
+        progress: done,
+        message: null,
+      })
     }
   })
+  const engine =
+    setup.model === "supertonic"
+      ? createSupertonic(ort, loaded)
+      : createStyleTts(ort, setup, loaded)
+  // The first run prepares the model for the device, and shows that it
+  // works there.
+  await engine.speak("Ready.", "en")
+  return engine
+}
 
-  self.addEventListener("message", (event: MessageEvent<ToWorker>) => {
-    const message = event.data
-    switch (message.type) {
-      case "load":
-        ensureLoaded()
-        break
-      case "split":
+/**
+ * Makes a setup the one that speaks. Without `download`, a setup whose files
+ * are not all in this browser is only reported, not fetched.
+ */
+async function prepare(
+  setup: Setup,
+  download: boolean
+): Promise<Engine | null> {
+  const key = keyOf(setup)
+  if (current?.key === key) {
+    return current.engine
+  }
+  const status = {
+    type: "status",
+    setup,
+    progress: null,
+    message: null,
+  } as const
+  if (!download && !(await areKept(filesOf(setup)))) {
+    post({
+      ...status,
+      status: "idle",
+      megabytes: await megabytesMissing(setup),
+    })
+    return null
+  }
+  const stop = new AbortController()
+  loading = { key, stop }
+  post({ ...status, status: "loading", megabytes: 0 })
+  try {
+    const ort = await loadRuntime(setup.device)
+    current = null
+    const engine = await build(ort, setup, stop.signal)
+    current = { key, engine }
+    post({ ...status, status: "ready", megabytes: 0 })
+    return engine
+  } catch (error) {
+    if (stop.signal.aborted) {
+      return null
+    }
+    console.error(error)
+    await releaseAll()
+    if (setup.device === "webgpu") {
+      // Not every graphics card runs every model; the processor does.
+      offCard.add(setup.model)
+      return await prepare({ ...setup, device: "wasm" }, download)
+    }
+    post({
+      ...status,
+      status: "error",
+      megabytes: 0,
+      message: describe(error),
+    })
+    return null
+  } finally {
+    if (loading?.stop === stop) {
+      loading = null
+    }
+  }
+}
+
+// One thing at a time: ONNX Runtime refuses a second run of a session while
+// one is going, and a model must not be let go while it speaks.
+let queue: Promise<unknown> = Promise.resolve()
+
+function enqueue(task: () => Promise<void>) {
+  queue = queue.then(task).catch((error: unknown) => {
+    console.error(error)
+  })
+}
+
+/** Ends a download that what was just asked for no longer wants. */
+function supersede(setup: Setup) {
+  if (loading !== null && loading.key !== keyOf(setup)) {
+    loading.stop.abort()
+  }
+}
+
+// The reading whose chunks are being spoken, and what speaks them.
+let reading: { requestId: number; engine: Engine } | null = null
+
+async function handle(message: ToWorker) {
+  switch (message.type) {
+    case "start":
+      device = pickDevice(message.device, message.handheld)
+      return
+    case "detect":
+      post({
+        type: "detected",
+        id: message.id,
+        language: detectLanguage(message.text),
+      })
+      return
+    case "use": {
+      const { setup } = await setupFor(
+        message.preferences,
+        message.preferences.language === "auto"
+          ? "en"
+          : message.preferences.language
+      )
+      supersede(setup)
+      enqueue(async () => {
+        await prepare(setup, message.download)
+      })
+      return
+    }
+    case "read": {
+      const { requestId, text, from, to, preferences } = message
+      const language = languageOf(text, preferences)
+      const { setup, native } = await setupFor(preferences, language)
+      supersede(setup)
+      enqueue(async () => {
+        const engine = await prepare(setup, true)
+        if (engine === null) {
+          return
+        }
+        reading = { requestId, engine }
         post({
           type: "chunks",
-          requestId: message.requestId,
-          chunks: locateChunks(
-            message.text,
-            splitIntoChunks(
-              message.text.slice(message.from, message.to),
-              sentencesOf
-            ),
-            message.from
-          ),
+          requestId,
+          chunks: chunksOf(text, language, from, to),
+          language,
+          native,
         })
-        break
-      case "generate":
-        generate(message.requestId, message.index, message.text)
-        break
+      })
+      return
     }
+    case "generate": {
+      const { requestId, index, text, language } = message
+      enqueue(async () => {
+        if (reading?.requestId !== requestId) {
+          return
+        }
+        try {
+          const { samples, sampleRate, words } = await reading.engine.speak(
+            text,
+            language
+          )
+          post(
+            { type: "audio", requestId, index, samples, sampleRate, words },
+            [samples.buffer]
+          )
+        } catch (error) {
+          post({ type: "failed", requestId, index, message: describe(error) })
+        }
+      })
+      return
+    }
+  }
+}
+
+// ONNX Runtime starts its threads from this file too, named em-pthread. They
+// run only its code.
+if (!self.name.startsWith("em-pthread")) {
+  self.addEventListener("message", (event: MessageEvent<ToWorker>) => {
+    void handle(event.data)
   })
 }

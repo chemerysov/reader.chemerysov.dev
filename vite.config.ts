@@ -7,6 +7,7 @@ import { defineConfig } from "vite"
 import { isolation, policy } from "./tools/headers.ts"
 import { licenses } from "./tools/licenses.ts"
 import { ortMemory } from "./tools/ort-memory.ts"
+import { pages } from "./tools/pages.ts"
 
 // The source code of the commit being built, which the app and licenses.txt
 // link to, as the GPL asks of a build that is handed out.
@@ -17,7 +18,7 @@ const source = `https://github.com/chemerysov/reader.chemerysov.dev/tree/${commi
 const notices = licenses({ source })
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), notices.page],
+  plugins: [pages(), react(), tailwindcss(), notices.page],
   define: {
     "import.meta.env.VITE_SOURCE_URL": JSON.stringify(source),
   },
@@ -41,6 +42,17 @@ export default defineConfig({
     // Browsers back to March 2022, the first with cascade layers. An older one
     // drops a color or a width range it does not know, which breaks the page.
     cssTarget: ["chrome99", "edge99", "firefox97", "safari15.4", "ios15.4"],
+    // The landing page, the guide and the legal page, each complete as HTML,
+    // and the app.
+    rolldownOptions: {
+      input: [
+        "./index.html",
+        "./app/index.html",
+        "./voices/index.html",
+        "./legal/index.html",
+        "./404.html",
+      ],
+    },
   },
   worker: {
     format: "es",

@@ -1,78 +1,103 @@
-// Kokoro silently cuts off input beyond 510 phonemes, so sentences are kept
-// well below that.
-export const MAX_CHUNK_LENGTH = 300
+// Cuts the text into the pieces spoken in one go: its sentences, and the
+// parts of a sentence too long for a model to take whole.
 
-const CLAUSE_BREAK = /[,;:)\]—–]\s/g
+import { sentencesOf, type Span } from "@/lib/segments"
 
-/** Splits a sentence that is too long to speak in one pass at natural breaks. */
-export function splitLongSentence(
-  sentence: string,
-  maxLength = MAX_CHUNK_LENGTH
-): string[] {
-  const chunks: string[] = []
-  let rest = sentence.trim()
-  while (rest.length > maxLength) {
-    const end = breakIndex(rest, maxLength)
-    chunks.push(rest.slice(0, end).trim())
-    rest = rest.slice(end).trim()
-  }
-  if (rest !== "") {
-    chunks.push(rest)
-  }
-  return chunks
+import { languageOfSentence } from "./detect"
+import type { Language } from "./languages"
+
+/** A piece of the text, where it starts in it, and the language it is in. */
+export type Chunk = { text: string; start: number; language: Language }
+
+// The models take a few hundred sounds at once, and speak best well under
+// that. A sound is about a letter, except in scripts where a character is a
+// syllable or a word.
+const MAX_LENGTH = 300
+const MAX_LENGTH_DENSE = 60
+const DENSE =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+
+export function maxLength(text: string): number {
+  return DENSE.test(text) ? MAX_LENGTH_DENSE : MAX_LENGTH
 }
+
+const CLAUSE_BREAK = /[,;:)\]—–，、；：]\s?/g
 
 // Prefers the last clause break in the second half of the allowed length,
 // then the last whitespace, and cuts mid-word only when there is neither.
-function breakIndex(text: string, maxLength: number): number {
-  const head = text.slice(0, maxLength + 1)
+function breakIndex(text: string, limit: number): number {
+  const head = text.slice(0, limit + 1)
   let clauseEnd = -1
   for (const match of head.matchAll(CLAUSE_BREAK)) {
-    clauseEnd = match.index + 1
+    const end = match.index + match[0].length
+    if (end <= limit) {
+      clauseEnd = end
+    }
   }
-  if (clauseEnd >= maxLength / 2) {
+  if (clauseEnd >= limit / 2) {
     return clauseEnd
   }
   const lastSpace = head.search(/\s\S*$/)
   if (lastSpace > 0) {
     return lastSpace
   }
-  return maxLength
+  return limit
 }
 
 /**
- * The chunks to speak, sentence by sentence, from a splitter of sentences.
- * kokoro-js's splitter ends a sentence at each line break, but never gets past
- * one that follows an email or web address, so it is given one line at a time.
+ * The parts of a stretch of text that is too long to speak in one pass, cut
+ * at natural breaks; a stretch short enough comes back whole.
  */
-export function splitIntoChunks(
+export function splitLong(
   text: string,
-  sentences: (line: string) => string[]
-): string[] {
-  return text
-    .split("\n")
-    .flatMap((line) =>
-      sentences(line).flatMap((sentence) => splitLongSentence(sentence))
-    )
+  span: Span,
+  limit = maxLength(text.slice(span.start, span.end))
+): Span[] {
+  const parts: Span[] = []
+  let { start } = span
+  const trimmed = (from: number, to: number) => {
+    const piece = text.slice(from, to)
+    const lead = piece.length - piece.trimStart().length
+    const end = from + piece.trimEnd().length
+    if (end > from + lead) {
+      parts.push({ start: from + lead, end })
+    }
+  }
+  while (span.end - start > limit) {
+    const end = start + breakIndex(text.slice(start, span.end), limit)
+    trimmed(start, end)
+    start = end
+    // The space after a cut belongs to neither part.
+    while (start < span.end && /\s/.test(text[start]!)) {
+      start++
+    }
+  }
+  trimmed(start, span.end)
+  return parts
 }
 
-export type Chunk = { text: string; start: number }
-
 /**
- * Where each chunk is in the text it was split from, starting at `from`.
- * Chunks are pieces of the text in order, trimmed, so each is found after
- * the one before.
+ * The chunks of the text from `from` to `to`, sentence by sentence, each
+ * marked with its language, given the language of the text as a whole.
  */
-export function locateChunks(
+export function chunksOf(
   text: string,
-  chunks: string[],
-  from = 0
+  language: Language,
+  from = 0,
+  to = text.length
 ): Chunk[] {
-  let cursor = from
-  return chunks.map((chunk) => {
-    const found = text.indexOf(chunk, cursor)
-    const start = found === -1 ? cursor : found
-    cursor = start + chunk.length
-    return { text: chunk, start }
-  })
+  return (
+    sentencesOf(text, from, to)
+      .flatMap((sentence) => splitLong(text, sentence))
+      .map(({ start, end }) => {
+        const piece = text.slice(start, end)
+        return {
+          text: piece,
+          start,
+          language: languageOfSentence(piece, language),
+        }
+      })
+      // A piece with nothing to say, such as a line of dashes, is left out.
+      .filter((chunk) => /[\p{L}\p{N}]/u.test(chunk.text))
+  )
 }

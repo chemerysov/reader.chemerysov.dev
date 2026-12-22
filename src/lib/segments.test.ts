@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { sentenceAt, wholeWords } from "./segments"
+import { sentenceAt, sentencesOfLine, wholeWords } from "./segments"
 
 const text = "First one here.  Second, with a pause.\n\nThird line"
 
@@ -27,5 +27,47 @@ describe("wholeWords", () => {
 
   it("finds no words in a selection of space and punctuation", () => {
     expect(wholeWords(text, 14, 17)).toBeNull()
+  })
+})
+
+const sentences = (line: string) =>
+  sentencesOfLine(line).map(({ start, end }) => line.slice(start, end))
+
+describe("sentencesOfLine", () => {
+  it("does not end a sentence at a title, an initial or an abbreviation", () => {
+    expect(
+      sentences(
+        "Dr. Smith met J. R. R. Tolkien in the U.S. last year. He was glad."
+      )
+    ).toEqual([
+      "Dr. Smith met J. R. R. Tolkien in the U.S. last year.",
+      "He was glad.",
+    ])
+    expect(sentences("See Fig. 2 and No. 5. Then stop.")).toEqual([
+      "See Fig. 2 and No. 5.",
+      "Then stop.",
+    ])
+  })
+
+  it("keeps a web address and what follows a quotation whole", () => {
+    expect(sentences("Visit https://example.com/a.b?c=d. Then go.")).toEqual([
+      "Visit https://example.com/a.b?c=d.",
+      "Then go.",
+    ])
+    expect(sentences('He said "Stop!" and left.')).toEqual([
+      'He said "Stop!" and left.',
+    ])
+  })
+
+  it("ends sentences in other scripts", () => {
+    expect(sentences("你好，世界。今天天气很好！")).toEqual([
+      "你好，世界。",
+      "今天天气很好！",
+    ])
+    expect(sentences("Привіт. Як справи? Це т. зв. приклад.")).toEqual([
+      "Привіт.",
+      "Як справи?",
+      "Це т. зв. приклад.",
+    ])
   })
 })

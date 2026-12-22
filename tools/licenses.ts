@@ -1,7 +1,7 @@
 // Writes licenses.txt into the build: the code from other projects that the
 // page and the speech worker include, each with its licence, and this app's own
 // licence last. The packages come from what the bundles hold, so the list
-// follows the code. A package that ships no licence text gets one from
+// follows the code; what is held outside them is named below. A package that ships no licence text gets one from
 // ./licenses/<package>/; the build stops when neither has one.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -36,21 +36,27 @@ function helper(id: string, root: string): string | null {
   return name === "vite" ? vite : realpathSync(join(vite, "..", name))
 }
 
+/** A package compiled into another that is not installed by itself. */
+type Inner = { name: string; version: string }
+
 /**
  * Packages compiled into a bundled file of another package, which the bundle
  * cannot see: named by webpack's module markers, or by the file's source map.
+ * Those installed come as their directories; the others, which only their
+ * bundler had, by name and version.
  */
-function compiledIn(file: string): string[] {
+function compiledIn(file: string): { dirs: string[]; inner: Inner[] } {
   const path = file.replace(/^\0/, "").replace(/\?.*$/, "")
   if (!existsSync(path)) {
-    return []
+    return { dirs: [], inner: [] }
   }
-  const names = new Set<string>()
+  // Each name, with the version pnpm's folder gives it, if any.
+  const names = new Map<string, string>()
   const code = readFileSync(path, "utf8")
   for (const [, name = ""] of code.matchAll(
     /!\*\*\* \.\/node_modules\/((?:@[^/]+\/)?[^/]+)\//g
   )) {
-    names.add(name)
+    names.set(name, "")
   }
   if (existsSync(`${path}.map`)) {
     const map: unknown = JSON.parse(readFileSync(`${path}.map`, "utf8"))
@@ -62,24 +68,36 @@ function compiledIn(file: string): string[] {
         ? map.sources
         : []
     for (const source of sources) {
+      // The innermost: pnpm keeps packages in a node_modules of its own,
+      // under a folder named name@version.
       const match =
         typeof source === "string"
-          ? /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(source)
+          ? /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(source)
           : null
       if (match?.[1] !== undefined) {
-        names.add(match[1])
+        const version = /@(\d[^/]*)\/node_modules\/[^/]+\/$/.exec(match[0])
+        names.set(match[1], version?.[1] ?? "")
       }
     }
   }
+  // ONNX Runtime's bundles hold its common package, and name it only by
+  // where it sat when they were built.
+  if (/\/onnxruntime-web\/dist\/[^/]+\.bundle\.min\.mjs$/.test(path)) {
+    names.set("onnxruntime-common", "")
+  }
   // pnpm puts a package's dependencies beside it.
   const modules = path.slice(0, path.lastIndexOf("/node_modules/") + 14)
-  return [...names].map((name) => {
+  const dirs: string[] = []
+  const inner: Inner[] = []
+  for (const [name, version] of names) {
     const dir = join(modules, name)
-    if (!existsSync(dir)) {
-      throw new Error(`${name}, compiled into ${path}, is not installed.`)
+    if (existsSync(dir)) {
+      dirs.push(realpathSync(dir))
+    } else {
+      inner.push({ name, version })
     }
-    return realpathSync(dir)
-  })
+  }
+  return { dirs, inner }
 }
 
 /** Packages a stylesheet of the app imports, which Tailwind inlines. */
@@ -169,12 +187,37 @@ function describe(dir: string, root: string): string {
   ].join("\n\n")
 }
 
+// What Reader holds of other projects outside its packages, each with its
+// licence texts in ./licenses/<dir>/, in the order they are to be read.
+const HELD = [
+  {
+    dir: "espeak-ng",
+    heading:
+      "eSpeak NG 1.52.0, GPL-3.0-or-later\nhttps://github.com/espeak-ng/espeak-ng",
+  },
+  { dir: "adapted", heading: "Adapted code" },
+]
+
+function held(root: string): string[] {
+  return HELD.map(({ dir, heading }) =>
+    [
+      heading,
+      ...readdirSync(join(root, "licenses", dir))
+        .toSorted()
+        .map((name) =>
+          readFileSync(join(root, "licenses", dir, name), "utf8").trim()
+        ),
+    ].join("\n\n")
+  )
+}
+
 export function licenses({ source }: { source: string }): {
   page: Plugin
   worker: Plugin
 } {
   const root = resolve(".")
   const packages = new Set<string>()
+  const inner = new Map<string, string>()
 
   const collect = (bundle: Rolldown.OutputBundle) => {
     for (const output of Object.values(bundle)) {
@@ -184,8 +227,12 @@ export function licenses({ source }: { source: string }): {
         const dir = packageRoot(file) ?? helper(file, root)
         if (dir !== null) {
           packages.add(realpathSync(dir))
-          for (const inner of compiledIn(file)) {
-            packages.add(inner)
+          const compiled = compiledIn(file)
+          for (const each of compiled.dirs) {
+            packages.add(each)
+          }
+          for (const each of compiled.inner) {
+            inner.set(each.name, each.version)
           }
         } else if (file.endsWith(".css") && existsSync(file)) {
           for (const imported of cssImports(file, root)) {
@@ -211,10 +258,28 @@ export function licenses({ source }: { source: string }): {
       apply: "build",
       generateBundle(_, bundle) {
         collect(bundle)
-        const sections = [...packages]
-          .map((dir) => describe(dir, root))
-          .toSorted((a, b) => a.localeCompare(b))
-        const listed = new Set(sections.map((section) => section.split(" ")[0]))
+        const sections = [
+          ...[...packages].map((dir) => describe(dir, root)),
+          // What is not installed has its licence in ./licenses/<name>/.
+          ...[...inner].map(([name, version]) => {
+            const dir = join(root, "licenses", name)
+            if (!existsSync(dir)) {
+              throw new Error(
+                `${name}, compiled into a package, is not installed; add its licence to ./licenses/${name}/.`
+              )
+            }
+            return [
+              `${name} ${version}`.trim(),
+              ...readdirSync(dir).map((file) =>
+                readFileSync(join(dir, file), "utf8").trim()
+              ),
+            ].join("\n\n")
+          }),
+        ].toSorted((a, b) => a.localeCompare(b))
+        const listed = new Set([
+          ...sections.map((section) => section.split(" ")[0]),
+          ...HELD.map(({ dir }) => dir),
+        ])
         for (const name of readdirSync(join(root, "licenses"))) {
           if (!listed.has(name)) {
             throw new Error(
@@ -238,6 +303,7 @@ export function licenses({ source }: { source: string }): {
                 "other projects listed below, each under its own licence.",
               ].join("\n"),
               ...sections,
+              ...held(root),
               readFileSync(join(root, "LICENSE"), "utf8").trim(),
             ].join(`\n\n${rule}\n\n`) + "\n",
         })

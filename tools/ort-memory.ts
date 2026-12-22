@@ -4,7 +4,7 @@
 // stays well under. The development server serves onnxruntime-web unchanged.
 import type { Plugin } from "vite"
 
-const FILE = /\/onnxruntime-web\/dist\/ort\.bundle\.min\.mjs$/
+const FILE = /\/onnxruntime-web\/dist\/ort\.(?:wasm|webgpu)\.bundle\.min\.mjs$/
 const FROM = "maximum:65536,shared:!0"
 const TO = "maximum:32768,shared:!0"
 

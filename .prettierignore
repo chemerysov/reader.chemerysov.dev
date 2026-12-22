@@ -1,2 +1,5 @@
 pnpm-lock.yaml
 LICENSE
+# Built by tools/espeak/build.sh.
+src/speech/espeak/espeak-ng.mjs
+public/espeak-ng-data/

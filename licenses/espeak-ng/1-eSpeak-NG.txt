@@ -1,0 +1,17 @@
+Reader includes eSpeak NG and its data, compiled to WebAssembly by
+tools/espeak/build.sh in Reader's source code.
+
+eSpeak NG
+Copyright (C) 2005 to 2013 by Jonathan Duddington
+Copyright (C) 2013-2017 Reece H. Dunn
+and other contributors
+
+eSpeak NG is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. The license's text closes this file.
+
+Its source code is at https://github.com/espeak-ng/espeak-ng.
+
+eSpeak NG's ucd-tools and Unicode data come under the Apache License 2.0 and
+the Unicode license that follow.

@@ -39,6 +39,8 @@ type TextViewProps = {
   reading: boolean
   /** The view keeps what is being read in sight. */
   following: boolean
+  /** Whether the word and the sentence being heard are lit up. */
+  lit: { word: boolean; sentence: boolean }
   /** The reader scrolled by hand during a reading. */
   onScrollAway: () => void
   /** Brings what is being read into sight, for Follow reading. */
@@ -62,7 +64,6 @@ const SCROLL_KEYS = new Set([
   "PageDown",
   "Home",
   "End",
-  " ",
 ])
 
 /**
@@ -149,6 +150,7 @@ export function TextView({
   shown,
   reading,
   following,
+  lit,
   onScrollAway,
   handle,
   className,
@@ -182,6 +184,7 @@ export function TextView({
     [ref]
   )
   const isFollowing = useEffectEvent(() => following)
+  const isLit = useEffectEvent(() => lit)
   const scrolledAway = useEffectEvent(() => onScrollAway())
 
   // Where each run of read text is on the page, found again when it changes.
@@ -253,10 +256,10 @@ export function TextView({
                 chunk.start + position.word.start,
                 chunk.start + position.word.end
               )
-        if (heard !== null) {
+        if (heard !== null && isLit().sentence) {
           sentence.add(heard)
         }
-        if (current !== null) {
+        if (current !== null && isLit().word) {
           word.add(current)
         }
         const followed = current ?? heard

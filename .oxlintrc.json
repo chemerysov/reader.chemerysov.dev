@@ -19,7 +19,7 @@
     "import/no-unassigned-import": [
       "error",
       {
-        "allow": ["**/*.css", "./stream-iteration"]
+        "allow": ["**/*.css"]
       }
     ]
   },
@@ -43,5 +43,5 @@
   "env": {
     "browser": true
   },
-  "ignorePatterns": ["dist/"]
+  "ignorePatterns": ["dist/", "src/speech/espeak/espeak-ng.mjs"]
 }

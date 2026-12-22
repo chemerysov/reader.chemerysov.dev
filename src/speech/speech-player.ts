@@ -1,29 +1,36 @@
+import { handheld } from "@/lib/device"
 import type { Span } from "@/lib/segments"
 
+import type { Device } from "./catalog"
 import type { Chunk } from "./chunks"
-import type { Device, FromWorker, ToWorker } from "./messages"
+import type { Setup } from "./files"
+import type { Language } from "./languages"
+import type { FromWorker, Preferences, ToWorker } from "./messages"
 import { speeds } from "./speed"
 import { stretch } from "./stretch"
 import type { WordTiming } from "./timing"
 
 export type PlayerStatus =
-  /** Looking for the model in this browser. */
+  /** Looking for the voice in this browser. */
   | "starting"
-  /** The model is not downloaded, and nothing has asked for it yet. */
+  /** The voice is not downloaded, and nothing has asked for it yet. */
   | "idle"
   | "loading"
   | "ready"
   | "playing"
   | "paused"
-  /** The model could not be loaded; reading again tries again. */
+  /** The voice could not be loaded; reading again tries again. */
   | "error"
 
 export type PlayerState = {
   status: PlayerStatus
-  device: Device | null
-  /** Model download progress from 0 to 1, when known. */
+  /** What speaks: the voice loaded, loading, or to be downloaded. */
+  setup: Setup | null
+  /** Megabytes the first reading downloads, while idle. */
+  megabytes: number
+  /** Download progress from 0 to 1, when known. */
   loadProgress: number | null
-  /** A reading is waiting for the model to load. */
+  /** A reading is waiting for the voice to load. */
   pending: boolean
   /** Index of the chunk being spoken. */
   chunkIndex: number
@@ -32,19 +39,44 @@ export type PlayerState = {
   buffering: boolean
   error: string | null
   speed: number
+  /** The language the text being read was taken to be in. */
+  language: Language | null
+  /** Whether the voice speaks that language, or only does its best. */
+  native: boolean
+  /** What is read is a sample of a voice, not the reader's text. */
+  sample: boolean
+  /** The last reading ran to its end, rather than being stopped. */
+  finished: boolean
 }
 
 /** What is being heard: the chunk, and the word in it once there is one. */
 export type Position = { chunk: Chunk; word: WordTiming | null }
 
-// Chunks generated ahead of the one being spoken. Generation is faster than
-// speech, so a small lead keeps playback continuous without holding the audio
-// of a long text in memory.
-const LOOKAHEAD = 2
+/** Where the models may run, as the reader set it. */
+export type DeviceChoice = Device | "auto"
+
+// Speech is generated this many seconds of listening ahead of what is heard,
+// so that a long sentence after a short one is ready in time, and no further,
+// so that a reading stopped early has cost little.
+const AHEAD_SECONDS = 45
+// The audio handed to the browser ahead of time: enough that a tab in the
+// background, whose timers run late, never runs dry.
+const SCHEDULED_SECONDS = 12
+// A reading starts, and goes on after running dry, once this much listening
+// is ready or the piece after the first is, so that it does not start only
+// to stop again.
+const READY_SECONDS = 4
+// Chunks kept after they are heard, for stepping back.
+const KEPT_BEHIND = 3
 
 // Audio that starts now is started a moment later, so that its first sound is
 // never cut off, as a slow device could do to audio meant to start at once.
 const START_LEAD = 0.05
+
+// The silence between two pieces, in seconds at normal speed: within a
+// sentence cut in two, between sentences, between lines and between
+// paragraphs. The models' own silence at each end is cut before.
+const PAUSE = { within: 0.05, sentence: 0.22, line: 0.4, paragraph: 0.6 }
 
 type Generated = {
   samples: Float32Array<ArrayBuffer>
@@ -63,6 +95,12 @@ type Scheduled = {
   speed: number
 }
 
+type Reading = {
+  text: string
+  /** Where the reading ends in the text. */
+  end: number
+}
+
 /**
  * Reads text aloud with the speech worker. Holds one reading at a time; every
  * new reading or stop starts a new session and ignores late replies from the
@@ -73,7 +111,8 @@ export class SpeechPlayer {
   #listeners = new Set<() => void>()
   #state: PlayerState = {
     status: "starting",
-    device: null,
+    setup: null,
+    megabytes: 0,
     loadProgress: null,
     pending: false,
     chunkIndex: 0,
@@ -81,23 +120,34 @@ export class SpeechPlayer {
     buffering: false,
     error: null,
     speed: speeds.saved(),
+    language: null,
+    native: true,
+    sample: false,
+    finished: false,
   }
+  #preferences: Preferences
+  #device: DeviceChoice
   #context: AudioContext | null = null
-  #pending: { text: string; span: Span | undefined } | null = null
   #session = 0
+  #reading: Reading | null = null
   #chunks: Chunk[] = []
   #words = new Map<number, WordTiming[]>()
   #audio = new Map<number, Generated>()
   #scheduled: Scheduled[] = []
   /** The audio that ended last, which may still be heard. */
   #ended: Scheduled | null = null
-  #requested = 0
+  /** The chunk being heard, or the next to be. */
   #played = 0
-  #generating = false
+  /** The chunk the worker is generating. */
+  #generating: number | null = null
   #nextStartTime = 0
   #playback = new AbortController()
+  #detections = new Map<number, (language: Language) => void>()
+  #detectionId = 0
 
-  constructor() {
+  constructor(preferences: Preferences, device: DeviceChoice) {
+    this.#preferences = preferences
+    this.#device = device
     this.#startWorker()
   }
 
@@ -116,6 +166,16 @@ export class SpeechPlayer {
       this.#fail(event.message || "The speech engine stopped.")
     })
     this.#worker = worker
+    this.#post({
+      type: "start",
+      device: this.#device,
+      handheld,
+    })
+    this.#post({
+      type: "use",
+      preferences: this.#preferences,
+      download: false,
+    })
   }
 
   subscribe = (listener: () => void) => {
@@ -128,36 +188,53 @@ export class SpeechPlayer {
   getSnapshot = () => this.#state
 
   /**
-   * Starts reading the text, or the span of it given, first loading the model
+   * Starts reading the text, or the span of it given, first loading the voice
    * if it is not loaded. Call from a user gesture.
    */
   read(text: string, span?: Span) {
-    switch (this.#state.status) {
-      // Asked for while the worker still looks for the model in this browser,
-      // the reading waits for it like one asked for while it loads.
-      case "starting":
-      case "idle":
-      case "error":
-      case "loading":
-        this.stop()
-        this.#unlockAudio()
-        this.#pending = { text, span }
-        this.#update({
-          status: "loading",
-          pending: true,
-          loadProgress: null,
-          error: null,
-        })
-        if (this.#worker === null) {
-          this.#startWorker()
-        }
-        this.#post({ type: "load" })
+    this.#begin(text, span, false)
+  }
+
+  /** Reads a few words as a sample of the voice now chosen. */
+  sample(text: string) {
+    this.#begin(text, undefined, true)
+  }
+
+  #begin(text: string, span: Span | undefined, sample: boolean) {
+    // A sentence of the reading under way is gone to, not started over.
+    const reading = this.#reading
+    if (
+      reading !== null &&
+      span !== undefined &&
+      !sample &&
+      reading.text === text &&
+      reading.end === span.end &&
+      this.#state.status === "playing"
+    ) {
+      const index = this.#chunks.findIndex(
+        (chunk) => chunk.start === span.start
+      )
+      if (index !== -1) {
+        this.#seek(index)
         return
-      default:
-        this.stop()
-        this.#unlockAudio()
-        this.#start(text, span)
+      }
     }
+    this.stop()
+    this.#unlockAudio()
+    if (this.#worker === null) {
+      this.#startWorker()
+    }
+    this.#reading = { text, end: span?.end ?? text.length }
+    this.#session++
+    this.#update({ pending: true, error: null, sample, finished: false })
+    this.#post({
+      type: "read",
+      requestId: this.#session,
+      text,
+      from: span?.start ?? 0,
+      to: span?.end ?? text.length,
+      preferences: this.#preferences,
+    })
   }
 
   pause() {
@@ -176,21 +253,44 @@ export class SpeechPlayer {
     this.#update({ status: "playing" })
   }
 
-  /** Ends the reading, or drops the one waiting for the model. */
+  /** Ends the reading, or drops the one waiting for the voice. */
   stop() {
-    this.#pending = null
+    this.#reading = null
     this.#reset()
     // Releases the audio hardware while nothing is being read.
     void this.#context?.suspend()
     if (this.#state.status === "playing" || this.#state.status === "paused") {
       this.#update({
         status: "ready",
+        pending: false,
         chunkIndex: 0,
         chunkCount: 0,
         buffering: false,
       })
     } else if (this.#state.pending) {
       this.#update({ pending: false })
+    }
+  }
+
+  /** Goes a sentence back or forward in the reading. */
+  step(direction: 1 | -1) {
+    const { status } = this.#state
+    if (status !== "playing" && status !== "paused") {
+      return
+    }
+    const context = this.#context
+    const current = this.#scheduled[0]
+    // Back within the first moments of a sentence goes to the one before;
+    // later, to its own start.
+    const begun =
+      context !== null && current?.index === this.#played
+        ? current.offset + (context.currentTime - current.at) * current.speed
+        : 0
+    const to = this.#played + (direction === -1 && begun > 1.5 ? 0 : direction)
+    if (to >= this.#chunks.length) {
+      this.stop()
+    } else {
+      this.#seek(Math.max(0, to))
     }
   }
 
@@ -212,11 +312,49 @@ export class SpeechPlayer {
     const offset =
       current.offset +
       Math.max(0, context.currentTime - current.at) * current.speed
-    const indices = this.#scheduled.map((scheduled) => scheduled.index)
     this.#unschedule()
-    for (const [i, index] of indices.entries()) {
-      this.#schedule(index, i === 0 ? offset : 0)
+    this.#pump(offset)
+  }
+
+  /**
+   * Takes the reader's choice of voices and language. A reading under way
+   * goes on from its sentence in the voice now chosen.
+   */
+  setPreferences(preferences: Preferences) {
+    this.#preferences = preferences
+    const reading = this.#reading
+    const chunk = this.#chunks[this.#played]
+    const { status } = this.#state
+    if (reading !== null && chunk !== undefined && status === "playing") {
+      this.#begin(
+        reading.text,
+        { start: chunk.start, end: reading.end },
+        this.#state.sample
+      )
+    } else if (reading === null) {
+      this.#post({ type: "use", preferences, download: false })
     }
+  }
+
+  /** Runs the models elsewhere, in a worker of its own. */
+  setDevice(device: DeviceChoice) {
+    if (device === this.#device) {
+      return
+    }
+    this.#device = device
+    this.stop()
+    this.#worker?.terminate()
+    this.#update({ status: "starting", setup: null, loadProgress: null })
+    this.#startWorker()
+  }
+
+  /** The language a text is in. */
+  detect(text: string): Promise<Language> {
+    return new Promise((resolve) => {
+      const id = ++this.#detectionId
+      this.#detections.set(id, resolve)
+      this.#post({ type: "detect", id, text })
+    })
   }
 
   /** What is being heard now, while a reading plays or is paused. */
@@ -260,9 +398,8 @@ export class SpeechPlayer {
     this.#chunks = []
     this.#words.clear()
     this.#audio.clear()
-    this.#requested = 0
     this.#played = 0
-    this.#generating = false
+    this.#generating = null
   }
 
   /** Stops the scheduled audio without counting it as finished. */
@@ -280,7 +417,7 @@ export class SpeechPlayer {
 
   // Browsers only let audio start from a user gesture, so the context is
   // created and resumed then rather than when audio arrives. It stays running
-  // while a reading waits for the model.
+  // while a reading waits for the voice.
   #unlockAudio() {
     // Speech is what the page is for, so Safari treats it as playback, like a
     // podcast: on an iPhone it plays with the silent switch on.
@@ -298,51 +435,14 @@ export class SpeechPlayer {
     void this.#context.resume()
   }
 
-  #start(text: string, span: Span | undefined) {
-    this.#update({ status: "playing", buffering: true, error: null })
-    this.#post({
-      type: "split",
-      requestId: this.#session,
-      text,
-      from: span?.start ?? 0,
-      to: span?.end ?? text.length,
-    })
-  }
-
   #handle(message: FromWorker) {
     switch (message.type) {
-      case "idle":
-        // A reading asked for meanwhile has already started the loading.
-        this.#update(
-          this.#pending === null
-            ? { status: "idle", device: message.device }
-            : { device: message.device }
-        )
+      case "detected":
+        this.#detections.get(message.id)?.(message.language)
+        this.#detections.delete(message.id)
         return
-      case "loading":
-        this.#update({
-          status: "loading",
-          device: message.device,
-          loadProgress: message.progress,
-        })
-        return
-      case "ready": {
-        this.#update({
-          status: "ready",
-          device: message.device,
-          loadProgress: null,
-          pending: false,
-        })
-        const pending = this.#pending
-        this.#pending = null
-        if (pending !== null) {
-          this.#reset()
-          this.#start(pending.text, pending.span)
-        }
-        return
-      }
-      case "error":
-        this.#fail(message.message)
+      case "status":
+        this.#status(message)
         return
     }
     if (message.requestId !== this.#session) {
@@ -355,17 +455,27 @@ export class SpeechPlayer {
           return
         }
         this.#chunks = message.chunks
-        this.#update({ chunkIndex: 0, chunkCount: message.chunks.length })
+        this.#update({
+          status: "playing",
+          pending: false,
+          buffering: true,
+          chunkIndex: 0,
+          chunkCount: message.chunks.length,
+          language: message.language,
+          native: message.native,
+        })
         this.#fill()
         return
       case "audio":
-        this.#generating = false
+        if (this.#generating === message.index) {
+          this.#generating = null
+        }
         this.#words.set(message.index, message.words)
         this.#audio.set(message.index, {
           samples: message.samples,
           sampleRate: message.sampleRate,
         })
-        this.#schedule(message.index, 0)
+        this.#pump()
         this.#fill()
         return
       case "failed":
@@ -375,22 +485,122 @@ export class SpeechPlayer {
     }
   }
 
+  #status(message: Extract<FromWorker, { type: "status" }>) {
+    const reading =
+      this.#state.status === "playing" || this.#state.status === "paused"
+    const common = {
+      setup: message.setup,
+      megabytes: message.megabytes,
+      loadProgress: message.progress,
+    }
+    switch (message.status) {
+      case "idle":
+      case "loading":
+        this.#update({ ...common, status: message.status })
+        return
+      case "ready":
+        // The voice of a reading under way is ready before its chunks come.
+        this.#update(reading ? common : { ...common, status: "ready" })
+        return
+      case "error":
+        this.#fail(message.message ?? "The voice could not be loaded.")
+    }
+  }
+
+  /** The seconds of listening already generated beyond the chunk heard. */
+  #ahead(): number {
+    let seconds = 0
+    for (let i = this.#played + 1; this.#audio.has(i); i++) {
+      const audio = this.#audio.get(i)!
+      seconds += audio.samples.length / audio.sampleRate
+    }
+    return seconds / this.#state.speed
+  }
+
+  /** Asks for the next chunk not yet generated, while there is room ahead. */
   #fill() {
+    if (this.#generating !== null) {
+      return
+    }
+    let index = this.#played
+    while (this.#audio.has(index)) {
+      index++
+    }
+    const chunk = this.#chunks[index]
     if (
-      this.#generating ||
-      this.#requested >= this.#chunks.length ||
-      this.#requested - this.#played >= LOOKAHEAD
+      chunk === undefined ||
+      (index > this.#played + 1 && this.#ahead() >= AHEAD_SECONDS)
     ) {
       return
     }
-    const index = this.#requested++
-    this.#generating = true
+    this.#generating = index
     this.#post({
       type: "generate",
       requestId: this.#session,
       index,
-      text: this.#chunks[index]?.text ?? "",
+      text: chunk.text,
+      language: chunk.language,
     })
+  }
+
+  /** The pause before a chunk, by what the text has between it and the last. */
+  #pauseBefore(index: number): number {
+    const chunk = this.#chunks[index]
+    const before = this.#chunks[index - 1]
+    const text = this.#reading?.text
+    if (chunk === undefined || before === undefined || text === undefined) {
+      return 0
+    }
+    const between = text.slice(before.start + before.text.length, chunk.start)
+    if (/\n\s*\n/.test(between)) {
+      return PAUSE.paragraph
+    }
+    if (between.includes("\n")) {
+      return PAUSE.line
+    }
+    return /[.!?…。！？]["”’)\]]*$/.test(before.text)
+      ? PAUSE.sentence
+      : PAUSE.within
+  }
+
+  /**
+   * Hands the browser the audio that follows what it already has, up to a few
+   * seconds ahead; the first piece from `offset` seconds into it.
+   */
+  #pump(offset = 0) {
+    const context = this.#context
+    if (context === null) {
+      return
+    }
+    for (;;) {
+      const last = this.#scheduled.at(-1)
+      const index = last === undefined ? this.#played : last.index + 1
+      const ahead = this.#nextStartTime - context.currentTime
+      if (
+        !this.#audio.has(index) ||
+        (this.#scheduled.length >= 2 && ahead >= SCHEDULED_SECONDS) ||
+        (last === undefined && !this.#enoughToStart(index))
+      ) {
+        break
+      }
+      this.#schedule(index, last === undefined ? offset : 0)
+    }
+    const buffering = this.#scheduled.length === 0
+    if (buffering !== this.#state.buffering) {
+      this.#update({ buffering })
+    }
+  }
+
+  /** Whether enough is generated from a chunk on to start playing it. */
+  #enoughToStart(index: number): boolean {
+    if (index + 1 >= this.#chunks.length || this.#audio.has(index + 1)) {
+      return true
+    }
+    const audio = this.#audio.get(index)!
+    return (
+      audio.samples.length / audio.sampleRate / this.#state.speed >=
+      READY_SECONDS
+    )
   }
 
   /** Schedules a chunk's audio from `offset` seconds into it, at the speed. */
@@ -400,26 +610,34 @@ export class SpeechPlayer {
     if (context === null || audio === undefined) {
       return
     }
+    const { speed } = this.#state
     const from = Math.min(
       audio.samples.length,
       Math.round(offset * audio.sampleRate)
     )
     const samples = stretch(
       audio.samples.subarray(from),
-      this.#state.speed,
+      speed,
       audio.sampleRate
     )
-    if (samples.length === 0) {
-      // Rescheduled at its very end: nothing is left to play.
-      queueMicrotask(() => this.#chunkEnded(index))
-      return
-    }
-    const buffer = context.createBuffer(1, samples.length, audio.sampleRate)
-    buffer.copyToChannel(samples, 0)
+    // What follows a piece that plays on leaves its pause; what starts a
+    // reading, or follows a wait for speech, starts at once.
+    const follows = this.#nextStartTime > context.currentTime
+    const at = follows
+      ? this.#nextStartTime +
+        (offset === 0 ? this.#pauseBefore(index) / speed : 0)
+      : context.currentTime + START_LEAD
     const source = context.createBufferSource()
+    // A chunk with nothing to say still takes its place, as a moment of
+    // silence, so that it ends like any other.
+    const buffer = context.createBuffer(
+      1,
+      Math.max(1, samples.length),
+      audio.sampleRate
+    )
+    buffer.copyToChannel(samples, 0)
     source.buffer = buffer
     source.connect(context.destination)
-    const at = Math.max(context.currentTime + START_LEAD, this.#nextStartTime)
     source.start(at)
     this.#nextStartTime = at + buffer.duration
     const scheduled: Scheduled = {
@@ -428,7 +646,7 @@ export class SpeechPlayer {
       at,
       offset,
       length: buffer.duration,
-      speed: this.#state.speed,
+      speed,
     }
     this.#scheduled.push(scheduled)
     source.addEventListener(
@@ -440,35 +658,47 @@ export class SpeechPlayer {
       },
       { signal: this.#playback.signal }
     )
-    if (this.#state.buffering) {
-      this.#update({ buffering: false })
-    }
   }
 
   #chunkEnded(index: number) {
-    // Its audio is not needed again.
-    this.#audio.delete(index)
-    this.#played++
+    this.#played = index + 1
+    // Audio far behind is not needed again.
+    for (const kept of this.#audio.keys()) {
+      if (kept < this.#played - KEPT_BEHIND) {
+        this.#audio.delete(kept)
+        this.#words.delete(kept)
+      }
+    }
     if (this.#played >= this.#chunks.length) {
       this.stop()
+      this.#update({ finished: true })
       return
     }
-    this.#update({
-      chunkIndex: this.#played,
-      buffering: this.#scheduled.length === 0,
-    })
+    this.#update({ chunkIndex: this.#played })
+    this.#pump()
     this.#fill()
   }
 
-  /** The model could not be loaded, or the worker stopped. */
+  /** Goes on from the start of another chunk of the reading. */
+  #seek(index: number) {
+    this.#unschedule()
+    this.#ended = null
+    this.#played = index
+    this.#update({ chunkIndex: index })
+    this.#pump()
+    this.#fill()
+  }
+
+  /** The voice could not be loaded, or the worker stopped. */
   #fail(error: string) {
-    this.#pending = null
+    this.#reading = null
     this.#reset()
     void this.#context?.suspend()
     this.#update({
       status: "error",
       error,
       pending: false,
+      loadProgress: null,
       chunkIndex: 0,
       chunkCount: 0,
       buffering: false,

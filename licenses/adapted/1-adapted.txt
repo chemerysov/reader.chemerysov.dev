@@ -1,0 +1,17 @@
+Parts of Reader's own code are adapted from these projects.
+
+kokoro-js, how English text is put in words before it is spoken
+https://github.com/hexgrad/kokoro
+Apache License 2.0, whose text is with eSpeak NG's above
+
+misaki, how eSpeak NG's phonemes are rewritten for Kokoro and Kitten TTS
+https://github.com/hexgrad/misaki
+Apache License 2.0
+
+KittenTTS, how its models are given text and voices
+https://github.com/KittenML/KittenTTS
+Apache License 2.0
+
+Supertonic, how its model is run
+https://github.com/supertone-inc/supertonic
+MIT License, which follows
