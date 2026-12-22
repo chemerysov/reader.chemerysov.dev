@@ -1,7 +1,13 @@
 import { Check } from "lucide-react"
 import type { ReactNode } from "react"
 
-import { languagesOf, type Model, type ModelId, MODELS } from "@/speech/catalog"
+import {
+  downloadOf,
+  languagesOf,
+  type Model,
+  type ModelId,
+  MODELS,
+} from "@/speech/catalog"
 import { type Language, LANGUAGES } from "@/speech/languages"
 
 import { Site, TextLink } from "./layout"
@@ -68,8 +74,8 @@ const SPOKEN = [...new Set(MODELS.flatMap(languagesOf))].toSorted(
 )
 
 const size = (model: Model) => {
-  const card = model.download("webgpu", "en")
-  const processor = model.download("wasm", "en")
+  const card = downloadOf(model, "webgpu", "en")
+  const processor = downloadOf(model, "wasm", "en")
   return card === processor ? `${card} MB` : `${processor} or ${card} MB`
 }
 

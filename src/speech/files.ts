@@ -45,6 +45,29 @@ function kokoro(device: Device, voice: string): ModelFile[] {
   ]
 }
 
+// Megabytes of Kitten's voice packs, one a language; the others are 2.1.
+const VOICE_PACKS: Record<
+  "nano" | "mini",
+  Partial<Record<Language, number>>
+> = {
+  nano: { en: 5.2, fr: 1.6 },
+  mini: {
+    en: 5.7,
+    de: 6.8,
+    es: 6.8,
+    it: 6.8,
+    pt: 6.8,
+    ru: 6.8,
+    fr: 4.2,
+    fi: 2.6,
+    nl: 2.6,
+    da: 1.6,
+    ko: 1.6,
+    sv: 1.6,
+    tr: 1,
+  },
+}
+
 function kitten(size: "nano" | "mini", language: Language): ModelFile[] {
   const repository = `KittenML/kitten-tts-2-${size}`
   const revision =
@@ -62,7 +85,10 @@ function kitten(size: "nano" | "mini", language: Language): ModelFile[] {
       ),
       megabytes: size === "nano" ? 17.4 : 82.7,
     },
-    { url: hub(repository, revision, `voices_${language}.npz`), megabytes: 3 },
+    {
+      url: hub(repository, revision, `voices_${language}.npz`),
+      megabytes: VOICE_PACKS[size][language] ?? 2.1,
+    },
   ]
 }
 
@@ -102,6 +128,10 @@ const FILES: Record<ModelId, (setup: Setup) => ModelFile[]> = {
 
 /** The files a setup needs, the model's first and its voice's last. */
 export const filesOf = (setup: Setup): ModelFile[] => FILES[setup.model](setup)
+
+/** Megabytes a setup downloads when none of its files are in the browser. */
+export const megabytesOf = (setup: Setup): number =>
+  Math.round(filesOf(setup).reduce((sum, file) => sum + file.megabytes, 0))
 
 export const CACHE = "reader-models"
 
@@ -250,25 +280,32 @@ const OWNERS: [part: string, model: ModelId][] = [
 // Where an earlier Reader's libraries kept Kokoro.
 const OLD_CACHES = ["transformers-cache", "kokoro-voices"]
 
-/** How many megabytes of each model this browser keeps. */
+/**
+ * How many megabytes of each model this browser keeps. A browser without a
+ * cache keeps none, and a page that is closing stops the count where it is.
+ */
 export async function keptModels(): Promise<Map<ModelId, number>> {
   const sizes = new Map<ModelId, number>()
-  for (const name of [CACHE, ...OLD_CACHES]) {
-    // oxlint-disable-next-line no-await-in-loop -- Three caches at most.
-    if (!(await caches.has(name))) {
-      continue
-    }
-    // oxlint-disable-next-line no-await-in-loop
-    const cache = await caches.open(name)
-    // oxlint-disable-next-line no-await-in-loop
-    for (const request of await cache.keys()) {
-      const model = OWNERS.find(([part]) => request.url.includes(part))?.[1]
+  try {
+    for (const name of [CACHE, ...OLD_CACHES]) {
+      // oxlint-disable-next-line no-await-in-loop -- Three caches at most.
+      if (!(await caches.has(name))) {
+        continue
+      }
       // oxlint-disable-next-line no-await-in-loop
-      const blob = await (await cache.match(request))?.blob()
-      if (model !== undefined && blob !== undefined) {
-        sizes.set(model, (sizes.get(model) ?? 0) + blob.size / 1e6)
+      const cache = await caches.open(name)
+      // oxlint-disable-next-line no-await-in-loop
+      for (const request of await cache.keys()) {
+        const model = OWNERS.find(([part]) => request.url.includes(part))?.[1]
+        // oxlint-disable-next-line no-await-in-loop
+        const blob = await (await cache.match(request))?.blob()
+        if (model !== undefined && blob !== undefined) {
+          sizes.set(model, (sizes.get(model) ?? 0) + blob.size / 1e6)
+        }
       }
     }
+  } catch {
+    // What was counted stands.
   }
   return sizes
 }

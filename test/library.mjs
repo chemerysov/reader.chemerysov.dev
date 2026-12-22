@@ -178,7 +178,11 @@ check(
   "and reads the text"
 )
 
-for (const error of errors.filter((e) => !e.includes("[W:onnxruntime"))) {
+// ONNX Runtime's warnings aside, and WebKit's word that a page reloaded
+// while its worker was looking for a voice in the cache.
+for (const error of errors.filter(
+  (e) => !/\[W:onnxruntime|Context is stopped/.test(e)
+)) {
   fail(`error: ${error.slice(0, 300)}`)
 }
 await context.close()

@@ -2,7 +2,7 @@
 
 Reads text aloud in the browser, at https://reader.chemerysov.dev.
 
-Reader is a wrapper for local text-to-speech models. Kokoro, Kitten TTS 2 and Supertonic 3 run in the browser on ONNX Runtime Web, so the text never leaves the device. The first reading downloads the chosen model from Hugging Face (23 MB to 398 MB), and the browser keeps it, along with the texts read and the settings.
+Reader is a wrapper for local text-to-speech models. Kokoro, Kitten TTS 2 and Supertonic 3 run in the browser on ONNX Runtime Web, so the text never leaves the device. The first reading downloads the chosen model from Hugging Face (23 MB to 399 MB), and the browser keeps it, along with the texts read and the settings.
 
 ## Development
 

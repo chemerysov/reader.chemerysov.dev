@@ -1,8 +1,15 @@
 import { X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { handheld } from "@/lib/device"
 import { settings, useSettings } from "@/lib/settings"
-import { findVoice, modelsFor, voiceFor, voicesFor } from "@/speech/catalog"
+import {
+  downloadOf,
+  findVoice,
+  modelsFor,
+  voiceFor,
+  voicesFor,
+} from "@/speech/catalog"
 import { type Language, LANGUAGES } from "@/speech/languages"
 
 type LanguageHintProps = {
@@ -31,7 +38,20 @@ export function LanguageHint({
     return null
   }
   const voice = findVoice(ref)!.voice
-  const [better] = modelsFor(language)
+  // A computer is offered the first model that speaks the language; a phone
+  // the one with the least to download.
+  const speakers = modelsFor(language)
+  const better = handheld
+    ? speakers.reduce<(typeof speakers)[number] | undefined>(
+        (least, model) =>
+          least === undefined ||
+          downloadOf(model, "wasm", language) <
+            downloadOf(least, "wasm", language)
+            ? model
+            : least,
+        undefined
+      )
+    : speakers[0]
   const offered =
     better === undefined
       ? undefined
@@ -61,7 +81,7 @@ export function LanguageHint({
             })
           }
         >
-          Use {better.name}, {better.download("webgpu", language)} MB
+          Use {better.name}, {downloadOf(better, "webgpu", language)} MB
         </Button>
       )}
       {better !== undefined && (

@@ -1,6 +1,7 @@
 // The speech models Reader can run and the voices of each. The app's voice
 // picker, the guide page and the worker all read this one list.
 
+import { megabytesOf } from "./files"
 import type { Language } from "./languages"
 
 export type Device = "webgpu" | "wasm"
@@ -30,8 +31,6 @@ export type Model = {
   /** Millions of parameters. */
   parameters: number
   voices: readonly Voice[]
-  /** Megabytes downloaded before the first reading. */
-  download: (device: Device, language: Language) => number
   /** Whether it can run on the graphics card. */
   webgpu: boolean
   /**
@@ -180,26 +179,6 @@ const KITTEN_MINI: readonly Voice[] = [
   ...native("tr", ["Elif", "Zeynep"], []),
 ]
 
-// Megabytes of Kitten's voice packs, by language.
-const NANO_VOICES: Partial<Record<Language, number>> = { en: 5.2, fr: 1.6 }
-const MINI_VOICES: Partial<Record<Language, number>> = {
-  en: 5.7,
-  de: 6.8,
-  es: 6.8,
-  it: 6.8,
-  pt: 6.8,
-  ru: 6.8,
-  fr: 4.2,
-  fi: 2.6,
-  nl: 2.6,
-  hi: 2.1,
-  sw: 2.1,
-  da: 1.6,
-  ko: 1.6,
-  sv: 1.6,
-  tr: 1,
-}
-
 // Every Supertonic voice speaks every one of its languages.
 const SUPERTONIC_LANGUAGES = [
   "en",
@@ -256,7 +235,6 @@ export const MODELS: readonly Model[] = [
     },
     parameters: 82,
     voices: KOKORO,
-    download: (device) => (device === "webgpu" ? 326 : 93),
     webgpu: true,
     timed: true,
     summary: "The most natural English, with word-by-word highlighting.",
@@ -272,7 +250,6 @@ export const MODELS: readonly Model[] = [
     },
     parameters: 99,
     voices: SUPERTONIC,
-    download: () => 398,
     webgpu: true,
     timed: false,
     summary: "Thirty-one languages from one model, Ukrainian among them.",
@@ -288,7 +265,6 @@ export const MODELS: readonly Model[] = [
     },
     parameters: 82,
     voices: KITTEN_MINI,
-    download: (_, language) => Math.round(82.7 + (MINI_VOICES[language] ?? 2)),
     webgpu: false,
     timed: true,
     summary: "Fifteen languages and many characters in a modest download.",
@@ -304,8 +280,6 @@ export const MODELS: readonly Model[] = [
     },
     parameters: 17,
     voices: KITTEN_NANO,
-    download: (_, language) =>
-      Math.round(17.4 + (NANO_VOICES[language] ?? 2.1)),
     webgpu: false,
     timed: true,
     summary: "The smallest and quickest, for phones and slow connections.",
@@ -384,4 +358,24 @@ export function voiceFor(
 /** The models with a voice for a language, in the catalog's order. */
 export function modelsFor(language: Language): Model[] {
   return MODELS.filter((model) => voicesFor(model, language).length > 0)
+}
+
+/**
+ * Megabytes a model downloads before its first reading in a language, on a
+ * device: its own files and one voice.
+ */
+export function downloadOf(
+  model: Model,
+  device: Device,
+  language: Language
+): number {
+  const first = voicesFor(model, language)[0] ?? model.voices[0]!
+  return megabytesOf({
+    model: model.id,
+    voice: first.id,
+    language: first.languages.includes(language)
+      ? language
+      : first.languages[0]!,
+    device: model.webgpu ? device : "wasm",
+  })
 }

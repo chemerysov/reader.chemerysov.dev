@@ -14,7 +14,7 @@ import {
 import type { ReactNode } from "react"
 
 import { Logo } from "@/components/logo"
-import { languagesOf, MODELS } from "@/speech/catalog"
+import { downloadOf, languagesOf, MODELS } from "@/speech/catalog"
 
 import { Site, TextLink } from "./layout"
 import { SOURCE } from "./links"
@@ -22,7 +22,7 @@ import { SOURCE } from "./links"
 const VOICES = MODELS.reduce((sum, model) => sum + model.voices.length, 0)
 const LANGUAGES = new Set(MODELS.flatMap(languagesOf)).size
 // What the smallest and the largest model download for English.
-const SIZES = MODELS.map((model) => model.download("webgpu", "en"))
+const SIZES = MODELS.map((model) => downloadOf(model, "webgpu", "en"))
 const SMALLEST = Math.min(...SIZES)
 const LARGEST = Math.max(...SIZES)
 
@@ -178,7 +178,7 @@ export function Landing() {
                   {model.summary}
                 </p>
                 <p className="mt-auto pt-3 text-xs text-muted-foreground tabular-nums">
-                  {model.download("webgpu", "en")} MB ·{" "}
+                  {downloadOf(model, "webgpu", "en")} MB ·{" "}
                   {languagesOf(model).length} languages
                 </p>
               </li>

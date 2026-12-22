@@ -1,13 +1,13 @@
 // Renders the pictures in public/ that come from others: favicon.ico (32 px)
 // and apple-touch-icon.png (180 px, square, since iOS rounds it) from
-// favicon.svg, and og-image.png, the picture links show, from the built page
-// at 1200 × 630 with some text in it. Run after `pnpm build`, then build again
+// favicon.svg, and og-image.png, the picture links show, from the top of the
+// built landing page at 1200 × 630. Run after `pnpm build`, then build again
 // so they are in dist/; run it again when the icon or the page's look changes.
 import { readFile, writeFile } from "node:fs/promises"
 
 import { chromium } from "playwright"
 
-import { muted, muteWebAudio } from "../test/silence.mjs"
+import { muted } from "../test/silence.mjs"
 import { serve } from "./serve.mjs"
 
 const svg = await readFile("public/favicon.svg", "utf8")
@@ -50,15 +50,8 @@ const page = await browser.newPage({
   deviceScaleFactor: 1,
   reducedMotion: "reduce",
 })
-await page.addInitScript(muteWebAudio)
+// The top of the landing page: its headline, and the picture of a reading.
 await page.goto(site.url, { waitUntil: "load" })
-await page.getByText(/Voice not downloaded|Loading voice|Heart/).waitFor()
-await page
-  .getByLabel("Text to read aloud")
-  .fill(
-    "Paste an article, a chapter or a note, and Reader reads it aloud with an AI voice that runs in your browser. The text never leaves your device."
-  )
-await page.getByLabel("Text to read aloud").blur()
 await page.evaluate(() => document.fonts.ready)
 await page.waitForTimeout(300)
 await page.screenshot({ path: "public/og-image.png" })

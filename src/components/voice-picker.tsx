@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select"
 import { settings, useSettings } from "@/lib/settings"
 import {
+  downloadOf,
   findVoice,
   languagesOf,
   type Model,
@@ -100,6 +101,12 @@ export function VoicePicker({
     }
   }
 
+  // The model of the voice now chosen comes first, so that it is in sight.
+  const ordered = [
+    ...MODELS.filter((model) => model.id === current.ref.model),
+    ...MODELS.filter((model) => model.id !== current.ref.model),
+  ]
+
   const sampling = state.sample && (state.status === "playing" || state.pending)
   const sample =
     language === shown && excerpt !== "" ? excerpt : (SAMPLES[shown] ?? null)
@@ -174,15 +181,14 @@ export function VoicePicker({
           </Button>
         </div>
         <div className="-mx-4 flex min-h-0 flex-col gap-5 overflow-y-auto px-4 pb-1">
-          {MODELS.map((model) => {
+          {ordered.map((model) => {
             const voices = voicesFor(model, shown)
             if (voices.length === 0) {
               return null
             }
-            const megabytes = model.download(
-              state.setup?.device === "wasm" || !model.webgpu
-                ? "wasm"
-                : "webgpu",
+            const megabytes = downloadOf(
+              model,
+              state.setup?.device === "wasm" ? "wasm" : "webgpu",
               shown
             )
             return (

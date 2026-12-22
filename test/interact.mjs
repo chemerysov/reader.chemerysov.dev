@@ -97,21 +97,43 @@ const pointAtWord = (word, share = 0.5) =>
     },
     [word, share]
   )
-// The words and the sentences highlighted one after another until the
-// reading ends. A short word can pass between two looks; a sentence cannot.
-async function heard() {
-  const words = []
-  const sentences = []
-  while (!(await page.getByText("Ready", { exact: true }).isVisible())) {
-    const word = await highlighted("reader-word")
-    if (word !== null && words.at(-1) !== word) words.push(word)
-    const sentence = await highlighted("reader-sentence")
-    if (sentence !== null && sentences.at(-1) !== sentence) {
-      sentences.push(sentence)
+// The words and the sentences highlighted one after another in the reading
+// that just ended, or ends next. They are noted in the page itself, frame by
+// frame, from the moment a reading starts: a short word is lit for a few
+// frames, and a look from outside could miss it.
+await context.addInitScript(() => {
+  const noted = { words: [], sentences: [] }
+  window.noted = noted
+  let reading = false
+  // Runs in the page, so it cannot move out of this function.
+  // oxlint-disable-next-line unicorn/consistent-function-scoping
+  const note = (list, name) => {
+    const range = CSS.highlights.get(name)?.values().next().value
+    // oxlint-disable-next-line typescript/no-base-to-string -- A Range gives its text.
+    const lit = range?.toString()
+    if (lit !== undefined && lit !== "" && list.at(-1) !== lit) {
+      list.push(lit)
     }
-    await page.waitForTimeout(40)
   }
-  return { words, sentences }
+  const look = () => {
+    const now = CSS.highlights.has("reader-sentence")
+    if (now && !reading) {
+      noted.words.length = 0
+      noted.sentences.length = 0
+    }
+    reading = now
+    note(noted.words, "reader-word")
+    note(noted.sentences, "reader-sentence")
+    requestAnimationFrame(look)
+  }
+  look()
+})
+async function heard() {
+  await page.getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 })
+  return page.evaluate(() => ({
+    words: [...window.noted.words],
+    sentences: [...window.noted.sentences],
+  }))
 }
 const second = text.indexOf("The second")
 const third = text.indexOf("The third")

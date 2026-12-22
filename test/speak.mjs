@@ -296,11 +296,17 @@ await page.getByLabel("Text to read aloud").press("ControlOrMeta+Enter")
 await page.getByText("Sentence 1 of 3").waitFor({ timeout: 120_000 })
 await page.keyboard.press("Escape")
 await page.getByText("Ready", { exact: true }).waitFor({ timeout: 10_000 })
-const stopped = await page.evaluate(() => [window.played, window.audio.state])
-console.log(
-  `stopped from the keyboard after ${stopped[0].toFixed(1)} s generated, audio ${stopped[1]}`
-)
-if (stopped[0] >= played) fail("Escape did not stop the reading")
+// Speech is handed to the browser well ahead of what is heard, so what
+// shows that the reading stopped is the audio clock standing still and the
+// highlights gone.
+const stopped = await page.evaluate(() => ({
+  audio: window.audio.state,
+  lit: CSS.highlights.has("reader-word"),
+}))
+console.log(`stopped from the keyboard, audio ${stopped.audio}`)
+if (stopped.audio !== "suspended" || stopped.lit) {
+  fail("Escape did not stop the reading")
+}
 
 const again = await visit()
 await page
