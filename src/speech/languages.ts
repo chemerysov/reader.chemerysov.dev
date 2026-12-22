@@ -71,3 +71,11 @@ export const LANGUAGE_CODES = Object.keys(TABLE) as Language[]
 export function isLanguage(code: string): code is Language {
   return code in TABLE
 }
+
+/**
+ * Languages in the order of their names. Not with `toSorted`, which Chrome
+ * 109, the last for Windows 7 and 8, lacks; nor does the app use `toReversed`.
+ */
+export const byName = (codes: readonly Language[]): Language[] =>
+  // oxlint-disable-next-line unicorn/no-array-sort -- A copy is sorted.
+  [...codes].sort((a, b) => TABLE[a].name.localeCompare(TABLE[b].name))

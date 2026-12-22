@@ -97,6 +97,16 @@
   }
 }
 
+/* Base UI's own rule for lists that scroll without a scrollbar, which it
+   would otherwise write into the page (src/main.tsx). */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* The sentence under the pointer, the sentence being read and the word in it
    (src/components/text-view.tsx). */
 ::highlight(reader-hover) {

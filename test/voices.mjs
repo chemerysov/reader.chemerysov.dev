@@ -121,8 +121,13 @@ export async function open({ device = "auto", settings = {} } = {}) {
   })
   await context.addInitScript(muteWebAudio)
   await context.addInitScript(keepAudio)
+  // On the first page only: what the reader sets afterwards stays.
   await context.addInitScript(
-    (stored) => localStorage.setItem("reader-settings", stored),
+    (stored) => {
+      if (localStorage.getItem("reader-settings") === null) {
+        localStorage.setItem("reader-settings", stored)
+      }
+    },
     JSON.stringify({ device, ...settings })
   )
   const page = context.pages()[0] ?? (await context.newPage())

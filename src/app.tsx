@@ -216,7 +216,7 @@ export function App() {
     const now = player.getSnapshot()
     const reads =
       !now.sample && (now.status === "playing" || now.status === "paused")
-    const place = reads ? (player.position()?.chunk.start ?? -1) : -1
+    const place = reads ? (player.place() ?? -1) : -1
     const finished = now.finished && !now.sample
     const before = noted.current
     noted.current = { place, finished }
@@ -634,6 +634,7 @@ export function App() {
               language !== dismissed && (
                 <LanguageHint
                   language={language}
+                  onVoices={() => setVoices({ language })}
                   onDismiss={() => setDismissed(language)}
                 />
               )

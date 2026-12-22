@@ -28,7 +28,7 @@ import {
   voicesFor,
 } from "@/speech/catalog"
 import { keptModels } from "@/speech/files"
-import { type Language, LANGUAGES } from "@/speech/languages"
+import { byName, type Language, LANGUAGES } from "@/speech/languages"
 import { SAMPLES } from "@/speech/samples"
 import type { PlayerState, SpeechPlayer } from "@/speech/speech-player"
 
@@ -44,9 +44,7 @@ type VoicePickerProps = {
 }
 
 // Every language some model has a voice for, by name.
-const SPOKEN = [...new Set(MODELS.flatMap(languagesOf))].toSorted((a, b) =>
-  LANGUAGES[a].name.localeCompare(LANGUAGES[b].name)
-)
+const SPOKEN = byName([...new Set(MODELS.flatMap(languagesOf))])
 
 /**
  * Chooses the voice, model by model, for one language at a time. The usual
@@ -133,7 +131,7 @@ export function VoicePicker({
               }
             }}
           >
-            <SelectTrigger aria-label="Language" className="w-40">
+            <SelectTrigger aria-label="Language" className="w-40 max-sm:flex-1">
               <SelectValue>
                 {(value: Language) => LANGUAGES[value].name}
               </SelectValue>
@@ -146,7 +144,7 @@ export function VoicePicker({
               ))}
             </SelectContent>
           </Select>
-          <p className="min-w-0 flex-1 text-muted-foreground">
+          <p className="min-w-0 flex-1 text-muted-foreground max-sm:order-last max-sm:basis-full">
             {own
               ? `Reads the texts in ${LANGUAGES[shown].name}.`
               : "Reads every text, unless its language has a voice of its own."}
@@ -252,6 +250,10 @@ function describe(voice: Voice, language: Language): string {
     return voice.note
   }
   const sex = voice.gender === "female" ? "Female" : "Male"
+  // A voice named for its sex says something else about itself.
+  if (voice.name.startsWith(sex)) {
+    return `Speaks ${voice.languages.length} languages`
+  }
   if (language === "en") {
     return `${sex}, ${voice.british === true ? "British" : "American"}`
   }

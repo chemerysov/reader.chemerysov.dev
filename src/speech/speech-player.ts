@@ -369,6 +369,17 @@ export class SpeechPlayer {
     })
   }
 
+  /**
+   * Where in the text the sentence being read starts, while a reading plays
+   * or is paused: where a reading stopped now would go on from.
+   */
+  place(): number | null {
+    const { status } = this.#state
+    return status === "playing" || status === "paused"
+      ? (this.#chunks[this.#played]?.start ?? null)
+      : null
+  }
+
   /** What is being heard now, while a reading plays or is paused. */
   position(): Position | null {
     const context = this.#context

@@ -2,7 +2,7 @@
 
 Reads text aloud in the browser, at https://reader.chemerysov.dev.
 
-The voice is Kokoro-82M, a speech model that runs in the browser, so the text never leaves the device. The first reading downloads the model from Hugging Face (326 MB with WebGPU, 93 MB without), and the browser keeps it.
+Reader is a wrapper for local text-to-speech models. Kokoro, Kitten TTS 2 and Supertonic 3 run in the browser on ONNX Runtime Web, so the text never leaves the device. The first reading downloads the chosen model from Hugging Face (23 MB to 398 MB), and the browser keeps it, along with the texts read and the settings.
 
 ## Development
 
@@ -11,7 +11,9 @@ Requires pnpm 12, which runs the Node.js and pnpm versions `package.json` names,
     pnpm install
     pnpm dev
 
-The app runs at http://localhost:8011.
+The site runs at http://localhost:8011, with the app at `/app/`.
+
+eSpeak NG, which turns text into phonemes, is committed as built (`src/speech/espeak/` and `public/espeak-ng-data/`); `tools/espeak/build.sh` builds it again.
 
 ## Use of AI
 

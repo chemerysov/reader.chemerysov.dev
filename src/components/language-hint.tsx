@@ -8,6 +8,8 @@ import { type Language, LANGUAGES } from "@/speech/languages"
 type LanguageHintProps = {
   /** The language of the text that is open. */
   language: Language
+  /** Opens the voices on this language, to choose among all that speak it. */
+  onVoices: () => void
   onDismiss: () => void
 }
 
@@ -15,7 +17,11 @@ type LanguageHintProps = {
  * Says that the voice was not made for the language of the text and can only
  * approximate it, and offers one that speaks it where there is one.
  */
-export function LanguageHint({ language, onDismiss }: LanguageHintProps) {
+export function LanguageHint({
+  language,
+  onVoices,
+  onDismiss,
+}: LanguageHintProps) {
   const chosen = useSettings()
   const { ref, native } = voiceFor(
     { voice: chosen.voice, byLanguage: chosen.voices },
@@ -55,7 +61,17 @@ export function LanguageHint({ language, onDismiss }: LanguageHintProps) {
             })
           }
         >
-          Use {better.name}
+          Use {better.name}, {better.download("webgpu", language)} MB
+        </Button>
+      )}
+      {better !== undefined && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0 max-sm:hidden"
+          onClick={onVoices}
+        >
+          Other voices
         </Button>
       )}
       <Button

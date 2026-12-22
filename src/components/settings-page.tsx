@@ -17,7 +17,12 @@ import { type Settings, settings, useSettings } from "@/lib/settings"
 import { textSizes } from "@/lib/text-size"
 import { findVoice, type ModelId, modelOf } from "@/speech/catalog"
 import { forgetModels, keptModels } from "@/speech/files"
-import { type Language, LANGUAGE_CODES, LANGUAGES } from "@/speech/languages"
+import {
+  byName,
+  type Language,
+  LANGUAGE_CODES,
+  LANGUAGES,
+} from "@/speech/languages"
 import type { PlayerState, SpeechPlayer } from "@/speech/speech-player"
 import { formatSpeed, speeds } from "@/speech/speed"
 
@@ -30,9 +35,7 @@ type SettingsPageProps = {
   onVoices: (language: Language | null) => void
 }
 
-const BY_NAME = LANGUAGE_CODES.toSorted((a, b) =>
-  LANGUAGES[a].name.localeCompare(LANGUAGES[b].name)
-)
+const BY_NAME = byName(LANGUAGE_CODES)
 
 const megabytes = (amount: number) =>
   amount >= 1000

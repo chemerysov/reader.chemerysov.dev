@@ -1,13 +1,6 @@
 # Versions must have been published for a week before they are installed.
 minimumReleaseAge: 10080
 
-# transformers.js depends on its Node.js runtime and image library, which its
-# browser build never loads. Left out, they install nothing and bring no
-# advisories.
-overrides:
-  onnxruntime-node: "-"
-  sharp: "-"
-
 # The install script of this package only builds a Node.js binary, which the
 # browser app never uses.
 allowBuilds:

@@ -142,9 +142,8 @@ export async function removeAllTexts() {
 
 /** Every kept text, as one file to save. */
 export async function exportTexts(): Promise<string> {
-  const entries = (
-    await library.entries.orderBy("updated").toArray()
-  ).toReversed()
+  // oxlint-disable-next-line unicorn/no-array-reverse -- Dexie's own, of a query.
+  const entries = await library.entries.orderBy("updated").reverse().toArray()
   const bodies = await library.bodies.bulkGet(entries.map((entry) => entry.id))
   return JSON.stringify(
     entries.map((entry, i) => ({
@@ -162,8 +161,9 @@ export async function exportTexts(): Promise<string> {
 export function useEntries(): Entry[] | null {
   const [entries, setEntries] = useState<Entry[] | null>(null)
   useEffect(() => {
-    const subscription = liveQuery(async () =>
-      (await library.entries.orderBy("updated").toArray()).toReversed()
+    const subscription = liveQuery(() =>
+      // oxlint-disable-next-line unicorn/no-array-reverse -- Dexie's own, of a query.
+      library.entries.orderBy("updated").reverse().toArray()
     ).subscribe({
       next: setEntries,
       // A browser that keeps no database has no library.

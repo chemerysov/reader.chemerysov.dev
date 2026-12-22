@@ -42,6 +42,8 @@ export default defineConfig({
     // Browsers back to March 2022, the first with cascade layers. An older one
     // drops a color or a width range it does not know, which breaks the page.
     cssTarget: ["chrome99", "edge99", "firefox97", "safari15.4", "ios15.4"],
+    // The app is one bundle of about 230 kB compressed, loaded once.
+    chunkSizeWarningLimit: 800,
     // The landing page, the guide and the legal page, each complete as HTML,
     // and the app.
     rolldownOptions: {
