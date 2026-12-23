@@ -1,0 +1,318 @@
+import Foundation
+import Markdown
+
+/// A run of shown text.
+public struct Inline: Sendable, Equatable {
+    public var text: String
+    /// Where it starts in the spoken text, when it is read aloud.
+    public var at: Int?
+    public var bold = false
+    public var italic = false
+    public var code = false
+    public var strike = false
+    /// Shown quieter, as a picture's description is.
+    public var muted = false
+    public var raised = false
+    public var link: URL?
+
+    public init(_ text: String, at: Int? = nil) {
+        self.text = text
+        self.at = at
+    }
+}
+
+/// A paragraph, a heading, a row of a table or another block of the text.
+public struct Block: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        /// Text that is not Markdown, shown as typed.
+        case plain
+        case paragraph
+        case heading(Int)
+        case rule
+        case code
+        case row(header: Bool)
+    }
+
+    public var kind: Kind
+    /// What it shows, or for a row of a table, one list for each cell.
+    public var cells: [[Inline]]
+    /// How many quotations it is inside.
+    public var quote = 0
+    /// How many lists it is inside.
+    public var depth = 0
+    /// What marks it as the first block of a list's item: "•", "3.", or the
+    /// box of a task.
+    public var marker: String?
+
+    public var inlines: [Inline] { cells.first ?? [] }
+}
+
+/// The text as it is shown and read. Plain text is shown as it is; text
+/// written in Markdown is rendered. Either way each run of shown text that
+/// is read aloud carries where it starts in the spoken text, so that the
+/// reading, a tap or a selection can be matched to the page.
+public struct TextDocument: Sendable, Equatable {
+    /// Whether the text was rendered as Markdown.
+    public let markdown: Bool
+    /// The text read aloud: the text itself, or what Markdown shows of it.
+    public let spoken: String
+    public let blocks: [Block]
+
+    public init(_ text: String) {
+        let tree = Document(parsing: text, options: [.disableSmartOpts])
+        let lines = text.components(separatedBy: "\n")
+        var builder = Builder(lines: lines)
+        guard builder.isMarkdown(tree) else {
+            markdown = false
+            spoken = text
+            blocks = [Block(kind: .plain, cells: [[Inline(text, at: 0)]])]
+            return
+        }
+        for child in tree.children {
+            builder.block(child, quote: 0, depth: 0, marker: nil)
+        }
+        markdown = true
+        spoken = builder.spoken
+        blocks = builder.blocks
+    }
+}
+
+private struct Style {
+    var bold = false
+    var italic = false
+    var strike = false
+    var muted = false
+    var link: URL?
+}
+
+private struct Builder {
+    let lines: [String]
+    var spoken = ""
+    var blocks: [Block] = []
+
+    // MARK: Is it Markdown at all
+
+    /// The character a node starts with in the source.
+    private func opening(of node: any Markup) -> Character? {
+        guard let start = node.range?.lowerBound, start.line >= 1, start.line <= lines.count else {
+            return nil
+        }
+        let bytes = Array(lines[start.line - 1].utf8)
+        guard start.column >= 1, start.column <= bytes.count else { return nil }
+        return String(decoding: bytes[(start.column - 1)...], as: UTF8.self).first
+    }
+
+    /// Whether a block of code is fenced. Indented lines stay text, as plain
+    /// text often has them.
+    private func isFenced(_ code: CodeBlock) -> Bool {
+        guard let start = code.range?.lowerBound, start.line >= 1, start.line <= lines.count else {
+            return true
+        }
+        let line = lines[start.line - 1].trimmedStart()
+        return line.hasPrefix("```") || line.hasPrefix("~~~")
+    }
+
+    /// Text with none of the kinds of node that only Markdown makes is plain.
+    func isMarkdown(_ node: any Markup) -> Bool {
+        switch node {
+        case is BlockQuote, is Strikethrough, is Emphasis, is Heading, is Image, is InlineCode, is Strong,
+            is Markdown.Table, is ThematicBreak:
+            return true
+        case let code as CodeBlock where isFenced(code):
+            return true
+        // A web address in plain text is no sign of Markdown; [text](url) is.
+        case is Markdown.Link where opening(of: node) == "[":
+            return true
+        case is UnorderedList:
+            return true
+        // Nor is a paragraph that happens to start with a year and a full
+        // stop.
+        case let list as OrderedList where list.childCount > 1 || list.startIndex == 1:
+            return true
+        default:
+            return node.children.contains { isMarkdown($0) }
+        }
+    }
+
+    // MARK: The spoken text
+
+    /// A run of text that is read, marked with where it starts.
+    private mutating func run(_ value: String, _ style: Style, code: Bool = false) -> Inline? {
+        guard !value.isEmpty else { return nil }
+        var inline = Inline(value, at: spoken.units)
+        spoken += value
+        inline.bold = style.bold
+        inline.italic = style.italic
+        inline.strike = style.strike
+        inline.muted = style.muted
+        inline.link = style.link
+        inline.code = code
+        return inline
+    }
+
+    /// Ends the line before a block, so that it is read as a sentence.
+    private mutating func line() {
+        if !spoken.isEmpty, !spoken.hasSuffix("\n") {
+            spoken += "\n"
+        }
+    }
+
+    private static let spaceOrComma = Pattern(#"[\s,]$"#)
+
+    /// Separates the cells of a table row.
+    private mutating func pause() {
+        if !spoken.isEmpty, !Self.spaceOrComma.test(spoken) {
+            spoken += ", "
+        }
+    }
+
+    // Only links that leave the app safely are followed.
+    private func safe(_ destination: String?) -> URL? {
+        guard let destination, let url = URL(string: destination),
+            ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "")
+        else { return nil }
+        return url
+    }
+
+    // MARK: Blocks
+
+    mutating func block(_ node: any Markup, quote: Int, depth: Int, marker: String?) {
+        func add(_ kind: Block.Kind, _ cells: [[Inline]], marker: String? = marker) {
+            blocks.append(Block(kind: kind, cells: cells, quote: quote, depth: depth, marker: marker))
+        }
+        switch node {
+        case let paragraph as Paragraph:
+            line()
+            add(.paragraph, [inlines(paragraph, Style())])
+        case let heading as Heading:
+            line()
+            add(.heading(heading.level), [inlines(heading, Style())])
+        case is ThematicBreak:
+            line()
+            add(.rule, [[]])
+        case let quoted as BlockQuote:
+            line()
+            for child in quoted.children {
+                block(child, quote: quote + 1, depth: depth, marker: nil)
+            }
+        case let list as OrderedList:
+            items(of: list, quote: quote, depth: depth, first: Int(list.startIndex))
+        case let list as UnorderedList:
+            items(of: list, quote: quote, depth: depth, first: nil)
+        case let code as CodeBlock:
+            line()
+            if isFenced(code) {
+                let value = code.code.hasSuffix("\n") ? String(code.code.dropLast()) : code.code
+                add(.code, [[run(value, Style(), code: true)].compactMap { $0 }])
+            } else {
+                let text = code.code.components(separatedBy: "\n").map { $0.trimmedStart() }
+                    .joined(separator: "\n").trimmedEnd()
+                add(.paragraph, [[run(text, Style())].compactMap { $0 }])
+            }
+        case let html as HTMLBlock:
+            // HTML is shown as typed rather than run.
+            line()
+            add(.paragraph, [[run(html.rawHTML.trimmedEnd(), Style())].compactMap { $0 }])
+        case let table as Markdown.Table:
+            line()
+            let rows: [(any Markup, Bool)] =
+                [(table.head, true)] + table.body.children.map { ($0, false) }
+            for (row, header) in rows {
+                line()
+                var cells: [[Inline]] = []
+                for cell in row.children {
+                    pause()
+                    var style = Style()
+                    style.bold = header
+                    cells.append(inlines(cell, style))
+                }
+                add(.row(header: header), cells, marker: nil)
+            }
+        default:
+            for child in node.children {
+                block(child, quote: quote, depth: depth, marker: marker)
+            }
+        }
+    }
+
+    private mutating func items(of list: any Markup, quote: Int, depth: Int, first: Int?) {
+        line()
+        for (index, child) in list.children.enumerated() {
+            guard let item = child as? ListItem else { continue }
+            line()
+            var marker: String? =
+                switch item.checkbox {
+                case .checked: "☑"
+                case .unchecked: "☐"
+                case nil: first.map { "\($0 + index)." } ?? "•"
+                }
+            if item.childCount == 0 {
+                blocks.append(
+                    Block(kind: .paragraph, cells: [[]], quote: quote, depth: depth + 1, marker: marker))
+            }
+            for part in item.children {
+                block(part, quote: quote, depth: depth + 1, marker: marker)
+                // Only the item's first block carries its marker.
+                marker = nil
+            }
+        }
+    }
+
+    // MARK: Inlines
+
+    private mutating func inlines(_ parent: any Markup, _ style: Style) -> [Inline] {
+        var result: [Inline] = []
+        // Text and the soft line ends within it are one run, as they are one
+        // node to the web app.
+        var pending = ""
+        func flushed(_ builder: inout Builder) {
+            if let inline = builder.run(pending, style) { result.append(inline) }
+            pending = ""
+        }
+        for child in parent.children {
+            switch child {
+            case let text as Markdown.Text:
+                pending += text.string
+            case is SoftBreak:
+                pending += "\n"
+            default:
+                flushed(&self)
+                result += inline(child, style)
+            }
+        }
+        flushed(&self)
+        return result
+    }
+
+    private mutating func inline(_ node: any Markup, _ style: Style) -> [Inline] {
+        var style = style
+        switch node {
+        case is Emphasis:
+            style.italic = true
+            return inlines(node, style)
+        case is Strong:
+            style.bold = true
+            return inlines(node, style)
+        case is Strikethrough:
+            style.strike = true
+            return inlines(node, style)
+        case let code as InlineCode:
+            return [run(code.code, style, code: true)].compactMap { $0 }
+        case is LineBreak:
+            line()
+            return [Inline("\n")]
+        case let link as Markdown.Link:
+            style.link = safe(link.destination) ?? style.link
+            return inlines(node, style)
+        // Pictures are not fetched: the app asks nothing of other servers.
+        case let image as Markdown.Image:
+            style.muted = true
+            style.italic = true
+            return [run(image.plainText, style)].compactMap { $0 }
+        case let html as InlineHTML:
+            return [run(html.rawHTML, style)].compactMap { $0 }
+        default:
+            return inlines(node, style)
+        }
+    }
+}

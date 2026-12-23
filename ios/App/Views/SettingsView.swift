@@ -1,0 +1,211 @@
+import ReaderCore
+import SwiftUI
+
+/// What the reader has set, kept on this device.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(SettingsStore.self) private var store
+    @State private var asking: Removal?
+    @State private var pagesSize = 0.0
+
+    private enum Removal: Identifiable {
+        case texts, model(ModelID), pages, everything, reset
+        var id: String {
+            switch self {
+            case .texts: "texts"
+            case let .model(id): id.rawValue
+            case .pages: "pages"
+            case .everything: "everything"
+            case .reset: "reset"
+            }
+        }
+    }
+
+    private let catalog = Catalog.shared
+
+    var body: some View {
+        @Bindable var store = store
+        let chosen = store.settings
+        Form {
+            Section("Voice") {
+                let usual = catalog.find(chosen.voice)
+                LabeledContent("Voice") {
+                    Button(usual.map { "\($0.voice.name) · \($0.model.name)" } ?? "Choose") {
+                        model.voices = .init()
+                    }
+                }
+                // The languages that have a voice of their own.
+                ForEach(catalog.byName(Array(chosen.voices.keys)), id: \.self) { language in
+                    let voice = chosen.voices[language].flatMap { catalog.find($0) }
+                    LabeledContent("\(language.name) texts") {
+                        Button(voice.map { "\($0.voice.name) · \($0.model.name)" } ?? "Choose") {
+                            model.voices = .init(language: language)
+                        }
+                    }
+                    .swipeActions {
+                        Button("Use the usual voice", role: .destructive) {
+                            store.settings.voices[language] = nil
+                        }
+                    }
+                }
+                Picker(selection: $store.settings.language) {
+                    Text("Tell from the text").tag(Language?.none)
+                    ForEach(catalog.byName(catalog.languageCodes), id: \.self) {
+                        Text($0.name).tag(Language?.some($0))
+                    }
+                } label: {
+                    Text("Language")
+                }
+            }
+            Section("Reading") {
+                Picker("Speed", selection: Binding(get: { model.player.state.speed }, set: { model.setSpeed($0) })) {
+                    ForEach(Speeds.values, id: \.self) { Text(Speeds.format($0)).tag($0) }
+                }
+                Picker("Text size", selection: $store.textSize) {
+                    ForEach(Steps.textSizes.values, id: \.self) { Text("\(Int($0))").tag($0) }
+                }
+                Picker("Typeface", selection: $store.settings.typeface) {
+                    Text("Sans").tag(Typeface.sans)
+                    Text("Serif").tag(Typeface.serif)
+                }
+                Picker("Theme", selection: $store.settings.theme) {
+                    Text("Auto").tag(Theme.system)
+                    Text("Light").tag(Theme.light)
+                    Text("Dark").tag(Theme.dark)
+                }
+                Toggle("Highlight the word", isOn: $store.settings.highlightWord)
+                Toggle("Highlight the sentence", isOn: $store.settings.highlightSentence)
+                Toggle("Follow the reading", isOn: $store.settings.follow)
+            }
+            Section("PDFs") {
+                Toggle("Read captions", isOn: $store.settings.readCaptions)
+                Toggle("Read footnotes", isOn: $store.settings.readFootnotes)
+                Toggle("Read tables", isOn: $store.settings.readTables)
+                Toggle("Read references", isOn: $store.settings.readReferences)
+            }
+            Section("Storage") {
+                Toggle("Keep texts", isOn: $store.settings.keepTexts)
+                let count = model.entries?.count ?? 0
+                LabeledContent(count == 1 ? "1 text" : "\(count) texts") {
+                    HStack {
+                        ShareLink("Export", item: Exported(library: model.library), preview: SharePreview("Reader texts"))
+                            .disabled(count == 0)
+                        Button("Remove all", role: .destructive) { asking = .texts }.disabled(count == 0)
+                    }
+                    .buttonStyle(.borderless)
+                }
+                ForEach(catalog.models.filter { model.keptModels[$0.id] != nil }) { each in
+                    LabeledContent(each.name) {
+                        HStack {
+                            Text(megabytes(model.keptModels[each.id] ?? 0)).monospacedDigit()
+                            Button("Remove", role: .destructive) { asking = .model(each.id) }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                if pagesSize > 0.01 {
+                    LabeledContent("Page recognition") {
+                        HStack {
+                            Text(megabytes(pagesSize)).monospacedDigit()
+                            Button("Remove", role: .destructive) { asking = .pages }.buttonStyle(.borderless)
+                        }
+                    }
+                }
+                Button("Remove everything", role: .destructive) { asking = .everything }
+                Button("Reset settings") { asking = .reset }
+            }
+            Section {
+                Button("Keyboard") { model.shortcutsOpen = true }
+                NavigationLink("About, privacy and licences", value: Route.about)
+            }
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { pagesSize = await model.library.pagesSize() }
+        .confirmationDialog(question, isPresented: .constant(asking != nil), titleVisibility: .visible) {
+            Button(asking.map(verb) ?? "Remove", role: .destructive) {
+                if let asking { act(asking) }
+                asking = nil
+            }
+            Button("Keep", role: .cancel) { asking = nil }
+        }
+    }
+
+    private var question: String {
+        switch asking {
+        case .texts: "Remove every text from the library?"
+        case let .model(id): "Remove \(catalog.model(id).name) from this device?"
+        case .pages: "Remove what was recognised of PDFs' pages?"
+        case .everything: "Remove the voices, the texts and these settings?"
+        case .reset: "Put the settings back as Reader starts out?"
+        case nil: ""
+        }
+    }
+
+    private func verb(_ removal: Removal) -> String {
+        if case .reset = removal { return "Reset" }
+        return "Remove"
+    }
+
+    private func act(_ removal: Removal) {
+        switch removal {
+        case .texts: model.removeAll()
+        case let .model(id): model.forget(id)
+        case .pages:
+            Task {
+                await model.library.forgetPages()
+                pagesSize = await model.library.pagesSize()
+            }
+        case .everything:
+            model.removeAll()
+            model.forget(nil)
+            store.reset()
+            Task {
+                await model.library.forgetPages()
+                pagesSize = 0
+            }
+        case .reset: store.reset()
+        }
+    }
+}
+
+/// Every kept text, as one file to save.
+struct Exported: Transferable {
+    let library: Library
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .json) { exported in
+            let file = URL.temporaryDirectory.appending(path: "reader-texts.json")
+            try await exported.library.exportTexts().write(to: file, atomically: true, encoding: .utf8)
+            return SentTransferredFile(file)
+        }
+    }
+}
+
+/// The keys a keyboard reads with.
+struct ShortcutsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private static let keys: [(String, String)] = [
+        ("Read, pause, resume", "Space"), ("The same while writing", "⌘ ↵"), ("Stop", "Esc"),
+        ("Previous sentence", "←"), ("Next sentence", "→"), ("Follow reading", "F"),
+        ("Slower, faster", ", ."), ("Edit text", "E"), ("New text", "N"), ("Library", "L"),
+        ("Open a file", "O"), ("Pages", "G"), ("Voices", "V"), ("Settings", "S"),
+        ("Smaller, larger", "- ="), ("Keyboard", "/"),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List(Self.keys, id: \.0) { action, key in
+                LabeledContent(action) {
+                    Text(key).font(.callout.monospaced()).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Keyboard")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+}

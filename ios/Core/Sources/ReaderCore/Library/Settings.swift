@@ -1,0 +1,185 @@
+import Foundation
+import Observation
+
+extension Language: CodingKeyRepresentable {
+    public var codingKey: any CodingKey { Key(stringValue: rawValue) }
+
+    public init?<T: CodingKey>(codingKey: T) {
+        self.init(codingKey.stringValue)
+    }
+
+    private struct Key: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+}
+
+public enum Theme: String, Codable, Sendable, CaseIterable { case system, light, dark }
+public enum Typeface: String, Codable, Sendable, CaseIterable { case sans, serif }
+
+/// What tells the parts of a PDF's pages apart: the layout model, geometry
+/// alone, or whichever suits the device.
+public enum PageLayout: String, Codable, Sendable, CaseIterable { case auto, model, geometry }
+
+/// What the reader has set, kept on this device.
+public struct Settings: Codable, Equatable, Sendable {
+    /// The voice for every text whose language has none of its own.
+    public var voice: VoiceRef
+    /// Voices chosen for texts in one language.
+    public var voices: [Language: VoiceRef]
+    /// The language of the texts, or nil to tell it from each.
+    public var language: Language?
+    public var theme: Theme
+    public var typeface: Typeface
+    /// Lights up the word being heard, and the sentence around it.
+    public var highlightWord: Bool
+    public var highlightSentence: Bool
+    /// Keeps the line being read in sight.
+    public var follow: Bool
+    /// Keeps the texts read in this device's library.
+    public var keepTexts: Bool
+    public var pageLayout: PageLayout
+    /// What of a PDF is read aloud beside its running text.
+    public var readCaptions: Bool
+    public var readFootnotes: Bool
+    public var readTables: Bool
+    public var readReferences: Bool
+
+    public static let defaults = Settings(
+        // A phone speaks Kitten's smallest model without falling behind;
+        // Kokoro asks more of a processor than most of them have.
+        voice: VoiceRef(model: .kittenNano, voice: "eleanor"), voices: [:], language: nil,
+        theme: .system, typeface: .sans, highlightWord: true, highlightSentence: true, follow: true,
+        keepTexts: true, pageLayout: .auto, readCaptions: true, readFootnotes: false,
+        readTables: false, readReferences: false)
+
+    public init(
+        voice: VoiceRef, voices: [Language: VoiceRef], language: Language?, theme: Theme,
+        typeface: Typeface, highlightWord: Bool, highlightSentence: Bool, follow: Bool,
+        keepTexts: Bool, pageLayout: PageLayout, readCaptions: Bool, readFootnotes: Bool,
+        readTables: Bool, readReferences: Bool
+    ) {
+        self.voice = voice
+        self.voices = voices
+        self.language = language
+        self.theme = theme
+        self.typeface = typeface
+        self.highlightWord = highlightWord
+        self.highlightSentence = highlightSentence
+        self.follow = follow
+        self.keepTexts = keepTexts
+        self.pageLayout = pageLayout
+        self.readCaptions = readCaptions
+        self.readFootnotes = readFootnotes
+        self.readTables = readTables
+        self.readReferences = readReferences
+    }
+
+    /// Settings from what was stored, each kept only if it still makes
+    /// sense: the catalog may have dropped a voice since it was chosen.
+    public init(from decoder: any Decoder) throws {
+        let defaults = Settings.defaults
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let catalog = Catalog.shared
+        func valid(_ ref: VoiceRef?) -> VoiceRef? {
+            ref.flatMap { catalog.find($0) == nil ? nil : $0 }
+        }
+        func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? values.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        voice = valid(try? values.decodeIfPresent(VoiceRef.self, forKey: .voice)) ?? defaults.voice
+        let chosen = (try? values.decodeIfPresent([String: VoiceRef].self, forKey: .voices)) ?? [:]
+        voices = Dictionary(
+            uniqueKeysWithValues: chosen.compactMap { code, ref in
+                catalog.isLanguage(code) ? valid(ref).map { (Language(code), $0) } : nil
+            })
+        let code = try? values.decodeIfPresent(String.self, forKey: .language)
+        language = code.flatMap { catalog.isLanguage($0) ? Language($0) : nil }
+        theme = value(.theme, defaults.theme)
+        typeface = value(.typeface, defaults.typeface)
+        highlightWord = value(.highlightWord, defaults.highlightWord)
+        highlightSentence = value(.highlightSentence, defaults.highlightSentence)
+        follow = value(.follow, defaults.follow)
+        keepTexts = value(.keepTexts, defaults.keepTexts)
+        pageLayout = value(.pageLayout, defaults.pageLayout)
+        readCaptions = value(.readCaptions, defaults.readCaptions)
+        readFootnotes = value(.readFootnotes, defaults.readFootnotes)
+        readTables = value(.readTables, defaults.readTables)
+        readReferences = value(.readReferences, defaults.readReferences)
+    }
+
+    /// How a text is spoken, as the player takes it.
+    public var preferences: Preferences {
+        Preferences(choice: VoiceChoice(voice: voice, byLanguage: voices), language: language)
+    }
+}
+
+/// A setting chosen from fixed steps, such as the speed or the text size.
+public struct Steps: Sendable {
+    public let values: [Double]
+    public let fallback: Double
+
+    public func has(_ value: Double) -> Bool { values.contains(value) }
+
+    /// The next step up or down from `value`, or `value` at either end.
+    public func next(_ value: Double, _ direction: Int) -> Double {
+        guard let index = values.firstIndex(of: value), values.indices.contains(index + direction)
+        else { return value }
+        return values[index + direction]
+    }
+
+    /// The sizes the text can be zoomed to, in points; 17 is the size it
+    /// starts at.
+    public static let textSizes = Steps(values: [13, 15, 17, 19, 22, 25, 29, 34], fallback: 17)
+    /// How large the pages of a PDF are drawn, as a share of the width that
+    /// fits the view.
+    public static let pageZooms = Steps(
+        values: [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3], fallback: 1)
+    public static let speeds = Steps(values: Speeds.values, fallback: 1)
+}
+
+/// The settings, kept between launches under the names the web app keeps
+/// them in a browser.
+@MainActor
+@Observable
+public final class SettingsStore {
+    @ObservationIgnored private let defaults: UserDefaults
+
+    public var settings: Settings {
+        didSet {
+            if settings != oldValue, let data = try? JSONEncoder().encode(settings) {
+                defaults.set(data, forKey: "reader-settings")
+            }
+        }
+    }
+    public var speed: Double {
+        didSet { defaults.set(speed, forKey: "reader-speed") }
+    }
+    public var textSize: Double {
+        didSet { defaults.set(textSize, forKey: "reader-text-size") }
+    }
+    public var pageZoom: Double {
+        didSet { defaults.set(pageZoom, forKey: "reader-page-zoom") }
+    }
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        settings =
+            defaults.data(forKey: "reader-settings")
+            .flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? .defaults
+        func step(_ key: String, _ steps: Steps) -> Double {
+            let saved = defaults.double(forKey: key)
+            return steps.has(saved) ? saved : steps.fallback
+        }
+        speed = step("reader-speed", .speeds)
+        textSize = step("reader-text-size", .textSizes)
+        pageZoom = step("reader-page-zoom", .pageZooms)
+    }
+
+    /// Back to how Reader starts out.
+    public func reset() {
+        settings = .defaults
+    }
+}

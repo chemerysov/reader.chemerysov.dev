@@ -1,0 +1,221 @@
+import ReaderCore
+import SwiftUI
+
+/// The bar that reads: back and forward a sentence, read and pause, stop,
+/// the speed, and what the voice is doing. Notes float above it.
+struct PlayerBar: View {
+    @Environment(AppModel.self) private var model
+
+    /// What the bar says beside its buttons: said in full, shown in short.
+    private struct Status {
+        var label: String
+        var text: String
+        var busy = false
+        var failed = false
+    }
+
+    var body: some View {
+        let state = model.player.state
+        let reading = model.reading
+        let active = reading || state.pending
+        let canToggle = reading || (model.hasText && !state.pending)
+        VStack(spacing: 8) {
+            if let language = model.language, model.dismissed != language, model.hasText {
+                LanguageHint(language: language)
+            }
+            // Once the reader has scrolled away from the reading.
+            if reading, !model.following {
+                Button("Follow reading", systemImage: "scope") { model.follow() }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .background(.regularMaterial, in: Capsule())
+            }
+            VStack(spacing: 4) {
+                // The status takes a line of its own, above the buttons, so
+                // that they stay where they are when it comes and goes.
+                if let status = status(state, reading) {
+                    HStack(spacing: 6) {
+                        if status.busy { ProgressView().controlSize(.mini) }
+                        if !status.text.isEmpty {
+                            Text(status.text).monospacedDigit()
+                        } else if !status.busy {
+                            Text(status.label)
+                        } else {
+                            Text(status.label)
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(status.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(status.label)
+                    .accessibilityIdentifier("status")
+                }
+                HStack(spacing: 4) {
+                    button("Previous sentence", "backward.end.fill", disabled: !reading) { model.player.step(-1) }
+                    Button {
+                        model.toggle()
+                    } label: {
+                        Label(primary(state, reading), systemImage: reading && state.status == .playing ? "pause.fill" : "play.fill")
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canToggle)
+                    .accessibilityIdentifier("toggle")
+                    button("Next sentence", "forward.end.fill", disabled: !reading) { model.player.step(1) }
+                    button("Stop", "stop.fill", disabled: !active) { model.player.stop() }
+                    SpeedMenu()
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            // How far through the text the reading is, along the bar's edge.
+            .overlay(alignment: .bottomLeading) {
+                if reading, let share = share(state) {
+                    GeometryReader { bar in
+                        Capsule().fill(Color.accent)
+                            .frame(width: max(4, (bar.size.width - 28) * share), height: 2)
+                            .padding(.leading, 14)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .animation(.default, value: reading)
+    }
+
+    private func button(_ label: String, _ image: String, disabled: Bool, _ action: @escaping () -> Void)
+        -> some View
+    {
+        Button(label, systemImage: image, action: action)
+            .labelStyle(.iconOnly)
+            .frame(width: 44, height: 44)
+            .disabled(disabled)
+    }
+
+    private func primary(_ state: PlayerState, _ reading: Bool) -> String {
+        if reading { return state.status == .playing ? "Pause" : "Resume" }
+        return model.resumes ? "Continue" : "Read aloud"
+    }
+
+    /// The page being read of a PDF, counted from 0.
+    private var pageRead: Int? {
+        guard model.pdf != nil, model.reading, let place = model.player.place() else { return nil }
+        return Pages.page(of: place)
+    }
+
+    private func share(_ state: PlayerState) -> Double? {
+        if let pdf = model.pdf, let page = pageRead {
+            return Double(page + 1) / Double(pdf.document.pages)
+        }
+        return state.chunkCount > 0 ? Double(state.chunkIndex + 1) / Double(state.chunkCount) : nil
+    }
+
+    private func status(_ state: PlayerState, _ reading: Bool) -> Status? {
+        if reading {
+            if let pdf = model.pdf, let page = pageRead, !state.buffering {
+                return Status(
+                    label: "Page \(page + 1) of \(pdf.document.pages)",
+                    text: "\(page + 1) / \(pdf.document.pages)")
+            }
+            if state.buffering || state.chunkCount == 0 {
+                return Status(label: "Preparing speech", text: "", busy: true)
+            }
+            return Status(
+                label: "Sentence \(state.chunkIndex + 1) of \(state.chunkCount)",
+                text: "\(state.chunkIndex + 1) / \(state.chunkCount)")
+        }
+        if model.starting, state.status != .error, !state.pending {
+            return Status(label: "Preparing the page", text: "", busy: true)
+        }
+        switch state.status {
+        case .loading:
+            if let progress = state.loadProgress {
+                let percent = Int((progress * 100).rounded())
+                return Status(label: "Downloading voice \(percent)%", text: "Downloading voice \(percent)%", busy: true)
+            }
+            return Status(label: "Preparing the voice", text: "", busy: true)
+        case .error:
+            return Status(label: "Could not load the voice", text: "", failed: true)
+        case .idle:
+            return model.hasText
+                ? Status(label: "Downloads \(megabytes(Double(state.megabytes)))", text: "") : nil
+        case .ready:
+            return state.error != nil ? Status(label: "Could not read the text", text: "", failed: true) : nil
+        default:
+            return state.pending ? Status(label: "Preparing speech", text: "", busy: true) : nil
+        }
+    }
+}
+
+struct SpeedMenu: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let speed = model.player.state.speed
+        Menu {
+            Picker("Speed", selection: Binding(get: { speed }, set: { model.setSpeed($0) })) {
+                ForEach(Speeds.values, id: \.self) { each in
+                    Text(Speeds.format(each)).tag(each)
+                }
+            }
+        } label: {
+            Text(Speeds.format(speed)).font(.subheadline.weight(.medium)).monospacedDigit()
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Speed, \(Speeds.format(speed))")
+        .accessibilityIdentifier("speed")
+    }
+}
+
+/// Says that the voice was not made for the language of the text and can
+/// only approximate it, and offers one that speaks it where there is one.
+struct LanguageHint: View {
+    @Environment(AppModel.self) private var model
+    let language: Language
+
+    var body: some View {
+        let catalog = Catalog.shared
+        let chosen = model.settings.settings
+        let found = catalog.voice(
+            for: VoiceChoice(voice: chosen.voice, byLanguage: chosen.voices), language: language)
+        if !found.native, let voice = catalog.find(found.ref)?.voice {
+            // The model with the least to download that speaks the language.
+            let better = catalog.models(for: language).min {
+                catalog.download(of: $0, language: language) < catalog.download(of: $1, language: language)
+            }
+            let offered = better.flatMap { model in
+                model.voices(for: language).first { $0.gender == voice.gender }
+                    ?? model.voices(for: language).first
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("\(voice.name) was not made for \(language.name)")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Button("Dismiss", systemImage: "xmark") { model.dismissed = language }
+                        .labelStyle(.iconOnly).font(.footnote)
+                }
+                if let better, let offered {
+                    HStack {
+                        Button("Use \(better.name), \(catalog.download(of: better, language: language)) MB") {
+                            model.settings.settings.voices[language] = VoiceRef(model: better.id, voice: offered.id)
+                        }
+                        .buttonStyle(.bordered)
+                        Button("Other voices") { model.voices = .init(language: language) }
+                    }
+                    .font(.footnote)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .accessibilityIdentifier("language-hint")
+        }
+    }
+}

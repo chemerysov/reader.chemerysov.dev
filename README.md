@@ -19,6 +19,23 @@ eSpeak NG, which turns text into phonemes, is committed as built (`src/speech/es
 
 The landing page can be listened to. Its recording, `public/narration/landing.mp3`, is AI-generated speech (Kokoro, voice Heart) made by `node tools/narrate.mjs`, which is run again when the page's text changes.
 
+## iOS
+
+`ios/` holds the same reader as an app for the iPhone and iPad, in Swift. The models, their files and eSpeak NG's data are the web app's own; the speech, the player and the page layout are ported from it, and `ios/Core/` tests them against what the web app's code makes of the same texts.
+
+Requires Xcode 27, cmake and python3. Once, to build eSpeak NG and ONNX Runtime (the second takes about half an hour):
+
+    cd ios
+    ./tools/espeak.sh
+    ./tools/onnxruntime.sh
+
+Then open `ios/Reader.xcodeproj`, or run the tests of everything that is not a screen:
+
+    cd ios/Core
+    swift test
+
+`node ./ios/tools/export.mjs`, from the repository's root, writes the voice catalog and the tests' fixtures again after a change to `src/speech/`. `ios/project.yml` is the source of the Xcode project (`xcodegen generate`).
+
 ## Use of AI
 
 Development of this repository is assisted by Claude, an AI model developed by Anthropic. Commits containing AI-generated code or text end with an `Assisted-by` trailer.

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Writes ./App/Resources/licenses.txt, which the app shows: the licence of
+# Reader and of everything built into the app. Run it after ./tools/espeak.sh
+# and ./tools/onnxruntime.sh, and again when a package is added or moves to
+# another release (`swift package resolve` in ./Core/ fetches them).
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WEB="$ROOT/../licenses"
+PACKAGES="$ROOT/Core/.build/checkouts"
+OUT="$ROOT/App/Resources/licenses.txt"
+
+part() {
+	printf '\n\n%s\n%s\n\n' "$1" "$(printf '%s' "$1" | sed 's/./=/g')"
+}
+
+{
+	echo "Reader is free software under the GNU General Public License, version 3"
+	echo "or later. Its source code: https://github.com/chemerysov/reader.chemerysov.dev"
+	part "eSpeak NG"
+	# The note is the web app's, which says how its own copy was built.
+	perl -0pe 's/compiled to WebAssembly by\s+tools\/espeak\/build\.sh/built by ios\/tools\/espeak.sh/' \
+		"$WEB/espeak-ng/1-eSpeak-NG.txt"
+	echo
+	cat "$WEB/espeak-ng/COPYING.APACHE"
+	echo
+	cat "$WEB/espeak-ng/COPYING.UCD"
+	part "ONNX Runtime"
+	cat "$ROOT/Core/Vendor/onnxruntime.LICENSE"
+	part "Swift Markdown"
+	cat "$PACKAGES/swift-markdown/LICENSE.txt"
+	echo
+	cat "$PACKAGES/swift-markdown/NOTICE.txt"
+	part "swift-cmark"
+	cat "$PACKAGES/swift-cmark/COPYING"
+	part "franc"
+	cat "$WEB/franc/LICENSE"
+	part "Code adapted from other projects"
+	cat "$WEB/adapted/1-adapted.txt"
+	echo
+	cat "$WEB/adapted/2-Supertonic-LICENSE"
+	part "What ONNX Runtime is built with"
+	cat "$ROOT/Core/Vendor/onnxruntime.NOTICES"
+	part "GNU General Public License, version 3"
+	cat "$ROOT/../LICENSE"
+} >"$OUT"

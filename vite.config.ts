@@ -33,6 +33,8 @@ export default defineConfig({
     port: 8011,
     strictPort: true,
     headers: isolation,
+    // The iOS app's folder holds Swift's builds, which are not the page's.
+    watch: { ignored: ["**/ios/**"] },
   },
   preview: {
     port: 8011,

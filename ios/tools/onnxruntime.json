@@ -1,0 +1,21 @@
+{
+  "build_osx_archs": {
+    "iphoneos": ["arm64"],
+    "iphonesimulator": ["arm64"],
+    "macosx": ["arm64"]
+  },
+  "build_params": {
+    "base": [
+      "--parallel",
+      "--use_xcode",
+      "--build_apple_framework",
+      "--use_coreml",
+      "--no_telemetry",
+      "--skip_tests",
+      "--cmake_extra_defines=onnxruntime_BUILD_UNIT_TESTS=OFF"
+    ],
+    "macosx": ["--macos=MacOSX", "--apple_deploy_target=15.0"],
+    "iphoneos": ["--ios", "--apple_deploy_target=15.1"],
+    "iphonesimulator": ["--ios", "--apple_deploy_target=15.1"]
+  }
+}

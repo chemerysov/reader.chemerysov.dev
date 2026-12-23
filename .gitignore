@@ -14,3 +14,9 @@ AGENTS.md
 
 # Screenshots from the checks.
 test/shots/
+
+# The iOS app: what its tools build or download, and Xcode's own state.
+ios/Core/Vendor/
+ios/Core/.build/
+ios/Core/.swiftpm/
+xcuserdata/

@@ -3,3 +3,11 @@ LICENSE
 # Built by tools/espeak/build.sh.
 src/speech/espeak/espeak-ng.mjs
 public/espeak-ng-data/
+# Written by the iOS app's tools, or by Xcode.
+ios/Core/Sources/ReaderCore/Resources/
+ios/Core/Tests/ReaderCoreTests/Fixtures/
+ios/Core/Package.resolved
+ios/Reader.xcodeproj/
+ios/App/Assets.xcassets/
+ios/Core/Vendor/
+ios/Core/.build/

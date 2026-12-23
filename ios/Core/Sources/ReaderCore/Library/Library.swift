@@ -1,0 +1,267 @@
+import Foundation
+
+/// A kept text, without the text itself, as the library lists it.
+public struct Entry: Codable, Identifiable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case text, pdf }
+
+    public let id: Int
+    public var title: String
+    /// Its first words after the title.
+    public var preview: String
+    /// How many characters it has, or bytes for a PDF.
+    public var length: Int
+    public var created: Date
+    public var updated: Date
+    /// Where the last reading stopped, as a share of the text from 0 to 1.
+    public var progress: Double
+    public var kind: Kind
+    /// How many pages a PDF has.
+    public var pages: Int?
+    /// Where in the spoken text the last reading stopped.
+    public var position: Int
+}
+
+/// A kept text or PDF, opened.
+public enum Kept: Sendable {
+    case text(String, position: Int)
+    case pdf(file: URL, title: String, position: Int)
+}
+
+/// The texts kept on this device: what the reader pasted or opened, and how
+/// far each was read. A PDF is kept as its file, with what Reader has made
+/// of each of its pages so far. All of it is files in one folder: a list of
+/// the entries, a text or a PDF for each, and a folder of pages for a PDF.
+public actor Library {
+    private let folder: URL
+    private var entries: [Entry]
+    private var nextId: Int
+
+    private struct Index: Codable {
+        var entries: [Entry]
+        var nextId: Int
+    }
+
+    public init(folder: URL) {
+        self.folder = folder
+        let files = FileManager.default
+        for name in ["texts", "files", "pages"] {
+            try? files.createDirectory(
+                at: folder.appending(path: name), withIntermediateDirectories: true)
+        }
+        let index =
+            (try? Data(contentsOf: folder.appending(path: "index.json")))
+            .flatMap { try? Self.decoder.decode(Index.self, from: $0) }
+        entries = index?.entries ?? []
+        nextId = index?.nextId ?? 1
+    }
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        return decoder
+    }()
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        return encoder
+    }()
+
+    private func save() {
+        if let data = try? Self.encoder.encode(Index(entries: entries, nextId: nextId)) {
+            try? data.write(to: folder.appending(path: "index.json"), options: [.atomic])
+        }
+    }
+
+    private func textFile(_ id: Int) -> URL { folder.appending(path: "texts/\(id).txt") }
+    private func pdfFile(_ id: Int) -> URL { folder.appending(path: "files/\(id).pdf") }
+    private func pagesFolder(_ id: Int) -> URL { folder.appending(path: "pages/\(id)") }
+
+    private static let titleLength = 80
+    private static let previewLength = 160
+    private static let headingMarks = Pattern(#"^[#>\-*\s]+"#)
+    private static let emphasisMarks = Pattern(#"[*_`]"#)
+    private static let spaces = Pattern(#"\s+"#)
+
+    /// A text's first line, without the marks Markdown puts on a heading.
+    public static func title(of text: String) -> String {
+        let line = text.trimmed().components(separatedBy: "\n").first ?? ""
+        let title = emphasisMarks.replace(headingMarks.replace(line, with: ""), with: "")
+        return title.units > titleLength ? "\(title.slice(0, titleLength).trimmedEnd())…" : title
+    }
+
+    static func describe(_ text: String) -> (title: String, preview: String, length: Int) {
+        let trimmed = text.trimmed()
+        let title = title(of: text)
+        var preview = ""
+        if let line = trimmed.offset(of: "\n") {
+            preview = spaces.replace(trimmed.slice(line + 1), with: " ").trimmed()
+                .slice(0, previewLength)
+        }
+        return (title.isEmpty ? "Untitled" : title, preview, text.units)
+    }
+
+    /// The kept texts, the latest first.
+    public func list() -> [Entry] {
+        entries.sorted { $0.updated > $1.updated }
+    }
+
+    public func entry(_ id: Int) -> Entry? {
+        entries.first { $0.id == id }
+    }
+
+    private func change(_ id: Int, _ change: (inout Entry) -> Void) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        change(&entries[index])
+        save()
+    }
+
+    /// Keeps a text, as a new entry or in place of the entry `id`.
+    public func keepText(_ id: Int?, _ text: String, now: Date = .now) -> Int {
+        let described = Self.describe(text)
+        guard let id, let before = entry(id) else {
+            let created = nextId
+            nextId += 1
+            entries.append(
+                Entry(
+                    id: created, title: described.title, preview: described.preview,
+                    length: described.length, created: now, updated: now, progress: 0, kind: .text,
+                    pages: nil, position: 0))
+            try? text.write(to: textFile(created), atomically: true, encoding: .utf8)
+            save()
+            return created
+        }
+        let body = try? String(contentsOf: textFile(id), encoding: .utf8)
+        if body != text {
+            // An edit moves what follows it, so the place read to is kept
+            // only where the text before it is unchanged.
+            let position =
+                body.map { text.slice(0, before.position) == $0.slice(0, before.position) } == true
+                ? before.position : 0
+            try? text.write(to: textFile(id), atomically: true, encoding: .utf8)
+            change(id) {
+                $0.title = described.title
+                $0.preview = described.preview
+                $0.length = described.length
+                $0.updated = now
+                $0.position = position
+            }
+        }
+        return id
+    }
+
+    /// Keeps a PDF as a new entry, named `title`. The file is copied.
+    public func keepPdf(_ file: URL, title: String, pages: Int, now: Date = .now) throws -> Int {
+        let id = nextId
+        try FileManager.default.copyItem(at: file, to: pdfFile(id))
+        nextId += 1
+        let size = (try? pdfFile(id).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        entries.append(
+            Entry(
+                id: id, title: title.slice(0, Self.titleLength), preview: "", length: size, created: now,
+                updated: now, progress: 0, kind: .pdf, pages: pages, position: 0))
+        save()
+        return id
+    }
+
+    /// A kept text and where its last reading stopped, or nil if it is gone.
+    public func open(_ id: Int) -> Kept? {
+        guard let entry = entry(id) else { return nil }
+        switch entry.kind {
+        case .text:
+            guard let text = try? String(contentsOf: textFile(id), encoding: .utf8) else { return nil }
+            return .text(text, position: entry.position)
+        case .pdf:
+            guard FileManager.default.fileExists(atPath: pdfFile(id).path(percentEncoded: false))
+            else { return nil }
+            return .pdf(file: pdfFile(id), title: entry.title, position: entry.position)
+        }
+    }
+
+    /// Marks a kept text as just opened, which lists it first.
+    public func touch(_ id: Int, now: Date = .now) {
+        change(id) { $0.updated = now }
+    }
+
+    /// What was made of a page of a kept PDF, if it was kept.
+    public func keptPage(_ id: Int, _ page: Int) -> Data? {
+        try? Data(contentsOf: pagesFolder(id).appending(path: "\(page).json"))
+    }
+
+    public func keepPage(_ id: Int, _ page: Int, _ analysis: Data) {
+        // Not for an entry removed while the page was being read.
+        guard entry(id) != nil else { return }
+        try? FileManager.default.createDirectory(
+            at: pagesFolder(id), withIntermediateDirectories: true)
+        try? analysis.write(to: pagesFolder(id).appending(path: "\(page).json"), options: [.atomic])
+    }
+
+    /// Forgets what was made of the pages of a PDF, or of every PDF.
+    public func forgetPages(_ id: Int? = nil) {
+        let files = FileManager.default
+        if let id {
+            try? files.removeItem(at: pagesFolder(id))
+        } else {
+            try? files.removeItem(at: folder.appending(path: "pages"))
+            try? files.createDirectory(
+                at: folder.appending(path: "pages"), withIntermediateDirectories: true)
+        }
+    }
+
+    /// Megabytes kept of what was made of PDFs' pages.
+    public func pagesSize() -> Double {
+        let files = FileManager.default
+        var total = 0
+        if let all = files.enumerator(
+            at: folder.appending(path: "pages"), includingPropertiesForKeys: [.fileSizeKey])
+        {
+            for case let url as URL in all.allObjects {
+                total += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            }
+        }
+        return Double(total) / 1e6
+    }
+
+    /// Notes where in a text the reading has come to, and what share of the
+    /// text that is.
+    public func keepPosition(_ id: Int, position: Int, progress: Double) {
+        change(id) {
+            $0.position = position
+            $0.progress = progress
+        }
+    }
+
+    public func remove(_ id: Int) {
+        let files = FileManager.default
+        entries.removeAll { $0.id == id }
+        try? files.removeItem(at: textFile(id))
+        try? files.removeItem(at: pdfFile(id))
+        try? files.removeItem(at: pagesFolder(id))
+        save()
+    }
+
+    public func removeAll() {
+        for entry in entries { remove(entry.id) }
+    }
+
+    /// Every kept text, as one file to save. A PDF is its own file already.
+    public func exportTexts() -> String {
+        struct Exported: Encodable {
+            let title: String
+            let created: Date
+            let updated: Date
+            let text: String
+        }
+        let texts = list().filter { $0.kind == .text }.map { entry in
+            Exported(
+                title: entry.title, created: entry.created, updated: entry.updated,
+                text: (try? String(contentsOf: textFile(entry.id), encoding: .utf8)) ?? "")
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(date.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)))
+        }
+        return (try? encoder.encode(texts)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    }
+}

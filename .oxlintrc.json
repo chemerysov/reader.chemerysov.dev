@@ -43,5 +43,5 @@
   "env": {
     "browser": true
   },
-  "ignorePatterns": ["dist/", "src/speech/espeak/espeak-ng.mjs"]
+  "ignorePatterns": ["dist/", "ios/", "src/speech/espeak/espeak-ng.mjs"]
 }
