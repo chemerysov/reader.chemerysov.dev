@@ -33,11 +33,11 @@ const ABOUT: Record<ModelId, { for: string; body: ReactNode }> = {
     body: (
       <>
         One model for thirty-one languages, and the only one here that speaks
-        Ukrainian, Polish, Arabic, Japanese and many more. It reads the text
-        itself rather than a phonetic transcription, which is why it is not
-        thrown by a language switch in the middle of a page. The download is the
-        largest, and it does not say when each word falls, so the word highlight
-        is an estimate.
+        Polish, Arabic, Japanese and many more. It reads the text itself rather
+        than a phonetic transcription, which is why it is not thrown by a
+        language switch in the middle of a page. The download is the largest,
+        and it does not say when each word falls, so the word highlight is an
+        estimate.
       </>
     ),
   },
@@ -86,11 +86,11 @@ export function Voices() {
         <h1 className="text-4xl leading-[1.1] font-semibold tracking-tight">
           Choosing a voice
         </h1>
-        <p className="mt-5 max-w-[38em] text-base/relaxed text-muted-foreground">
+        <p className="mt-5 max-w-[38em] text-base/relaxed text-foreground/75">
           Reader runs four open speech models. They differ in how natural they
           sound, how much there is to download, how fast they are and which
-          languages they speak. You can change your mind at any time, in the
-          middle of a sentence if you like.
+          languages they speak. A voice can be changed at any time, in the
+          middle of a text too.
         </p>
         <dl className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {MODELS.map((model) => (
@@ -111,14 +111,14 @@ export function Voices() {
       </section>
 
       {MODELS.map((model) => (
-        <section key={model.id} id={model.id} className="scroll-mt-6 border-t">
+        <section key={model.id} id={model.id} className="scroll-mt-16 border-t">
           <div className="mx-auto grid max-w-5xl gap-x-12 gap-y-8 px-6 py-14 md:grid-cols-[1fr_1.2fr]">
             <div className="flex flex-col gap-4">
               <p className="text-sm text-muted-foreground">{model.maker}</p>
               <h2 className="-mt-3 text-2xl font-semibold tracking-tight">
                 {model.name}
               </h2>
-              <p className="max-w-[36em] text-base/relaxed text-muted-foreground">
+              <p className="max-w-[36em] text-base/relaxed text-foreground/75">
                 {ABOUT[model.id].body}
               </p>
             </div>
@@ -140,6 +140,26 @@ export function Voices() {
                 {model.timed ? "Exact" : "Estimated"}
               </Fact>
               <Fact name="Size">{model.parameters} million parameters</Fact>
+              {model.grades !== undefined && (
+                <Fact name="Grades">
+                  <span className="flex flex-wrap gap-x-3 gap-y-1">
+                    {model.voices
+                      .filter((voice) => voice.grade !== undefined)
+                      .map((voice) => (
+                        <span key={voice.id} className="whitespace-nowrap">
+                          {voice.name}{" "}
+                          <span className="font-medium text-primary">
+                            {voice.grade}
+                          </span>
+                        </span>
+                      ))}
+                  </span>
+                  <span className="mt-2 block text-muted-foreground">
+                    {model.grades.about}{" "}
+                    <TextLink href={model.grades.url}>Its own list</TextLink>
+                  </span>
+                </Fact>
+              )}
               <Fact name="Licence">
                 <TextLink href={model.licence.url}>
                   {model.licence.name}
@@ -156,7 +176,7 @@ export function Voices() {
           <h2 className="text-2xl font-semibold tracking-tight">
             Which model speaks what
           </h2>
-          <p className="mt-4 max-w-[38em] text-base/relaxed text-muted-foreground">
+          <p className="mt-4 max-w-[38em] text-base/relaxed text-foreground/75">
             A text in a language its voice was not made for is still read: the
             voice is given the sounds of that language and says them as well as
             it can, with an accent. Reader tells you when that happens and
@@ -194,7 +214,7 @@ export function Voices() {
           <Note title="Where the files come from">
             Each model is downloaded by your browser from its publisher on
             Hugging Face the first time you use it, then kept in the browser.
-            The settings show what is kept and remove it.
+            The voices and the settings show what is kept and remove it.
           </Note>
           <Note title="Graphics card or processor">
             A browser with WebGPU runs Kokoro and Supertonic on the graphics
@@ -244,7 +264,7 @@ function Note({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
       <h3 className="font-medium">{title}</h3>
-      <p className="text-sm/relaxed text-muted-foreground">{children}</p>
+      <p className="text-foreground/75">{children}</p>
     </div>
   )
 }

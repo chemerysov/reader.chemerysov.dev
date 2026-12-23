@@ -1,5 +1,6 @@
 import { cn } from "cn"
 import {
+  LoaderCircle,
   LocateFixed,
   Pause,
   Play,
@@ -19,6 +20,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { type Shortcut, shortcuts } from "@/lib/keyboard"
+import { megabytes } from "@/lib/megabytes"
 import type { PlayerState } from "@/speech/speech-player"
 
 type PlayerBarProps = {
@@ -80,7 +82,8 @@ export function PlayerBar({
           variant="outline"
           onClick={onFollow}
           aria-keyshortcuts={shortcuts.follow.aria}
-          className="pointer-events-auto h-8 animate-in gap-3 rounded-xl bg-popover/90 px-3 shadow-lg shadow-black/5 backdrop-blur-md duration-200 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none dark:bg-popover/90 dark:shadow-black/40 pointer-fine:pr-1.5"
+          size="lg"
+          className="pointer-events-auto animate-in gap-3 rounded-xl bg-popover/90 px-3 shadow-lg shadow-black/5 backdrop-blur-md duration-200 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none dark:bg-popover/90 dark:shadow-black/40 pointer-fine:pr-1.5"
         >
           <span className="flex items-center gap-1.5">
             <LocateFixed aria-hidden="true" />
@@ -89,8 +92,9 @@ export function PlayerBar({
           <Keys shortcut={shortcuts.follow} className="pointer-coarse:hidden" />
         </Button>
       )}
-      {/* On a phone the status takes a line of its own under the buttons. */}
-      <div className="pointer-events-auto flex items-center gap-1 rounded-xl border bg-popover/90 p-1.5 shadow-lg shadow-black/5 backdrop-blur-md max-sm:grid max-sm:grid-cols-[repeat(5,auto)] max-sm:justify-items-center dark:shadow-black/40">
+      {/* On a phone the status takes a line of its own, above the buttons, so
+          that they stay where they are when it comes and goes. */}
+      <div className="pointer-events-auto relative flex items-center gap-1 overflow-hidden rounded-xl border bg-popover/90 p-1.5 shadow-lg shadow-black/5 backdrop-blur-md max-sm:flex-wrap max-sm:justify-center dark:shadow-black/40">
         <BarButton
           label="Previous sentence"
           shortcut={shortcuts.previous}
@@ -100,17 +104,19 @@ export function PlayerBar({
           <SkipBack className="fill-current" aria-hidden="true" />
         </BarButton>
         <Button
+          size="lg"
           onClick={onToggle}
           disabled={!canToggle}
           aria-keyshortcuts={`${shortcuts.toggle.aria} ${shortcuts.toggleInField.aria}`}
-          className="min-w-26 justify-between gap-3 pointer-coarse:justify-center pointer-fine:min-w-36 pointer-fine:pr-1"
+          className="min-w-28 justify-between gap-3 px-3 max-sm:justify-center pointer-coarse:justify-center sm:pointer-fine:min-w-38 sm:pointer-fine:pr-1.5"
         >
           <span className="flex items-center gap-1.5">
             <primary.Icon className="fill-current" aria-hidden="true" />
             {primary.label}
           </span>
-          {/* Touch screens have no keys to press. */}
-          <KbdGroup className="pointer-coarse:hidden">
+          {/* Touch screens have no keys to press, and a narrow window has no
+              room for the key. */}
+          <KbdGroup className="max-sm:hidden pointer-coarse:hidden">
             <Keys
               shortcut={shortcuts.toggle}
               className="bg-primary-foreground/15 text-primary-foreground"
@@ -134,18 +140,41 @@ export function PlayerBar({
           <Square className="fill-current" aria-hidden="true" />
         </BarButton>
         <SpeedMenu speed={state.speed} onChange={onSpeed} />
-        <div
-          aria-hidden="true"
-          className="mx-1 h-4 w-px bg-border max-sm:hidden"
-        />
-        <p
-          className={cn(
-            "w-40 px-1 text-xs max-sm:col-span-5 max-sm:w-auto max-sm:pb-0.5",
-            failed ? "text-destructive" : "text-muted-foreground tabular-nums"
-          )}
-        >
-          {status}
-        </p>
+        {/* Said only while there is something to say. */}
+        {status !== null && (
+          <output
+            className={cn(
+              "flex items-center gap-1.5 py-1 pr-2 pl-3 text-xs whitespace-nowrap max-sm:order-first max-sm:basis-full max-sm:justify-center max-sm:px-0 sm:border-l",
+              failed ? "text-destructive" : "text-muted-foreground tabular-nums"
+            )}
+          >
+            {status.busy && (
+              <LoaderCircle
+                className="size-3.5 animate-spin"
+                aria-hidden="true"
+              />
+            )}
+            {status.text === status.label ? (
+              status.label
+            ) : (
+              // Said in full to a screen reader, shown in short.
+              <>
+                <span className="sr-only">{status.label}</span>
+                <span aria-hidden="true">{status.text}</span>
+              </>
+            )}
+          </output>
+        )}
+        {/* How far through the text the reading is, along the bar's edge. */}
+        {reading && state.chunkCount > 0 && (
+          <div
+            aria-hidden="true"
+            className="absolute bottom-0 left-0 h-0.5 bg-primary/70 transition-[width] duration-300"
+            style={{
+              width: `${((state.chunkIndex + 1) / state.chunkCount) * 100}%`,
+            }}
+          />
+        )}
       </div>
     </div>
   )
@@ -170,7 +199,7 @@ function BarButton({
         render={
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-lg"
             onClick={onClick}
             disabled={disabled}
             aria-label={label}
@@ -187,36 +216,44 @@ function BarButton({
   )
 }
 
+/** What the bar says beside its buttons: said in full, shown in short. */
+type Status = { label: string; text: string; busy: boolean }
+
+const said = (label: string, text = label, busy = false): Status => ({
+  label,
+  text,
+  busy,
+})
+
 function describe(
   state: PlayerState,
   hasText: boolean,
   reading: boolean
-): string {
+): Status | null {
   if (reading) {
     return state.buffering || state.chunkCount === 0
-      ? "Preparing speech"
-      : `Sentence ${state.chunkIndex + 1} of ${state.chunkCount}`
+      ? said("Preparing speech", "", true)
+      : said(
+          `Sentence ${state.chunkIndex + 1} of ${state.chunkCount}`,
+          `${state.chunkIndex + 1} / ${state.chunkCount}`
+        )
   }
   switch (state.status) {
     case "loading":
       return state.loadProgress !== null
-        ? `Downloading voice ${Math.round(state.loadProgress * 100)}%`
-        : "Preparing the voice"
+        ? said(
+            `Downloading voice ${Math.round(state.loadProgress * 100)}%`,
+            `${Math.round(state.loadProgress * 100)}%`,
+            true
+          )
+        : said("Preparing the voice", "", true)
     case "error":
-      return "Could not load the voice"
+      return said("Could not load the voice")
     case "idle":
-      if (hasText) {
-        return `Downloads ${state.megabytes} MB first`
-      }
-      break
+      return hasText ? said(`Downloads ${megabytes(state.megabytes)}`) : null
     case "ready":
-      if (state.error !== null) {
-        return "Could not read the text"
-      }
-      if (hasText) {
-        return "Ready"
-      }
-      break
+      return state.error !== null ? said("Could not read the text") : null
+    default:
+      return state.pending ? said("Preparing speech", "", true) : null
   }
-  return hasText ? "" : "Paste text to begin"
 }

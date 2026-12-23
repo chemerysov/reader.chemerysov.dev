@@ -3,7 +3,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -32,9 +31,10 @@ export function SpeedMenu({ speed, onChange }: SpeedMenuProps) {
               render={
                 <Button
                   variant="ghost"
+                  size="lg"
                   aria-label={`Speed, ${formatSpeed(speed)}`}
                   aria-keyshortcuts={shortcuts.speed.aria}
-                  className="w-11 px-0 tabular-nums"
+                  className="w-12 px-0 tabular-nums"
                 />
               }
             />
@@ -48,7 +48,6 @@ export function SpeedMenu({ speed, onChange }: SpeedMenuProps) {
       </Tooltip>
       <DropdownMenuContent side="top" align="center" className="min-w-24">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Speed</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={speed}
             onValueChange={(value: number) => onChange(value)}

@@ -9,6 +9,29 @@ export function hasModifier(event: KeyboardEvent): boolean {
   return isApple ? event.metaKey : event.ctrlKey
 }
 
+// The keys that act alone, by where they are on the keyboard, so that they
+// work in a layout that types other letters there, such as a Cyrillic one.
+const PLACES: Record<string, string> = {
+  Comma: ",",
+  Period: ".",
+  Minus: "-",
+  Equal: "=",
+  Slash: "/",
+}
+
+/**
+ * The key pressed as the shortcuts name it: what it types when that is a
+ * Latin letter or one of the signs used, else what its place on the keyboard
+ * types in the layout the shortcuts were written for.
+ */
+export function keyOf(event: KeyboardEvent): string {
+  if (/^[a-z,.<>\-=+/?]$/i.test(event.key)) {
+    return event.key.toLowerCase()
+  }
+  const letter = /^Key([A-Z])$/.exec(event.code)?.[1]
+  return letter?.toLowerCase() ?? PLACES[event.code] ?? event.key
+}
+
 /** A shortcut as shown, key by key, and as `aria-keyshortcuts` names it. */
 export type Shortcut = { keys: string[]; aria: string }
 
@@ -30,7 +53,7 @@ export const shortcuts = {
   library: { keys: ["L"], aria: "L" },
   voices: { keys: ["V"], aria: "V" },
   settings: { keys: ["S"], aria: "S" },
-  speed: { keys: ["<", ">"], aria: "Shift+, Shift+." },
+  speed: { keys: [",", "."], aria: ", ." },
   smaller: { keys: ["-"], aria: "-" },
   larger: { keys: ["="], aria: "=" },
   help: { keys: ["?"], aria: "Shift+/" },

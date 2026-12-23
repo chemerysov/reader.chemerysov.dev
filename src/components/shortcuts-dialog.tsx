@@ -2,7 +2,6 @@ import { Keys } from "@/components/keys"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -15,7 +14,7 @@ const both = (a: Shortcut, b: Shortcut): Shortcut => ({
 
 const KEYS: [string, Shortcut][] = [
   ["Read aloud, pause or resume", shortcuts.toggle],
-  ["The same, while typing in the text", shortcuts.toggleInField],
+  ["The same, while typing", shortcuts.toggleInField],
   ["Stop", shortcuts.stop],
   ["Previous or next sentence", both(shortcuts.previous, shortcuts.next)],
   ["Read the selection", shortcuts.readSelection],
@@ -28,13 +27,13 @@ const KEYS: [string, Shortcut][] = [
   ["Library", shortcuts.library],
   ["Voices", shortcuts.voices],
   ["Settings", shortcuts.settings],
-  ["These shortcuts", shortcuts.help],
+  ["Keyboard", shortcuts.help],
 ]
 
 /** The list of shortcuts, as the dialog and the settings show it. */
 export function ShortcutList() {
   return (
-    <dl className="flex flex-col gap-1.5">
+    <dl className="flex flex-col gap-2">
       {KEYS.map(([label, shortcut]) => (
         <div key={label} className="flex items-center justify-between gap-4">
           <dt>{label}</dt>
@@ -58,10 +57,7 @@ export function ShortcutsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100svh-2rem)] gap-4 overflow-y-auto sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Keyboard</DialogTitle>
-          <DialogDescription>
-            Single keys work outside the text field.
-          </DialogDescription>
+          <DialogTitle className="text-base">Keyboard</DialogTitle>
         </DialogHeader>
         <ShortcutList />
       </DialogContent>

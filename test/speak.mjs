@@ -234,7 +234,7 @@ const watch = setInterval(async () => {
   if (word !== null && heard.at(-1)?.[0] !== word[0]) heard.push(word)
 }, 50)
 await button("Resume").click()
-await page.getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 })
+await page.locator('[data-status="ready"]').waitFor({ timeout: 120_000 })
 clearInterval(watch)
 const played = await page.evaluate(() => window.played)
 console.log(
@@ -260,7 +260,7 @@ await button(/^Speed/).click()
 await page.getByRole("menuitemradio", { name: "2×" }).click()
 await page.evaluate(() => (window.played = 0))
 await button(/Read aloud/).click()
-await page.getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 })
+await page.locator('[data-status="ready"]').waitFor({ timeout: 120_000 })
 const twice = await page.evaluate(() => window.played)
 console.log(
   `at 2×: ${twice.toFixed(1)} s, ${(twice / played).toFixed(2)} of 1×`
@@ -275,7 +275,7 @@ await page.waitForTimeout(400)
 await page.keyboard.press(">")
 await page.keyboard.press(">")
 await button("Speed, 3×").waitFor()
-await page.getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 })
+await page.locator('[data-status="ready"]').waitFor({ timeout: 120_000 })
 console.log("sped up from 2× to 3× mid-sentence and read to the end")
 
 // The speed chosen is kept for the next visit.
@@ -295,10 +295,15 @@ await page.evaluate(() => (window.played = 0))
 await page.getByLabel("Text to read aloud").press("ControlOrMeta+Enter")
 await page.getByText("Sentence 1 of 3").waitFor({ timeout: 120_000 })
 await page.keyboard.press("Escape")
-await page.getByText("Ready", { exact: true }).waitFor({ timeout: 10_000 })
+await page.locator('[data-status="ready"]').waitFor({ timeout: 10_000 })
 // Speech is handed to the browser well ahead of what is heard, so what
 // shows that the reading stopped is the audio clock standing still and the
-// highlights gone.
+// highlights gone. The clock stops a moment after it is told to.
+await page
+  .waitForFunction(() => window.audio.state === "suspended", null, {
+    timeout: 5000,
+  })
+  .catch(() => undefined)
 const stopped = await page.evaluate(() => ({
   audio: window.audio.state,
   lit: CSS.highlights.has("reader-word"),

@@ -108,7 +108,7 @@ jobs:
 
           [ "$(get /)" = "200" ] && grep -q 'Open Reader' /tmp/body ||
             { docker logs probe; echo "the landing page is not served"; exit 1; }
-          for path in /app/ /app/settings; do
+          for path in /app/ /app/library /app/settings; do
             [ "$(get "$path")" = "200" ] && grep -q '<div id="root">' /tmp/body ||
               { echo "the app is not served at $path"; exit 1; }
           done

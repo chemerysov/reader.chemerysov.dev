@@ -1,4 +1,4 @@
-import { Site } from "./layout"
+import { Action, Site } from "./layout"
 
 export function NotFound() {
   return (
@@ -7,15 +7,10 @@ export function NotFound() {
         <h1 className="text-4xl font-semibold tracking-tight">
           Nothing at this address
         </h1>
-        <p className="text-base/relaxed text-muted-foreground">
+        <p className="text-base/relaxed text-foreground/75">
           The page may have moved. Reader itself is where it always was.
         </p>
-        <a
-          href="/app/"
-          className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/85"
-        >
-          Open Reader
-        </a>
+        <Action href="/app/">Open Reader</Action>
       </section>
     </Site>
   )

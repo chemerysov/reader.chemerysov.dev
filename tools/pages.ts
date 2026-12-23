@@ -3,9 +3,12 @@
 // and description; and in a page outside the app, <!--page:name--> becomes
 // what `src/site/render.tsx` renders for that name, so that the page needs no
 // script to be read.
+import { readFile } from "node:fs/promises"
 import type { IncomingMessage } from "node:http"
 
 import { type Connect, type Plugin, runnerImport } from "vite"
+
+import { narrated } from "./narration.ts"
 
 const ORIGIN = "https://reader.chemerysov.dev"
 const PAGE = /<!--page:([a-z-]+)-->/
@@ -51,6 +54,27 @@ function preview(html: string): string {
 
 type Renderer = { render: (name: string) => string }
 
+// The recording of the landing page reads the text it was made from, so a
+// build with another text stops here. `tools/narrate.mjs`, which makes the
+// recording, builds with the check off.
+async function checkRecording(page: string) {
+  if (process.env["READER_NARRATING"] !== undefined) {
+    return
+  }
+  const recording: unknown = JSON.parse(
+    await readFile("src/site/narration.json", "utf8")
+  )
+  const pieces =
+    typeof recording === "object" && recording !== null && "pieces" in recording
+      ? recording.pieces
+      : null
+  if (JSON.stringify(narrated(page)) !== JSON.stringify(pieces)) {
+    throw new Error(
+      "The landing page's text is no longer what its recording reads. Run node tools/narrate.mjs."
+    )
+  }
+}
+
 // The app has addresses of its own under /app/, all served by its one page.
 const toApp: Connect.NextHandleFunction = (
   request: IncomingMessage,
@@ -65,8 +89,12 @@ const toApp: Connect.NextHandleFunction = (
 }
 
 export function pages(): Plugin {
+  let building = false
   return {
     name: "reader:pages",
+    configResolved(config) {
+      building = config.command === "build"
+    },
     configureServer(server) {
       server.middlewares.use(toApp)
     },
@@ -87,7 +115,11 @@ export function pages(): Plugin {
           "/src/site/render.tsx",
           { configFile: false, resolve: { tsconfigPaths: true } }
         )
-        return filled.replace(PAGE, () => module.render(name))
+        const page = module.render(name)
+        if (building && name === "landing") {
+          await checkRecording(page)
+        }
+        return filled.replace(PAGE, () => page)
       },
     },
   }

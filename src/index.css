@@ -89,8 +89,11 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Everything measured in rem, which is the whole interface but the text
+     being read, is a little larger than the browser's own size. */
   html {
     @apply font-sans antialiased;
+    font-size: 112.5%;
   }
   body {
     @apply bg-background text-foreground;

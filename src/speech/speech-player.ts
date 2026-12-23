@@ -1,11 +1,12 @@
 import { handheld } from "@/lib/device"
 import type { Span } from "@/lib/segments"
 
-import type { Device } from "./catalog"
+import { type Device, type ModelId, voiceFor } from "./catalog"
 import type { Chunk } from "./chunks"
-import type { Setup } from "./files"
+import { forgetModels, type Setup } from "./files"
 import type { Language } from "./languages"
 import type { FromWorker, Preferences, ToWorker } from "./messages"
+import { pauseBetween } from "./pauses"
 import { speeds } from "./speed"
 import { stretch } from "./stretch"
 import type { WordTiming } from "./timing"
@@ -73,11 +74,6 @@ const KEPT_BEHIND = 3
 // never cut off, as a slow device could do to audio meant to start at once.
 const START_LEAD = 0.05
 
-// The silence between two pieces, in seconds at normal speed: within a
-// sentence cut in two, between sentences, between lines and between
-// paragraphs. The models' own silence at each end is cut before.
-const PAUSE = { within: 0.05, sentence: 0.22, line: 0.4, paragraph: 0.6 }
-
 type Generated = {
   samples: Float32Array<ArrayBuffer>
   sampleRate: number
@@ -97,6 +93,8 @@ type Scheduled = {
 
 type Reading = {
   text: string
+  /** Where the reading starts in the text. */
+  start: number
   /** Where the reading ends in the text. */
   end: number
 }
@@ -130,6 +128,8 @@ export class SpeechPlayer {
   #context: AudioContext | null = null
   #session = 0
   #reading: Reading | null = null
+  /** The voice was changed while the reading was paused. */
+  #stale = false
   #chunks: Chunk[] = []
   #words = new Map<number, WordTiming[]>()
   #audio = new Map<number, Generated>()
@@ -201,10 +201,12 @@ export class SpeechPlayer {
     this.#begin(text, undefined, true)
   }
 
-  #begin(text: string, span: Span | undefined, sample: boolean) {
+  /** `anew` generates the speech again, as a change of voice needs. */
+  #begin(text: string, span: Span | undefined, sample: boolean, anew = false) {
     // A sentence of the reading under way is gone to, not started over.
     const reading = this.#reading
     if (
+      !anew &&
       reading !== null &&
       span !== undefined &&
       !sample &&
@@ -225,7 +227,12 @@ export class SpeechPlayer {
     if (this.#worker === null) {
       this.#startWorker()
     }
-    this.#reading = { text, end: span?.end ?? text.length }
+    this.#reading = {
+      text,
+      start: span?.start ?? 0,
+      end: span?.end ?? text.length,
+    }
+    this.#stale = false
     this.#session++
     this.#update({
       // With the voice loaded, the reading is under way at once, though its
@@ -259,6 +266,10 @@ export class SpeechPlayer {
 
   resume() {
     if (this.#state.status !== "paused" || this.#context === null) {
+      return
+    }
+    if (this.#stale) {
+      this.#again()
       return
     }
     void this.#context.resume()
@@ -330,22 +341,63 @@ export class SpeechPlayer {
 
   /**
    * Takes the reader's choice of voices and language. A reading under way
-   * goes on from its sentence in the voice now chosen.
+   * starts its sentence again in the voice now chosen for its language; one
+   * that is paused does when it is resumed.
    */
   setPreferences(preferences: Preferences) {
+    const before = this.#preferences
     this.#preferences = preferences
+    if (this.#reading === null) {
+      this.#post({ type: "use", preferences, download: false })
+      return
+    }
+    const { language, status, pending } = this.#state
+    // A reading still waiting for its sentences was asked for with the old
+    // choice, whatever the language of the reading before it.
+    if (
+      !pending &&
+      language !== null &&
+      preferences.language === before.language
+    ) {
+      const was = voiceFor(before, language).ref
+      const now = voiceFor(preferences, language).ref
+      if (was.model === now.model && was.voice === now.voice) {
+        return
+      }
+    }
+    if (status === "paused") {
+      this.#stale = true
+    } else {
+      this.#again()
+    }
+  }
+
+  /** Starts the reading under way again from the sentence it is at. */
+  #again() {
     const reading = this.#reading
-    const chunk = this.#chunks[this.#played]
-    const { status } = this.#state
-    if (reading !== null && chunk !== undefined && status === "playing") {
+    if (reading !== null) {
       this.#begin(
         reading.text,
-        { start: chunk.start, end: reading.end },
-        this.#state.sample
+        {
+          start: this.#chunks[this.#played]?.start ?? reading.start,
+          end: reading.end,
+        },
+        this.#state.sample,
+        true
       )
-    } else if (reading === null) {
-      this.#post({ type: "use", preferences, download: false })
     }
+  }
+
+  /**
+   * Removes a model's files from this browser, or every model's. The worker
+   * is started again, so that nothing removed stays loaded in it.
+   */
+  async forget(model?: ModelId) {
+    this.stop()
+    await forgetModels(model)
+    this.#worker?.terminate()
+    this.#update({ status: "starting", setup: null, loadProgress: null })
+    this.#startWorker()
   }
 
   /** Runs the models elsewhere, in a worker of its own. */
@@ -582,16 +634,7 @@ export class SpeechPlayer {
     if (chunk === undefined || before === undefined || text === undefined) {
       return 0
     }
-    const between = text.slice(before.start + before.text.length, chunk.start)
-    if (/\n\s*\n/.test(between)) {
-      return PAUSE.paragraph
-    }
-    if (between.includes("\n")) {
-      return PAUSE.line
-    }
-    return /[.!?…。！？]["”’)\]]*$/.test(before.text)
-      ? PAUSE.sentence
-      : PAUSE.within
+    return pauseBetween(text, before, chunk)
   }
 
   /**

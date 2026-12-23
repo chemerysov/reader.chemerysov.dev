@@ -17,25 +17,28 @@ export function Site({
 }) {
   return (
     <div className={`flex min-h-screen flex-col ${glow ? "top-glow" : ""}`}>
-      <header className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-6">
-        <a href="/" className="flex items-center gap-2 text-sm font-medium">
-          <Logo />
-          Reader
-        </a>
-        <nav className="flex items-center gap-5 text-sm max-sm:gap-4">
-          <a href="/voices/" className={link}>
-            Voices
+      {/* Stays at the top of the window as the page scrolls under it. */}
+      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-md">
+        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-6">
+          <a href="/" className="flex items-center gap-2 font-semibold">
+            <Logo />
+            Reader
           </a>
-          <a href={SOURCE} className={`${link} max-sm:hidden`}>
-            Source
-          </a>
-          <a
-            href="/app/"
-            className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground hover:bg-primary/85"
-          >
-            Open Reader
-          </a>
-        </nav>
+          <nav className="flex items-center gap-5 text-sm max-sm:gap-4">
+            <a href="/voices/" className={link}>
+              Voices
+            </a>
+            <a href={SOURCE} className={`${link} max-sm:hidden`}>
+              Source
+            </a>
+            <a
+              href="/app/"
+              className="rounded-md bg-primary px-3.5 py-1.5 font-medium text-primary-foreground hover:bg-primary/85"
+            >
+              Open Reader
+            </a>
+          </nav>
+        </div>
       </header>
       <main className="flex-1">{children}</main>
       <footer className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t px-6 py-6 text-sm">
@@ -73,6 +76,24 @@ export function TextLink({
     <a
       href={href}
       className="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+    >
+      {children}
+    </a>
+  )
+}
+
+/** The page's main action, as a link. */
+export function Action({
+  href,
+  children,
+}: {
+  href: string
+  children: ReactNode
+}) {
+  return (
+    <a
+      href={href}
+      className="rounded-lg bg-primary px-5 py-2.5 font-medium text-primary-foreground hover:bg-primary/85"
     >
       {children}
     </a>

@@ -1,12 +1,12 @@
 import { cn } from "cn"
-import { Check, Download, Play, Square } from "lucide-react"
+import { Check, Download, Play, Square, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import { Info } from "@/components/info"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -17,12 +17,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { megabytes } from "@/lib/megabytes"
 import { settings, useSettings } from "@/lib/settings"
 import {
   downloadOf,
   findVoice,
   languagesOf,
   type Model,
+  type ModelId,
   MODELS,
   type Voice,
   voiceFor,
@@ -81,7 +88,14 @@ export function VoicePicker({
     shown
   )
 
-  const [kept, setKept] = useState<Map<string, number>>(new Map())
+  const [kept, setKept] = useState<Map<ModelId, number>>(new Map())
+  // The model whose removal is being asked about once more.
+  const [removing, setRemoving] = useState<ModelId | null>(null)
+  async function forget(model: ModelId) {
+    setRemoving(null)
+    await player.forget(model)
+    setKept(await keptModels())
+  }
   // Counted when the voices open, and again when a download has ended.
   const { status } = state
   useEffect(() => {
@@ -113,23 +127,11 @@ export function VoicePicker({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col gap-4 sm:max-w-xl">
+      <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col gap-4 sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Voices</DialogTitle>
-          <DialogDescription>
-            Every voice runs on this device. The{" "}
-            <a
-              href="/voices/"
-              target="_blank"
-              rel="noreferrer"
-              className="text-foreground underline decoration-foreground/30 underline-offset-3 hover:decoration-foreground"
-            >
-              guide
-            </a>{" "}
-            compares the models.
-          </DialogDescription>
+          <DialogTitle className="text-base">Voices</DialogTitle>
         </DialogHeader>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <Select
             value={shown}
             onValueChange={(value: Language | null) => {
@@ -138,7 +140,7 @@ export function VoicePicker({
               }
             }}
           >
-            <SelectTrigger aria-label="Language" className="w-40 max-sm:flex-1">
+            <SelectTrigger aria-label="Language" className="h-8 w-44">
               <SelectValue>
                 {(value: Language) => LANGUAGES[value].name}
               </SelectValue>
@@ -151,19 +153,16 @@ export function VoicePicker({
               ))}
             </SelectContent>
           </Select>
-          <p className="min-w-0 flex-1 text-muted-foreground max-sm:order-last max-sm:basis-full">
+          <Info about="the voice for a language">
             {own
-              ? `Reads the texts in ${LANGUAGES[shown].name}.`
-              : "Reads every text, unless its language has a voice of its own."}
-          </p>
+              ? `The voice chosen here reads the texts in ${LANGUAGES[shown].name}.`
+              : "The voice chosen here reads every text, unless its language has a voice of its own."}
+          </Info>
           <Button
             variant="outline"
+            size="lg"
+            className="ml-auto"
             disabled={sample === null && !sampling}
-            title={
-              sample === null
-                ? `Open a text in ${LANGUAGES[shown].name} to hear a voice read it.`
-                : undefined
-            }
             onClick={() => {
               if (sampling) {
                 player.stop()
@@ -180,36 +179,85 @@ export function VoicePicker({
             {sampling ? "Stop" : "Listen"}
           </Button>
         </div>
-        <div className="-mx-4 flex min-h-0 flex-col gap-5 overflow-y-auto px-4 pb-1">
+        <div className="-mx-4 flex min-h-0 flex-col gap-6 overflow-y-auto px-4 pb-1">
           {ordered.map((model) => {
             const voices = voicesFor(model, shown)
             if (voices.length === 0) {
               return null
             }
-            const megabytes = downloadOf(
+            const download = downloadOf(
               model,
               state.setup?.device === "wasm" ? "wasm" : "webgpu",
               shown
             )
             return (
               <section key={model.id} className="flex flex-col gap-2">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h3 className="font-medium text-foreground">{model.name}</h3>
-                  <p className="flex shrink-0 items-center gap-1 text-muted-foreground tabular-nums">
-                    {kept.has(model.id) ? (
+                <div className="flex min-h-7 items-center gap-1.5">
+                  <h3 className="text-sm font-medium text-foreground">
+                    {model.name}
+                  </h3>
+                  <Info about={model.name}>
+                    <p>{model.summary}</p>
+                    {model.grades !== undefined && (
+                      <p>
+                        {model.grades.about}{" "}
+                        <a
+                          href={model.grades.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-foreground underline decoration-foreground/30 underline-offset-3 hover:decoration-foreground"
+                        >
+                          The grades
+                        </a>
+                      </p>
+                    )}
+                  </Info>
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5 text-muted-foreground tabular-nums">
+                    {removing === model.id ? (
                       <>
-                        <Check className="size-3" aria-hidden="true" />
-                        In this browser
+                        <Button
+                          variant="destructive"
+                          onClick={() => void forget(model.id)}
+                        >
+                          Remove
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          onClick={() => setRemoving(null)}
+                        >
+                          Keep
+                        </Button>
+                      </>
+                    ) : kept.has(model.id) ? (
+                      <>
+                        <Check className="size-3.5" aria-hidden="true" />
+                        Downloaded
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remove ${model.name} from this browser`}
+                                onClick={() => setRemoving(model.id)}
+                              />
+                            }
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            Remove, {megabytes(kept.get(model.id) ?? 0)}
+                          </TooltipContent>
+                        </Tooltip>
                       </>
                     ) : (
                       <>
-                        <Download className="size-3" aria-hidden="true" />
-                        {megabytes} MB
+                        <Download className="size-3.5" aria-hidden="true" />
+                        {megabytes(download)}
                       </>
                     )}
-                  </p>
+                  </div>
                 </div>
-                <p className="-mt-1.5 text-muted-foreground">{model.summary}</p>
                 <ul
                   aria-label={`${model.name} voices`}
                   className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
@@ -225,14 +273,29 @@ export function VoicePicker({
                           aria-pressed={selected}
                           onClick={() => choose(model, voice)}
                           className={cn(
-                            "flex min-h-11 w-full flex-col justify-center rounded-md border px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                            "flex min-h-12 w-full flex-col justify-center rounded-md border px-3 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
                             selected
                               ? "border-primary bg-primary/8"
                               : "hover:bg-muted"
                           )}
                         >
-                          <span className="font-medium text-foreground">
-                            {voice.name}
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-foreground">
+                              {voice.name}
+                            </span>
+                            {voice.grade !== undefined && (
+                              <span
+                                className={cn(
+                                  "shrink-0 rounded-sm px-1.5 text-[0.6875rem] font-semibold tabular-nums",
+                                  voice.grade.startsWith("A")
+                                    ? "bg-primary/12 text-primary"
+                                    : "bg-muted text-muted-foreground"
+                                )}
+                              >
+                                <span className="sr-only">Grade </span>
+                                {voice.grade}
+                              </span>
+                            )}
                           </span>
                           <span className="text-muted-foreground">
                             {describe(voice, shown)}

@@ -1,6 +1,8 @@
-import { ArrowLeft, X } from "lucide-react"
+import { X } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 
+import { Segments } from "@/components/appearance-menu"
+import { Info } from "@/components/info"
 import { ShortcutList } from "@/components/shortcuts-dialog"
 import { Button } from "@/components/ui/button"
 import {
@@ -12,11 +14,11 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { exportTexts, removeAllTexts, useEntries } from "@/lib/library"
-import { hrefOf, navigate } from "@/lib/router"
+import { megabytes } from "@/lib/megabytes"
 import { type Settings, settings, useSettings } from "@/lib/settings"
 import { textSizes } from "@/lib/text-size"
 import { findVoice, type ModelId, modelOf } from "@/speech/catalog"
-import { forgetModels, keptModels } from "@/speech/files"
+import { keptModels } from "@/speech/files"
 import {
   byName,
   type Language,
@@ -36,11 +38,6 @@ type SettingsPageProps = {
 }
 
 const BY_NAME = byName(LANGUAGE_CODES)
-
-const megabytes = (amount: number) =>
-  amount >= 1000
-    ? `${(amount / 1000).toFixed(1)} GB`
-    : `${Math.max(1, Math.round(amount))} MB`
 
 /** Saves every kept text as one file. */
 async function download() {
@@ -84,46 +81,18 @@ export function SettingsPage({
   }, [status])
 
   async function forget(model?: ModelId) {
-    player.stop()
-    await forgetModels(model)
+    await player.forget(model)
     setKept(await keptModels())
-    // The voice in memory is still there; one that is gone is found missing
-    // at the next reading.
-    player.setPreferences({
-      voice: chosen.voice,
-      byLanguage: chosen.voices,
-      language: chosen.language,
-    })
   }
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-2xl flex-col gap-8 px-6 pt-8 pb-24 text-xs/relaxed">
-        <div className="flex flex-col gap-3">
-          <a
-            href={hrefOf("reader")}
-            onClick={(event) => {
-              event.preventDefault()
-              navigate("reader")
-            }}
-            className="flex w-fit items-center gap-1 text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-3" aria-hidden="true" />
-            Back to the text
-          </a>
-          <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
-          <p className="max-w-prose text-muted-foreground">
-            Kept in this browser and nowhere else, so each device you use has
-            settings of its own.
-          </p>
-        </div>
+      <div className="mx-auto flex max-w-2xl flex-col gap-9 px-6 pt-8 pb-24 text-sm sm:pt-12">
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
 
         <Section title="Voice">
-          <Row
-            label="Usual voice"
-            detail="Reads every text whose language has no voice of its own."
-          >
-            <Button variant="outline" onClick={() => onVoices(null)}>
+          <Row label="Voice">
+            <Button variant="outline" size="lg" onClick={() => onVoices(null)}>
               {usual === null
                 ? "Choose"
                 : `${usual.voice.name} · ${usual.model.name}`}
@@ -138,14 +107,18 @@ export function SettingsPage({
             const name = LANGUAGES[language].name
             return (
               <Row key={language} label={`${name} texts`}>
-                <Button variant="outline" onClick={() => onVoices(language)}>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  onClick={() => onVoices(language)}
+                >
                   {voice === null
                     ? "Choose"
                     : `${voice.voice.name} · ${voice.model.name}`}
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon-lg"
                   aria-label={`Use the usual voice for ${name}`}
                   onClick={() => {
                     const { [language]: _, ...others } = chosen.voices
@@ -158,8 +131,8 @@ export function SettingsPage({
             )
           })}
           <Row
-            label="Language of the texts"
-            detail="Reader tells the language of each text by itself. Set one if it gets yours wrong."
+            label="Language"
+            info="Reader tells the language of each text by itself. Set one if it gets yours wrong."
           >
             <Choice
               label="Language of the texts"
@@ -169,6 +142,28 @@ export function SettingsPage({
                 value === "auto" ? "Tell from the text" : LANGUAGES[value].name
               }
               onChange={(language) => set({ language })}
+            />
+          </Row>
+          <Row
+            label="Run on"
+            info={`${
+              state.setup === null
+                ? ""
+                : `Now on the ${state.setup.device === "webgpu" ? "graphics card" : "processor"}. `
+            }The graphics card is several times faster where the browser can use it. Kitten TTS always runs on the processor.`}
+          >
+            <Choice
+              label="Run the voices on"
+              value={chosen.device}
+              options={["auto", "webgpu", "wasm"] as const}
+              name={(value) =>
+                ({
+                  auto: "Whichever is best",
+                  webgpu: "Graphics card",
+                  wasm: "Processor",
+                })[value]
+              }
+              onChange={(device) => set({ device })}
             />
           </Row>
         </Section>
@@ -193,89 +188,71 @@ export function SettingsPage({
             />
           </Row>
           <Row label="Typeface">
-            <Choice
-              label="Typeface"
-              value={chosen.typeface}
-              options={["sans", "serif"] as const}
-              name={(value) => (value === "sans" ? "Sans-serif" : "Serif")}
-              onChange={(typeface) => set({ typeface })}
-            />
+            <div className="w-44">
+              <Segments
+                label="Typeface"
+                value={chosen.typeface}
+                options={
+                  [
+                    ["sans", "Sans"],
+                    ["serif", "Serif"],
+                  ] as const
+                }
+                onChange={(typeface) => set({ typeface })}
+              />
+            </div>
+          </Row>
+          <Row label="Theme">
+            <div className="w-44">
+              <Segments
+                label="Theme"
+                value={chosen.theme}
+                options={
+                  [
+                    ["system", "Auto"],
+                    ["light", "Light"],
+                    ["dark", "Dark"],
+                  ] as const
+                }
+                onChange={(theme) => set({ theme })}
+              />
+            </div>
           </Row>
           <Toggle
-            label="Light up the word being read"
+            label="Highlight the word"
             checked={chosen.highlightWord}
             onChange={(highlightWord) => set({ highlightWord })}
           />
           <Toggle
-            label="Light up the sentence being read"
+            label="Highlight the sentence"
             checked={chosen.highlightSentence}
             onChange={(highlightSentence) => set({ highlightSentence })}
           />
           <Toggle
-            label="Keep the line being read in sight"
-            detail="Until you scroll away; Follow reading brings it back."
+            label="Follow the reading"
+            info="The page keeps the line being read in sight until you scroll away."
             checked={chosen.follow}
             onChange={(follow) => set({ follow })}
           />
         </Section>
 
-        <Section title="Appearance">
-          <Row label="Theme">
-            <Choice
-              label="Theme"
-              value={chosen.theme}
-              options={["system", "light", "dark"] as const}
-              name={(value) =>
-                ({ system: "As the system", light: "Light", dark: "Dark" })[
-                  value
-                ]
-              }
-              onChange={(theme) => set({ theme })}
-            />
-          </Row>
-        </Section>
-
-        <Section title="This device">
-          <Row
-            label="Run the voices on"
-            detail={
-              state.setup === null
-                ? "The graphics card is several times faster where the browser can use it."
-                : `Now on the ${state.setup.device === "webgpu" ? "graphics card" : "processor"}. The graphics card is several times faster where the browser can use it; Kitten TTS always runs on the processor.`
-            }
-          >
-            <Choice
-              label="Run the voices on"
-              value={chosen.device}
-              options={["auto", "webgpu", "wasm"] as const}
-              name={(value) =>
-                ({
-                  auto: "Whichever is best",
-                  webgpu: "The graphics card",
-                  wasm: "The processor",
-                })[value]
-              }
-              onChange={(device) => set({ device })}
-            />
-          </Row>
-        </Section>
-
-        <Section title="Library">
+        <Section title="Storage">
           <Toggle
-            label="Keep the texts I read"
-            detail="In this browser, with how far each was read, so that a text is still here after the page closes."
+            label="Keep texts"
+            info="In this browser and nowhere else, with how far each was read."
             checked={chosen.keepTexts}
             onChange={(keepTexts) => set({ keepTexts })}
           />
           <Row
             label={
               entries === null
-                ? "Texts kept"
-                : `${entries.length} ${entries.length === 1 ? "text" : "texts"} kept`
+                ? "Texts"
+                : `${entries.length} ${entries.length === 1 ? "text" : "texts"}`
             }
           >
             <Button
               variant="outline"
+              size="lg"
               disabled={(entries?.length ?? 0) === 0}
               onClick={() => void download()}
             >
@@ -287,12 +264,6 @@ export function SettingsPage({
               onConfirm={() => void removeAllTexts()}
             />
           </Row>
-        </Section>
-
-        <Section title="Storage">
-          {kept !== null && kept.size === 0 && (
-            <Row label="No voice is downloaded yet." />
-          )}
           {[...(kept ?? [])].map(([model, size]) => (
             <Row
               key={model}
@@ -305,10 +276,11 @@ export function SettingsPage({
           {persisted === false && (
             <Row
               label="Keep it for good"
-              detail="A browser short of space may clear what a site keeps. Asking it not to makes the voices and texts stay."
+              info="A browser short of space may clear what a site keeps. Asking it not to makes the voices and texts stay."
             >
               <Button
                 variant="outline"
+                size="lg"
                 onClick={() =>
                   void navigator.storage.persist().then(setPersisted)
                 }
@@ -318,8 +290,8 @@ export function SettingsPage({
             </Row>
           )}
           <Row
-            label="Everything Reader keeps here"
-            detail="The voices, the texts and these settings."
+            label="Everything"
+            info="The voices, the texts and these settings."
           >
             <Confirm
               label="Remove everything"
@@ -330,6 +302,9 @@ export function SettingsPage({
               }}
             />
           </Row>
+          <Row label="Settings">
+            <Confirm label="Reset" onConfirm={() => settings.reset()} />
+          </Row>
         </Section>
 
         {/* Touch screens have no keys to press. */}
@@ -339,24 +314,13 @@ export function SettingsPage({
           </div>
         </Section>
 
-        <Section title="About">
-          <p className="py-3 text-muted-foreground">
-            Reader is free software under the GNU General Public License,
-            version 3 or later. Its{" "}
-            <Link href={import.meta.env.VITE_SOURCE_URL}>source code</Link> is
-            on GitHub, and the <Link href="/licenses.txt">licences</Link> of the
-            code it includes are with this site. The{" "}
-            <Link href="/voices/">guide</Link> compares the voices, and{" "}
-            <Link href="/legal/">Privacy and terms</Link> says what happens to
-            your data: it stays here.
-          </p>
-          <Row label="Settings as Reader starts out">
-            <Confirm
-              label="Reset settings"
-              onConfirm={() => settings.reset()}
-            />
-          </Row>
-        </Section>
+        <nav className="flex flex-wrap gap-x-5 gap-y-2 text-muted-foreground">
+          <Link href="/">About Reader</Link>
+          <Link href="/voices/">Voices compared</Link>
+          <Link href="/legal/">Privacy and terms</Link>
+          <Link href={import.meta.env.VITE_SOURCE_URL}>Source code</Link>
+          <Link href="/licenses.txt">Licences</Link>
+        </nav>
       </div>
     </div>
   )
@@ -373,7 +337,9 @@ function Section({
 }) {
   return (
     <section className={className}>
-      <h2 className="border-b pb-2 text-sm font-medium">{title}</h2>
+      <h2 className="border-b pb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        {title}
+      </h2>
       <div className="divide-y">{children}</div>
     </section>
   )
@@ -382,19 +348,24 @@ function Section({
 function Row({
   label,
   detail,
+  info,
   children,
 }: {
   label: string
+  /** A figure that goes with the label. */
   detail?: string
+  /** What an info mark beside the label says. */
+  info?: string
   children?: ReactNode
 }) {
   return (
-    <div className="flex min-h-12 items-center justify-between gap-4 py-2.5">
-      <div className="flex min-w-0 flex-col">
+    <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+      <div className="flex min-w-0 items-center gap-1.5">
         <span className="text-foreground">{label}</span>
         {detail !== undefined && (
-          <span className="max-w-prose text-muted-foreground">{detail}</span>
+          <span className="text-muted-foreground tabular-nums">{detail}</span>
         )}
+        {info !== undefined && <Info about={label}>{info}</Info>}
       </div>
       {children !== undefined && (
         <div className="flex shrink-0 items-center gap-1.5">{children}</div>
@@ -405,18 +376,24 @@ function Row({
 
 function Toggle({
   label,
-  detail,
+  info,
   checked,
   onChange,
 }: {
   label: string
-  detail?: string
+  info?: string
   checked: boolean
   onChange: (checked: boolean) => void
 }) {
   return (
-    <Row label={label} {...(detail !== undefined && { detail })}>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+    <Row label={label} {...(info !== undefined && { info })}>
+      <Switch
+        checked={checked}
+        onCheckedChange={onChange}
+        aria-label={label}
+        // The switch is drawn in pixels; here it grows with the rest.
+        className="data-[size=default]:h-[1.0375rem] data-[size=default]:w-7"
+      />
     </Row>
   )
 }
@@ -443,7 +420,7 @@ function Choice<T extends string | number>({
         }
       }}
     >
-      <SelectTrigger aria-label={label} className="min-w-36">
+      <SelectTrigger aria-label={label} className="h-8 min-w-44">
         <SelectValue>{(shown: T) => name(shown)}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
@@ -472,6 +449,7 @@ function Confirm({
     return (
       <Button
         variant="outline"
+        size="lg"
         disabled={disabled ?? false}
         onClick={() => setAsking(true)}
       >
@@ -483,6 +461,7 @@ function Confirm({
     <>
       <Button
         variant="destructive"
+        size="lg"
         onClick={() => {
           setAsking(false)
           onConfirm()
@@ -490,7 +469,7 @@ function Confirm({
       >
         Yes, {label.toLowerCase()}
       </Button>
-      <Button variant="ghost" onClick={() => setAsking(false)}>
+      <Button variant="ghost" size="lg" onClick={() => setAsking(false)}>
         Cancel
       </Button>
     </>
@@ -503,7 +482,7 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="text-foreground underline decoration-foreground/30 underline-offset-3 hover:decoration-foreground"
+      className="hover:text-foreground"
     >
       {children}
     </a>

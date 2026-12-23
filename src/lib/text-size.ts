@@ -1,12 +1,12 @@
-// The sizes the text can be zoomed to, in pixels; 15 is the size it was
-// designed at.
+// The sizes the text can be zoomed to, in pixels; 17 is the size it starts
+// at.
 
 import { steps } from "./steps"
 
 export const textSizes = steps(
   "reader-text-size",
   [13, 15, 17, 19, 22, 25, 29, 34],
-  15
+  17
 )
 
 // iOS zooms into a field with text under 16 px, so there the text is never

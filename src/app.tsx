@@ -1,15 +1,7 @@
 import { cn } from "cn"
+import { Check, Pencil, Plus, Settings as SettingsIcon } from "lucide-react"
 import {
-  Check,
-  CircleHelp,
-  FilePlus2,
-  PanelLeft,
-  Pencil,
-  Settings as SettingsIcon,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react"
-import {
+  type DragEvent,
   type ReactNode,
   useEffect,
   useEffectEvent,
@@ -18,9 +10,10 @@ import {
   useState,
 } from "react"
 
+import { AppearanceMenu } from "@/components/appearance-menu"
 import { Keys } from "@/components/keys"
 import { LanguageHint } from "@/components/language-hint"
-import { LibrarySheet } from "@/components/library-sheet"
+import { LibraryPage } from "@/components/library-page"
 import { Logo } from "@/components/logo"
 import { PlayerBar } from "@/components/player-bar"
 import { SettingsPage } from "@/components/settings-page"
@@ -36,9 +29,15 @@ import {
 import { VoicePicker } from "@/components/voice-picker"
 import { VoiceStatus } from "@/components/voice-status"
 import { toDocument } from "@/lib/document"
-import { hasModifier, type Shortcut, shortcuts } from "@/lib/keyboard"
-import { keepPosition, keepText, openEntry, openText } from "@/lib/library"
-import { navigate, useRoute } from "@/lib/router"
+import { hasModifier, keyOf, type Shortcut, shortcuts } from "@/lib/keyboard"
+import {
+  keepPosition,
+  keepText,
+  openEntry,
+  openText,
+  titleOf,
+} from "@/lib/library"
+import { hrefOf, navigate, type Route, useRoute } from "@/lib/router"
 import type { Span } from "@/lib/segments"
 import { useSettings } from "@/lib/settings"
 import { textSizes, zoomed } from "@/lib/text-size"
@@ -52,7 +51,7 @@ import { useSpeechPlayer } from "@/speech/use-speech-player"
 // of line as the text is zoomed; iOS zooms into a field with text under 16px,
 // so there it is never smaller.
 const TEXT =
-  "size-full px-[max(1.5rem,calc((100%-45em)/2))] pt-12 pb-36 text-(length:--text-size) leading-[1.8667] outline-none [@supports(-webkit-touch-callout:none)]:text-[max(16px,var(--text-size))]"
+  "size-full px-[max(1.5rem,calc((100%-45em)/2))] pt-12 pb-40 text-(length:--text-size) leading-[1.8667] outline-none [@supports(-webkit-touch-callout:none)]:text-[max(16px,var(--text-size))]"
 
 // A text is kept once the reader has stopped typing for this long.
 const KEEP_AFTER = 600
@@ -107,7 +106,6 @@ export function App() {
   // hand, and again from Follow reading or the next reading.
   const [following, setFollowing] = useState(true)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [libraryOpen, setLibraryOpen] = useState(false)
   // The voices, open on a language when one was asked for.
   const [voices, setVoices] = useState<{ language: Language | null } | null>(
     null
@@ -303,7 +301,6 @@ export function App() {
     setDismissed(null)
     focusShown.current = true
     setEditing(next.trim() === "")
-    setLibraryOpen(false)
     navigate("reader")
   }
 
@@ -344,7 +341,7 @@ export function App() {
       return
     }
     if (event.key === "Escape") {
-      if (route === "settings") {
+      if (route !== "reader") {
         navigate("reader")
       } else {
         player.stop()
@@ -364,6 +361,9 @@ export function App() {
       event.preventDefault()
       action()
     }
+    // To a view, or back to the text from it.
+    const visit = (to: Route) =>
+      act(() => navigate(route === to ? "reader" : to))
     switch (event.key) {
       case " ":
         if (!isControl(event.target)) {
@@ -376,22 +376,28 @@ export function App() {
           act(() => player.step(event.key === "ArrowLeft" ? -1 : 1))
         }
         return
-      case ">":
+    }
+    switch (keyOf(event)) {
+      // The keys that type < and > with Shift, pressed with it or without.
+      case ",":
       case "<":
-        act(() =>
-          player.setSpeed(speeds.next(state.speed, event.key === ">" ? 1 : -1))
-        )
+        act(() => player.setSpeed(speeds.next(state.speed, -1)))
+        return
+      case ".":
+      case ">":
+        act(() => player.setSpeed(speeds.next(state.speed, 1)))
         return
       case "=":
       case "+":
+        act(() => zoom(1))
+        return
       case "-":
-        act(() => zoom(event.key === "-" ? -1 : 1))
+        act(() => zoom(-1))
         return
       case "?":
+      case "/":
         act(() => setShortcutsOpen(true))
         return
-    }
-    switch (event.key.toLowerCase()) {
       case "e":
         if (showView && route === "reader") {
           act(edit)
@@ -406,13 +412,13 @@ export function App() {
         act(() => show("", null, 0))
         return
       case "l":
-        act(() => setLibraryOpen(true))
+        visit("library")
         return
       case "v":
         act(() => setVoices({ language: null }))
         return
       case "s":
-        act(() => navigate(route === "settings" ? "reader" : "settings"))
+        visit("settings")
         return
     }
   })
@@ -430,34 +436,93 @@ export function App() {
     }
   }
 
+  // A file dropped on the text or on the library is opened; the library's
+  // Open a file does the same for the keyboard.
+  const drop = {
+    onDragOver(event: DragEvent) {
+      if (event.dataTransfer.types.includes("Files")) {
+        event.preventDefault()
+      }
+    },
+    onDrop(event: DragEvent) {
+      const dropped = event.dataTransfer.files[0]
+      if (dropped !== undefined) {
+        event.preventDefault()
+        void dropped.text().then((dragged) => show(dragged, null, 0))
+      }
+    },
+  }
+  const title = hasText ? titleOf(text) || "Untitled" : null
+  // The tab is named for the view, or for the text that is open.
+  const tab =
+    route === "library" ? "Library" : route === "settings" ? "Settings" : title
+  useEffect(() => {
+    document.title = tab === null ? "Reader" : `${tab} · Reader`
+  }, [tab])
+
   return (
     <TooltipProvider>
       <div className="flex h-screen flex-col supports-[height:1svh]:h-svh">
-        <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
-          <div className="flex items-center gap-1">
-            <HeaderButton
-              label="Library"
-              shortcut={shortcuts.library}
-              onClick={() => setLibraryOpen(true)}
-            >
-              <PanelLeft aria-hidden="true" />
-            </HeaderButton>
-            <a
-              href="/"
-              className="flex items-center gap-2 rounded-md px-1 py-0.5 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-            >
-              <Logo />
-              Reader
-            </a>
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
+          <div className="flex min-w-0 items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- The trigger gives it its content.
+                  <a
+                    href={hrefOf("library")}
+                    aria-keyshortcuts={shortcuts.library.aria}
+                    aria-current={route === "library" ? "page" : undefined}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      navigate("library")
+                    }}
+                    className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
+                  />
+                }
+              >
+                <Logo />
+                Reader
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Library <Keys shortcut={shortcuts.library} />
+              </TooltipContent>
+            </Tooltip>
+            {/* The text that is open, and the way back to it from the other
+                views. A phone has no room for it. */}
+            {title !== null && (
+              <div className="flex min-w-0 items-center gap-1 text-xs max-sm:hidden">
+                <span aria-hidden="true" className="text-muted-foreground/50">
+                  /
+                </span>
+                {route === "reader" ? (
+                  <span className="truncate px-1.5 text-muted-foreground">
+                    {title}
+                  </span>
+                ) : (
+                  <a
+                    href={hrefOf("reader")}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      navigate("reader")
+                    }}
+                    className="truncate rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+                  >
+                    {title}
+                  </a>
+                )}
+              </div>
+            )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <HeaderButton
               label="New text"
               shortcut={shortcuts.newText}
-              hidden={!hasText}
+              // The library has a button of its own for it.
+              hidden={!hasText || route === "library"}
               onClick={() => show("", null, 0)}
             >
-              <FilePlus2 aria-hidden="true" />
+              <Plus aria-hidden="true" />
             </HeaderButton>
             {/* Edit and Done editing share a place, kept while the field is
                 empty, so that nothing moves. */}
@@ -486,25 +551,7 @@ export function App() {
               state={state}
               onOpen={() => setVoices({ language: null })}
             />
-            {/* A phone has them in the settings, and no room here. */}
-            <div className="flex items-center gap-1 max-sm:hidden">
-              <HeaderButton
-                label="Smaller text"
-                shortcut={shortcuts.smaller}
-                disabled={zoomed(textSize, -1) === null}
-                onClick={() => zoom(-1)}
-              >
-                <ZoomOut aria-hidden="true" />
-              </HeaderButton>
-              <HeaderButton
-                label="Larger text"
-                shortcut={shortcuts.larger}
-                disabled={zoomed(textSize, 1) === null}
-                onClick={() => zoom(1)}
-              >
-                <ZoomIn aria-hidden="true" />
-              </HeaderButton>
-            </div>
+            <AppearanceMenu textSize={textSize} onZoom={zoom} />
             <HeaderButton
               label={route === "settings" ? "Back to the text" : "Settings"}
               shortcut={shortcuts.settings}
@@ -515,18 +562,24 @@ export function App() {
             >
               <SettingsIcon aria-hidden="true" />
             </HeaderButton>
-            {/* Touch screens have no keys to press. */}
-            <div className="pointer-coarse:hidden">
-              <HeaderButton
-                label="Keyboard shortcuts"
-                shortcut={shortcuts.help}
-                onClick={() => setShortcutsOpen(true)}
-              >
-                <CircleHelp aria-hidden="true" />
-              </HeaderButton>
-            </div>
           </div>
         </header>
+        {route === "library" && (
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+          <main className="min-h-0 flex-1" {...drop}>
+            <LibraryPage
+              current={entry}
+              onOpen={open}
+              onNew={() => show("", null, 0)}
+              onImport={(imported) => show(imported, null, 0)}
+              onRemoved={() => {
+                // The text itself stays in the reader until another is opened.
+                setEntry(null)
+                openEntry.set(null)
+              }}
+            />
+          </main>
+        )}
         {route === "settings" && (
           <main className="min-h-0 flex-1">
             <SettingsPage
@@ -538,8 +591,6 @@ export function App() {
             />
           </main>
         )}
-        {/* A file dropped anywhere on the text is opened; the library's Open
-            a file does the same for the keyboard. */}
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <main
           hidden={route !== "reader"}
@@ -549,18 +600,7 @@ export function App() {
           )}
           // Set through the CSSOM, which the content policy allows.
           style={{ "--text-size": `${textSize}px` }}
-          onDragOver={(event) => {
-            if (event.dataTransfer.types.includes("Files")) {
-              event.preventDefault()
-            }
-          }}
-          onDrop={(event) => {
-            const dropped = event.dataTransfer.files[0]
-            if (dropped !== undefined) {
-              event.preventDefault()
-              void dropped.text().then((dragged) => show(dragged, null, 0))
-            }
-          }}
+          {...drop}
         >
           <textarea
             ref={field}
@@ -647,7 +687,7 @@ export function App() {
             onSpeed={(speed) => player.setSpeed(speed)}
           />
         </main>
-        <footer className="flex h-7 shrink-0 items-center justify-between gap-4 border-t px-4 text-[11px] text-muted-foreground">
+        <footer className="flex h-8 shrink-0 items-center justify-between gap-4 border-t px-4 text-[0.6875rem] text-muted-foreground">
           {/* New tabs, so that the text pasted here stays. */}
           <a
             href="https://chemerysov.dev"
@@ -657,35 +697,26 @@ export function App() {
           >
             Created by Andrii Chemerysov
           </a>
-          <nav className="flex gap-4">
-            <a
-              href="/voices/"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-foreground"
-            >
-              Voices
-            </a>
-            <a
-              href="/legal/"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-foreground"
-            >
-              Privacy and terms
-            </a>
+          {/* A phone finds them in the settings. */}
+          <nav className="flex gap-4 max-sm:hidden">
+            {[
+              ["/", "About"],
+              ["/voices/", "Voices"],
+              ["/legal/", "Privacy and terms"],
+            ].map(([href, name]) => (
+              <a
+                key={href}
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-foreground"
+              >
+                {name}
+              </a>
+            ))}
           </nav>
         </footer>
       </div>
-      <LibrarySheet
-        open={libraryOpen}
-        onOpenChange={setLibraryOpen}
-        current={entry}
-        onOpen={open}
-        onNew={() => show("", null, 0)}
-        onImport={(imported) => show(imported, null, 0)}
-        onRemoved={() => show("", null, 0)}
-      />
       <VoicePicker
         open={voices !== null}
         onOpenChange={(wanted) => {
@@ -737,7 +768,7 @@ function HeaderButton({
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label={label}
             {...(shortcut !== undefined && {
               "aria-keyshortcuts": shortcut.aria,
@@ -746,6 +777,7 @@ function HeaderButton({
             disabled={disabled ?? false}
             onClick={onClick}
             className={cn(
+              "[&_svg:not([class*='size-'])]:size-4",
               hidden === true && "invisible",
               pressed === true && "bg-muted text-foreground"
             )}

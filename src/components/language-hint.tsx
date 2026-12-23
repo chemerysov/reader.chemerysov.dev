@@ -61,16 +61,13 @@ export function LanguageHint({
   const name = LANGUAGES[language].name
 
   return (
-    <div className="pointer-events-auto flex max-w-full animate-in items-center gap-2 rounded-xl border bg-popover/90 py-1.5 pr-1.5 pl-3 text-xs shadow-lg shadow-black/5 backdrop-blur-md duration-200 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none dark:shadow-black/40">
+    <div className="pointer-events-auto flex max-w-full animate-in items-center gap-2 rounded-xl border bg-popover/90 py-1.5 pr-1.5 pl-3.5 text-xs shadow-lg shadow-black/5 backdrop-blur-md duration-200 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none dark:shadow-black/40">
       <p className="min-w-0 text-muted-foreground">
-        {better === undefined
-          ? `${voice.name} was not made for ${name} and can only approximate it. No voice here speaks it yet.`
-          : `${voice.name} was not made for ${name} and can only approximate it.`}
+        {voice.name} was not made for {name}
       </p>
       {better !== undefined && offered !== undefined && (
         <Button
           variant="secondary"
-          size="sm"
           className="shrink-0"
           onClick={() =>
             settings.set({
@@ -87,7 +84,6 @@ export function LanguageHint({
       {better !== undefined && (
         <Button
           variant="ghost"
-          size="sm"
           className="shrink-0 max-sm:hidden"
           onClick={onVoices}
         >
@@ -96,7 +92,7 @@ export function LanguageHint({
       )}
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         aria-label="Dismiss"
         className="shrink-0"
         onClick={onDismiss}

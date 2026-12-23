@@ -1,7 +1,7 @@
 // Screenshots of the build (pnpm build first) at phone, tablet and computer
 // sizes in Chromium, WebKit and Firefox: every page outside the app, and the
-// app empty, with text, with each of its menus and panels open, and its
-// settings. Reports sideways overflow and console errors, policy refusals
+// app empty, with text, with each of its menus and panels open, its library
+// and its settings. Reports sideways overflow and console errors, policy refusals
 // included. ENGINES picks the browsers; THEME=dark shoots the dark theme.
 //   node test/shoot.mjs
 import { mkdir } from "node:fs/promises"
@@ -101,11 +101,21 @@ for (const name of engines) {
     await shot("picker")
     await page.keyboard.press("Escape")
     await page.getByRole("dialog").waitFor({ state: "hidden" })
-    await page.getByRole("button", { name: "Library" }).click()
+    await page.getByRole("button", { name: "Appearance" }).click()
     await page.getByRole("dialog").waitFor()
-    await shot("library")
+    await shot("appearance")
     await page.keyboard.press("Escape")
     await page.getByRole("dialog").waitFor({ state: "hidden" })
+    // The text is kept a moment after it was typed.
+    await page.waitForTimeout(900)
+    await page.getByRole("link", { name: "Reader" }).click()
+    await page.getByRole("heading", { name: "Library" }).waitFor()
+    await page
+      .getByRole("list", { name: "Texts" })
+      .getByRole("button")
+      .first()
+      .waitFor()
+    await shot("library")
     await page.getByRole("button", { name: "Settings" }).click()
     await page.getByRole("heading", { name: "Settings" }).waitFor()
     await shot("settings")

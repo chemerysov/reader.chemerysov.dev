@@ -64,6 +64,7 @@ const TYPES = {
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
   ".wasm": "application/wasm",
+  ".mp3": "audio/mpeg",
 }
 
 function headers(type) {

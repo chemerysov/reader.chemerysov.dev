@@ -42,24 +42,21 @@ export function VoiceStatus({
         data-status={state.status}
         aria-label={`Voices: ${about.label}${state.status === "idle" ? ", not downloaded" : ""}`}
         aria-keyshortcuts={shortcuts.voices.aria}
-        className="flex h-6 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
       >
         {state.status === "loading" ? (
-          <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
         ) : (
-          <span className={`size-1.5 rounded-full ${about.dot}`} />
+          <span className={`size-2 rounded-full ${about.dot}`} />
         )}
         <span className="tabular-nums">{about.label}</span>
         {/* On a phone the bar says where it runs, and the header has no room. */}
         {about.device !== null && (
-          <span className="flex items-center gap-1.5 max-sm:hidden">
-            <span aria-hidden="true" className="text-muted-foreground/50">
-              ·
-            </span>
+          <span className="font-normal text-muted-foreground max-sm:hidden">
             {about.device}
           </span>
         )}
-        <ChevronDown className="size-3 opacity-60" aria-hidden="true" />
+        <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />
       </TooltipTrigger>
       <TooltipContent side="bottom" align="end" className="max-w-64">
         <span>

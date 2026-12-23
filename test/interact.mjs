@@ -129,7 +129,7 @@ await context.addInitScript(() => {
   look()
 })
 async function heard() {
-  await page.getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 })
+  await page.locator('[data-status="ready"]').waitFor({ timeout: 120_000 })
   return page.evaluate(() => ({
     words: [...window.noted.words],
     sentences: [...window.noted.sentences],
@@ -162,11 +162,11 @@ check(
 
 // Typing a key that changes the speed elsewhere types it here.
 await field.press("End")
-await field.press("<")
+await field.press(",")
 check(
-  (await field.inputValue()) === `${text}<` &&
+  (await field.inputValue()) === `${text},` &&
     (await button(/^Speed/).getAttribute("aria-label")) === "Speed, 1×",
-  "< types into the field and leaves the speed alone"
+  "a comma types into the field and leaves the speed alone"
 )
 await field.fill(text)
 
@@ -225,7 +225,7 @@ check(
   (await highlighted("reader-sentence")) === "The third ends the text.",
   "clicking another sentence while reading goes there"
 )
-await page.getByText("Ready", { exact: true }).waitFor({ timeout: 60_000 })
+await page.locator('[data-status="ready"]').waitFor({ timeout: 60_000 })
 
 // Selecting words offers to read them, and reads only them, whole.
 const from = await pointOf(6, 8)
@@ -254,7 +254,7 @@ await button("Read selection").waitFor()
 await page.mouse.click(thirdPoint.x, thirdPoint.y)
 await page.waitForTimeout(500)
 check(
-  (await page.getByText("Ready", { exact: true }).isVisible()) &&
+  (await page.locator('[data-status="ready"]').isVisible()) &&
     (await button("Read selection").isHidden()),
   "a click that clears a selection reads nothing"
 )
@@ -272,7 +272,7 @@ check(
   "Enter reads the selection offered"
 )
 await page.keyboard.press("Escape")
-await page.getByText("Ready", { exact: true }).waitFor()
+await page.locator('[data-status="ready"]').waitFor()
 
 // Zooming makes the text larger, keeps it where the field had it, and is
 // kept for the next visit. The pointer is moved off the text first, so that
@@ -282,7 +282,7 @@ await page.keyboard.press("=")
 await page.keyboard.press("=")
 const size = () =>
   view.evaluate((element) => getComputedStyle(element).fontSize)
-check((await size()) === "19px", "= zooms the text, twice to 19px")
+check((await size()) === "22px", "= zooms the text, twice to 22px")
 const area = await page.locator("main").boundingBox()
 const clip = { x: area.x, y: area.y, width: area.width, height: 240 }
 const viewShot = await page.screenshot({ clip })
@@ -328,7 +328,7 @@ await page
   .waitFor()
 check(
   (await field.evaluate((element) => getComputedStyle(element).fontSize)) ===
-    "19px",
+    "22px",
   "the text size is kept"
 )
 await page.evaluate(() => localStorage.removeItem("reader-text-size"))
@@ -525,7 +525,9 @@ check(
 // Space pauses and resumes, and the arrows step from sentence to sentence.
 const sentence = async () =>
   Number(
-    /Sentence (\d+)/.exec(await page.locator("main p").last().innerText())?.[1]
+    /Sentence (\d+)/.exec(
+      await page.locator("main output").last().innerText()
+    )?.[1]
   )
 await view.focus()
 await page.keyboard.press("Space")
@@ -567,19 +569,65 @@ check(
   "E edits the text and stops the reading"
 )
 
-// V, L and S open the voices, the library and the settings.
+// The comma and the full stop change the speed, with Shift or without, and
+// in a layout that types other letters with those keys.
 await page.keyboard.press("Escape")
 await view.waitFor()
-for (const [key, name] of [
-  ["v", "Voices"],
-  ["l", "Library"],
-]) {
-  await page.keyboard.press(key)
-  const dialog = page.getByRole("dialog", { name })
-  await dialog.waitFor()
-  await page.keyboard.press("Escape")
-  await dialog.waitFor({ state: "hidden" })
-}
+const speed = () => button(/^Speed/).getAttribute("aria-label")
+const press = (key, code) =>
+  page.evaluate(
+    ([k, c]) =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: k, code: c, bubbles: true })
+      ),
+    [key, code]
+  )
+const speeds = [await speed()]
+await page.keyboard.press(".")
+speeds.push(await speed())
+await page.keyboard.press(",")
+speeds.push(await speed())
+await page.keyboard.press(">")
+speeds.push(await speed())
+await page.keyboard.press("<")
+speeds.push(await speed())
+await press("ю", "Period")
+speeds.push(await speed())
+await press("б", "Comma")
+speeds.push(await speed())
+check(
+  speeds.join(" ") ===
+    "Speed, 1× Speed, 1.25× Speed, 1× Speed, 1.25× Speed, 1× Speed, 1.25× Speed, 1×",
+  `the comma and the full stop change the speed, in a Cyrillic layout too (${speeds.join(" ")})`
+)
+// A letter's key works by its place when the layout types another letter.
+await press("м", "KeyV")
+const byPlace = page.getByRole("dialog", { name: "Voices" })
+await byPlace.waitFor()
+await page.keyboard.press("Escape")
+await byPlace.waitFor({ state: "hidden" })
+check(true, "a letter's key works in a Cyrillic layout")
+
+// V, L and S open the voices, the library and the settings; the logo opens
+// the library too, and the text's name in the header leads back.
+await page.keyboard.press("v")
+const voices = page.getByRole("dialog", { name: "Voices" })
+await voices.waitFor()
+await page.keyboard.press("Escape")
+await voices.waitFor({ state: "hidden" })
+await page.keyboard.press("l")
+await page.getByRole("heading", { name: "Library" }).waitFor()
+const inLibrary = new URL(page.url()).pathname
+await page.keyboard.press("l")
+await view.waitFor()
+await page.getByRole("link", { name: "Reader" }).click()
+await page.getByRole("heading", { name: "Library" }).waitFor()
+await page.locator("header a[href='/app/']").click()
+await view.waitFor()
+check(
+  inLibrary === "/app/library" && new URL(page.url()).pathname === "/app/",
+  "L and the logo open the library, and the text's name leads back"
+)
 await page.keyboard.press("s")
 await page.getByRole("heading", { name: "Settings" }).waitFor()
 const address = new URL(page.url()).pathname

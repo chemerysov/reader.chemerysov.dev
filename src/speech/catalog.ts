@@ -19,6 +19,8 @@ export type Voice = {
   british?: boolean
   /** A few words on how it sounds, where the model's makers give them. */
   note?: string
+  /** The grade the model's maker gives it, where it gives one. */
+  grade?: string
 }
 
 export type Model = {
@@ -40,6 +42,8 @@ export type Model = {
   timed: boolean
   /** One line for the picker. */
   summary: string
+  /** What its maker's grades of the voices measure, and where they are. */
+  grades?: { about: string; url: string }
 }
 
 /** A voice of a model, as kept in settings. */
@@ -50,7 +54,7 @@ const voice = (
   name: string,
   gender: "f" | "m",
   languages: readonly Language[],
-  more: { british?: boolean; note?: string } = {}
+  more: { british?: boolean; note?: string; grade?: string } = {}
 ): Voice => ({
   id,
   name,
@@ -59,54 +63,58 @@ const voice = (
   ...more,
 })
 
-// Kokoro's voices, best first within each language, as graded by its maker.
+// Kokoro's voices, best first within each language, with the grades its
+// maker gives them (VOICES.md in the model's repository; the Spanish and
+// Portuguese voices have none).
 const KOKORO: readonly Voice[] = [
   ...(
     [
-      ["af_heart", "Heart", "f"],
-      ["af_bella", "Bella", "f"],
-      ["af_nicole", "Nicole", "f"],
-      ["af_aoede", "Aoede", "f"],
-      ["af_kore", "Kore", "f"],
-      ["af_sarah", "Sarah", "f"],
-      ["af_alloy", "Alloy", "f"],
-      ["af_nova", "Nova", "f"],
-      ["af_sky", "Sky", "f"],
-      ["af_jessica", "Jessica", "f"],
-      ["af_river", "River", "f"],
-      ["am_fenrir", "Fenrir", "m"],
-      ["am_michael", "Michael", "m"],
-      ["am_puck", "Puck", "m"],
-      ["am_echo", "Echo", "m"],
-      ["am_eric", "Eric", "m"],
-      ["am_liam", "Liam", "m"],
-      ["am_onyx", "Onyx", "m"],
-      ["am_adam", "Adam", "m"],
+      ["af_heart", "Heart", "f", "A"],
+      ["af_bella", "Bella", "f", "A-"],
+      ["af_nicole", "Nicole", "f", "B-"],
+      ["af_aoede", "Aoede", "f", "C+"],
+      ["af_kore", "Kore", "f", "C+"],
+      ["af_sarah", "Sarah", "f", "C+"],
+      ["af_alloy", "Alloy", "f", "C"],
+      ["af_nova", "Nova", "f", "C"],
+      ["af_sky", "Sky", "f", "C-"],
+      ["af_jessica", "Jessica", "f", "D"],
+      ["af_river", "River", "f", "D"],
+      ["am_fenrir", "Fenrir", "m", "C+"],
+      ["am_michael", "Michael", "m", "C+"],
+      ["am_puck", "Puck", "m", "C+"],
+      ["am_echo", "Echo", "m", "D"],
+      ["am_eric", "Eric", "m", "D"],
+      ["am_liam", "Liam", "m", "D"],
+      ["am_onyx", "Onyx", "m", "D"],
+      ["am_adam", "Adam", "m", "F+"],
     ] as const
-  ).map(([id, name, gender]) => voice(id, name, gender, ["en"])),
+  ).map(([id, name, gender, grade]) =>
+    voice(id, name, gender, ["en"], { grade })
+  ),
   ...(
     [
-      ["bf_emma", "Emma", "f"],
-      ["bf_isabella", "Isabella", "f"],
-      ["bf_alice", "Alice", "f"],
-      ["bf_lily", "Lily", "f"],
-      ["bm_george", "George", "m"],
-      ["bm_fable", "Fable", "m"],
-      ["bm_lewis", "Lewis", "m"],
-      ["bm_daniel", "Daniel", "m"],
+      ["bf_emma", "Emma", "f", "B-"],
+      ["bf_isabella", "Isabella", "f", "C"],
+      ["bf_alice", "Alice", "f", "D"],
+      ["bf_lily", "Lily", "f", "D"],
+      ["bm_george", "George", "m", "C"],
+      ["bm_fable", "Fable", "m", "C"],
+      ["bm_lewis", "Lewis", "m", "D+"],
+      ["bm_daniel", "Daniel", "m", "D"],
     ] as const
-  ).map(([id, name, gender]) =>
-    voice(id, name, gender, ["en"], { british: true })
+  ).map(([id, name, gender, grade]) =>
+    voice(id, name, gender, ["en"], { british: true, grade })
   ),
   voice("ef_dora", "Dora", "f", ["es"]),
   voice("em_alex", "Alex", "m", ["es"]),
-  voice("ff_siwis", "Siwis", "f", ["fr"]),
-  voice("hf_alpha", "Alpha", "f", ["hi"]),
-  voice("hf_beta", "Beta", "f", ["hi"]),
-  voice("hm_omega", "Omega", "m", ["hi"]),
-  voice("hm_psi", "Psi", "m", ["hi"]),
-  voice("if_sara", "Sara", "f", ["it"]),
-  voice("im_nicola", "Nicola", "m", ["it"]),
+  voice("ff_siwis", "Siwis", "f", ["fr"], { grade: "B-" }),
+  voice("hf_alpha", "Alpha", "f", ["hi"], { grade: "C" }),
+  voice("hf_beta", "Beta", "f", ["hi"], { grade: "C" }),
+  voice("hm_omega", "Omega", "m", ["hi"], { grade: "C" }),
+  voice("hm_psi", "Psi", "m", ["hi"], { grade: "C" }),
+  voice("if_sara", "Sara", "f", ["it"], { grade: "C" }),
+  voice("im_nicola", "Nicola", "m", ["it"], { grade: "C" }),
   voice("pf_dora", "Dora", "f", ["pt"]),
   voice("pm_alex", "Alex", "m", ["pt"]),
 ]
@@ -238,6 +246,11 @@ export const MODELS: readonly Model[] = [
     webgpu: true,
     timed: true,
     summary: "The most natural English, with word-by-word highlighting.",
+    grades: {
+      about:
+        "Graded by hexgrad, who made Kokoro, on the quality and the amount of each voice's training data.",
+      url: "https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md",
+    },
   },
   {
     id: "supertonic",
@@ -252,7 +265,7 @@ export const MODELS: readonly Model[] = [
     voices: SUPERTONIC,
     webgpu: true,
     timed: false,
-    summary: "Thirty-one languages from one model, Ukrainian among them.",
+    summary: "Thirty-one languages from one model.",
   },
   {
     id: "kitten-mini",

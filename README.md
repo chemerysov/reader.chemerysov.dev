@@ -15,6 +15,8 @@ The site runs at http://localhost:8011, with the app at `/app/`.
 
 eSpeak NG, which turns text into phonemes, is committed as built (`src/speech/espeak/` and `public/espeak-ng-data/`); `tools/espeak/build.sh` builds it again.
 
+The landing page can be listened to. Its recording, `public/narration/landing.mp3`, is AI-generated speech (Kokoro, voice Heart) made by `node tools/narrate.mjs`, which is run again when the page's text changes.
+
 ## Use of AI
 
 Development of this repository is assisted by Claude, an AI model developed by Anthropic. Commits containing AI-generated code or text end with an `Assisted-by` trailer.

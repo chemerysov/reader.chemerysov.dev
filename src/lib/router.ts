@@ -1,18 +1,22 @@
-// The app's two views, each with an address of its own under /app/.
+// The app's views, each with an address of its own under /app/.
 
 import { useSyncExternalStore } from "react"
 
-export type Route = "reader" | "settings"
+export type Route = "reader" | "library" | "settings"
 
 const PATHS: Record<Route, string> = {
   reader: "/app/",
+  library: "/app/library",
   settings: "/app/settings",
 }
 
 function current(): Route {
-  return location.pathname.replace(/\/$/, "") === PATHS.settings
+  const path = location.pathname.replace(/\/$/, "")
+  return path === PATHS.settings
     ? "settings"
-    : "reader"
+    : path === PATHS.library
+      ? "library"
+      : "reader"
 }
 
 const listeners = new Set<() => void>()
