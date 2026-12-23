@@ -138,7 +138,7 @@ async function heard() {
 const second = text.indexOf("The second")
 const third = text.indexOf("The third")
 
-await page.goto(`${base}/app/`, { waitUntil: "load" })
+await page.goto(`${base}/app/new`, { waitUntil: "load" })
 await page
   .getByRole("button", { name: /^Voices: / })
   .first()
@@ -622,10 +622,10 @@ await page.keyboard.press("l")
 await view.waitFor()
 await page.getByRole("link", { name: "Reader" }).click()
 await page.getByRole("heading", { name: "Library" }).waitFor()
-await page.locator("header a[href='/app/']").click()
+await page.locator("header a[href='/app/new']").click()
 await view.waitFor()
 check(
-  inLibrary === "/app/library" && new URL(page.url()).pathname === "/app/",
+  inLibrary === "/app/" && new URL(page.url()).pathname === "/app/new",
   "L and the logo open the library, and the text's name leads back"
 )
 await page.keyboard.press("s")
@@ -634,7 +634,7 @@ const address = new URL(page.url()).pathname
 await page.keyboard.press("s")
 await view.waitFor()
 check(
-  address === "/app/settings" && new URL(page.url()).pathname === "/app/",
+  address === "/app/settings" && new URL(page.url()).pathname === "/app/new",
   "V, L and S open the voices, the library and the settings"
 )
 

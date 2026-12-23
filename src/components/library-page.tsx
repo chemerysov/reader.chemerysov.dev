@@ -1,6 +1,13 @@
 import { cn } from "cn"
-import { FolderOpen, Plus, Search, Trash2 } from "lucide-react"
-import { useRef, useState } from "react"
+import {
+  FileText,
+  FileUp,
+  FolderOpen,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react"
+import { type Ref, useImperativeHandle, useRef, useState } from "react"
 
 import { Keys } from "@/components/keys"
 import { Button } from "@/components/ui/button"
@@ -13,11 +20,19 @@ type LibraryPageProps = {
   current: number | null
   onOpen: (id: number) => void
   onNew: () => void
-  /** A text read from a file the reader picked. */
-  onImport: (text: string) => void
+  /** A file the reader picked: a PDF, or text. */
+  onFile: (file: File) => void
   /** The open entry was removed from the library. */
   onRemoved: () => void
+  /** Why the file picked last could not be opened, until the next is. */
+  problem: string | null
+  handle: Ref<LibraryHandle>
 }
+
+export type LibraryHandle = { pickFile: () => void }
+
+/** The files Reader opens: PDFs, and text plain or in Markdown. */
+const OPENS = ".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown"
 
 const day = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
@@ -44,13 +59,20 @@ export function LibraryPage({
   current,
   onOpen,
   onNew,
-  onImport,
+  onFile,
   onRemoved,
+  problem,
+  handle,
 }: LibraryPageProps) {
   const entries = useEntries()
   const [query, setQuery] = useState("")
   const [removing, setRemoving] = useState<number | null>(null)
   const file = useRef<HTMLInputElement>(null)
+  useImperativeHandle(
+    handle,
+    () => ({ pickFile: () => file.current?.click() }),
+    []
+  )
   const wanted = query.trim().toLowerCase()
   const shown = (entries ?? []).filter(
     (entry) =>
@@ -68,10 +90,18 @@ export function LibraryPage({
             <Button
               variant="outline"
               size="lg"
+              className="gap-2 pointer-fine:pr-1.5"
+              aria-keyshortcuts={shortcuts.openFile.aria}
               onClick={() => file.current?.click()}
             >
-              <FolderOpen aria-hidden="true" />
-              Open a file
+              <span className="flex items-center gap-1">
+                <FolderOpen aria-hidden="true" />
+                Open a file
+              </span>
+              <Keys
+                shortcut={shortcuts.openFile}
+                className="pointer-coarse:hidden"
+              />
             </Button>
             <Button
               size="lg"
@@ -91,19 +121,24 @@ export function LibraryPage({
             <input
               ref={file}
               type="file"
-              accept=".txt,.md,.markdown,text/plain,text/markdown"
+              accept={OPENS}
               hidden
               onChange={(event) => {
                 const picked = event.target.files?.[0]
                 // The same file can be picked again.
                 event.target.value = ""
                 if (picked !== undefined) {
-                  void picked.text().then(onImport)
+                  onFile(picked)
                 }
               }}
             />
           </div>
         </div>
+        {problem !== null && (
+          <p role="alert" className="px-2 text-sm text-destructive">
+            {problem}
+          </p>
+        )}
         {(entries?.length ?? 0) > 5 && (
           <div className="relative px-2">
             <Search
@@ -141,9 +176,30 @@ export function LibraryPage({
             />
           ))}
         </ul>
-        {entries !== null && shown.length === 0 && (
+        {entries !== null && entries.length === 0 && (
+          // The whole of an empty library takes a file, dropped or picked.
+          <button
+            type="button"
+            onClick={() => file.current?.click()}
+            className="mx-2 mt-2 flex flex-col items-center gap-1.5 rounded-2xl border border-dashed px-6 py-16 text-center outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/30"
+          >
+            <FileUp
+              className="mb-2 size-6 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span className="text-sm text-balance text-foreground">
+              Paste text, or{" "}
+              <span className="pointer-coarse:hidden">drop a file here</span>
+              <span className="pointer-fine:hidden">open a file</span>
+            </span>
+            <span className="text-xs text-muted-foreground">
+              PDF, Markdown or plain text
+            </span>
+          </button>
+        )}
+        {entries !== null && entries.length > 0 && shown.length === 0 && (
           <p className="px-2 py-16 text-center text-sm text-muted-foreground">
-            {entries.length === 0 ? "No texts yet" : "No text matches"}
+            No text matches
           </p>
         )}
       </div>
@@ -187,10 +243,17 @@ function Row({
           <span className="line-clamp-1 text-sm font-medium text-foreground">
             {entry.title}
           </span>
-          {entry.preview !== "" && (
-            <span className="line-clamp-1 text-muted-foreground">
-              {entry.preview}
+          {entry.kind === "pdf" ? (
+            <span className="flex items-center gap-1 text-muted-foreground">
+              <FileText className="size-3" aria-hidden="true" />
+              PDF, {entry.pages} {entry.pages === 1 ? "page" : "pages"}
             </span>
+          ) : (
+            entry.preview !== "" && (
+              <span className="line-clamp-1 text-muted-foreground">
+                {entry.preview}
+              </span>
+            )
           )}
           {/* A phone has no room for it beside the title. */}
           <span className="text-muted-foreground tabular-nums sm:hidden">

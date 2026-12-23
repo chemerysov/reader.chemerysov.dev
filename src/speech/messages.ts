@@ -25,10 +25,13 @@ export type ToWorker =
   /**
    * Starts a reading of the text from `from` to `to`: makes the voice for
    * its language ready, downloading it if need be, and cuts it into chunks.
+   * A part after the first, as the next page of a document is, is cut into
+   * chunks for the voice already speaking.
    */
   | {
       type: "read"
       requestId: number
+      part: number
       text: string
       from: number
       to: number
@@ -62,6 +65,8 @@ export type FromWorker =
   | {
       type: "chunks"
       requestId: number
+      /** Which part of the reading they are of, counted from 0. */
+      part: number
       chunks: Chunk[]
       /** The language the text was taken to be in. */
       language: Language

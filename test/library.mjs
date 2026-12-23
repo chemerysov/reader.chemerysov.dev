@@ -29,19 +29,29 @@ const first =
   "# A kept text\n\nThe first sentence is here. The second one follows it. The third one is a little longer than the others. The fourth ends the text."
 const second = "Another text altogether. It has two sentences."
 
+// The app opens on the library, which starts a text.
 await page.goto(`${base}/app/`, { waitUntil: "load" })
+await page.getByRole("heading", { name: "Library" }).waitFor()
 await page
   .locator('button[data-status]:not([data-status="starting"])')
   .waitFor()
+await page.getByRole("button", { name: /^New text/ }).click()
+await field.waitFor()
+check(
+  new URL(page.url()).pathname === "/app/new",
+  "the app opens on the library, and a new text has an address of its own"
+)
 
-// A text is kept a moment after it is pasted, and comes back with the page.
+// A text is kept a moment after it is pasted, gets an address of its own
+// then, and comes back with the page.
 await field.fill(first)
-await page.waitForTimeout(1200)
+await page.waitForFunction(() => /^\/app\/text\/\d+$/.test(location.pathname))
+const address = new URL(page.url()).pathname
 await page.reload({ waitUntil: "load" })
 await view.waitFor()
 check(
   (await view.innerText()).includes("The fourth ends the text."),
-  "a text comes back with the page"
+  `a kept text has an address of its own, and comes back with the page (${address})`
 )
 
 // A reading stopped part of the way goes on from there.
@@ -66,8 +76,8 @@ await page.getByRole("link", { name: "Reader" }).click()
 await page.getByRole("heading", { name: "Library" }).waitFor()
 const library = page.getByRole("list", { name: "Texts" })
 check(
-  new URL(page.url()).pathname === "/app/library",
-  "the library is a page of its own"
+  new URL(page.url()).pathname === "/app/",
+  "the library is the app's first page"
 )
 const titles = await library.locator("li > button:first-child").allInnerTexts()
 check(
@@ -81,20 +91,73 @@ check(
   "a text read to its end says so"
 )
 await library.getByText("A kept text").click()
+await view.getByText("The fourth ends the text.").waitFor()
+check(
+  new URL(page.url()).pathname === address &&
+    (await view.innerText()).includes("The fourth ends the text."),
+  "the library opens a text at its address"
+)
+// Back and forward go between the library and the text.
+await page.goBack()
+await page.getByRole("heading", { name: "Library" }).waitFor()
+await page.goForward()
 await view.waitFor()
 check(
-  new URL(page.url()).pathname === "/app/" &&
-    (await view.innerText()).includes("The fourth ends the text."),
-  "the library opens a text"
+  (await view.innerText()).includes("The fourth ends the text."),
+  "the browser's back and forward go between the library and a text"
 )
+// The library's address of before leads to it still.
 await page.goto(`${base}/app/library`, { waitUntil: "load" })
+await page.getByRole("heading", { name: "Library" }).waitFor()
+check(
+  new URL(page.url()).pathname === "/app/",
+  "the library's old address leads to it"
+)
 await library.getByRole("button", { name: /^Remove Another text/ }).click()
 await library.getByRole("button", { name: "Remove", exact: true }).click()
 await page.waitForFunction(
   () => document.querySelectorAll('ul[aria-label="Texts"] li').length === 1
 )
-check(true, "the library has an address of its own, and removes a text")
-await page.keyboard.press("Escape")
+check(true, "the library removes a text")
+// The address of a text that is gone leads to the library.
+await page.goto(`${base}/app/text/987`, { waitUntil: "load" })
+await page.getByRole("heading", { name: "Library" }).waitFor()
+check(
+  new URL(page.url()).pathname === "/app/",
+  "the address of a text that is gone leads to the library"
+)
+// Text pasted over the library is a new text. Firefox hands a paste made by
+// a script no data, so there a script cannot check it.
+const pasted = await page.evaluate(() => {
+  const data = new DataTransfer()
+  data.setData("text/plain", "Pasted over the library. It is read at once.")
+  const event = new ClipboardEvent("paste", {
+    clipboardData: data,
+    bubbles: true,
+  })
+  if (event.clipboardData?.getData("text/plain") === "") {
+    return false
+  }
+  document.dispatchEvent(event)
+  return true
+})
+if (pasted) {
+  await view.waitFor()
+  check(
+    (await view.innerText()).includes("Pasted over the library."),
+    "text pasted over the library opens as a new text"
+  )
+  await page.waitForFunction(() => /^\/app\/text\/\d+$/.test(location.pathname))
+  await page.getByRole("link", { name: "Reader" }).click()
+  await library.getByRole("button", { name: /^Remove Pasted over/ }).click()
+  await library.getByRole("button", { name: "Remove", exact: true }).click()
+  await page.waitForFunction(
+    () => document.querySelectorAll('ul[aria-label="Texts"] li').length === 1
+  )
+} else {
+  console.log("    a paste over the library is not checked in this browser")
+}
+await library.getByText("A kept text").click()
 await view.waitFor()
 
 // The settings change the page, and stay.
@@ -146,8 +209,9 @@ await voices
 await page.keyboard.press("Escape")
 await voices.waitFor({ state: "hidden" })
 const chosen = await stored()
-await button("Back to the text").first().click()
-await view.waitFor()
+// With no text open, the settings lead back to the library.
+await button("Back to the library").first().click()
+await library.getByText("A kept text").click()
 await view.getByText("The fourth ends the text.").click()
 await page.getByText(/Sentence \d of \d/).waitFor({ timeout: 600_000 })
 await page.locator('[data-status="ready"]').waitFor({ timeout: 120_000 })

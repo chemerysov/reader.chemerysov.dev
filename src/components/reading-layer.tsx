@@ -23,11 +23,9 @@ import {
   type Run,
   spokenOffset,
 } from "@/lib/runs"
-import { sentenceAt, type Span, wholeWords } from "@/lib/segments"
+import type { ReadText } from "@/lib/read-text"
+import type { Span } from "@/lib/segments"
 import type { SpeechPlayer } from "@/speech/speech-player"
-
-/** A text as it is read, found again on the page whenever this changes. */
-export type ReadText = { spoken: string }
 
 /** A text that scrolls with the page around it rather than on its own. */
 export type OnPage = {
@@ -42,6 +40,11 @@ type ReadingLayerProps = {
   view: RefObject<HTMLElement | null>
   text: ReadText | null
   runsOf?: (view: HTMLElement) => Run[]
+  /**
+   * The place in the text under a point of the screen, where the view knows
+   * it better than the browser does.
+   */
+  locate?: (x: number, y: number) => number | null
   /** Given for a text that is part of a page. */
   onPage?: OnPage
   player: SpeechPlayer
@@ -182,6 +185,7 @@ export function ReadingLayer({
   view: ref,
   text,
   runsOf = readRuns,
+  locate,
   onPage,
   player,
   shown,
@@ -201,7 +205,6 @@ export function ReadingLayer({
   const selecting = useRef(false)
   const hadSelection = useRef(false)
   const touched = useRef(false)
-  const spoken = text?.spoken ?? ""
 
   // What is being read, kept for Follow reading, and where the text was last
   // sent to keep it in sight.
@@ -224,10 +227,12 @@ export function ReadingLayer({
 
   // Where each run of read text is on the page, found again when it changes.
   const runs = useRef<Run[]>([])
+  const found = useRef(0)
   const findRuns = useEffectEvent(runsOf)
   useLayoutEffect(() => {
     runs.current =
       text === null || ref.current === null ? [] : findRuns(ref.current)
+    found.current++
   }, [text, ref])
 
   // The sentence being read, and the word in it.
@@ -281,10 +286,12 @@ export function ReadingLayer({
     let frame = 0
     const tick = () => {
       const position = player.position()
+      // Lit up again when the runs are found anew, as when the page being
+      // read comes into sight.
       const key =
         position === null
           ? ""
-          : `${position.chunk.start}:${position.word?.start ?? ""}`
+          : `${position.chunk.start}:${position.word?.start ?? ""}:${found.current}`
       if (key !== shownKey && position !== null) {
         shownKey = key
         const { chunk } = position
@@ -348,12 +355,15 @@ export function ReadingLayer({
       ) {
         return null
       }
-      const offset = offsetAt(event.clientX, event.clientY, view, runs.current)
-      return offset === null ? null : sentenceAt(spoken, offset)
+      const offset =
+        locate === undefined
+          ? offsetAt(event.clientX, event.clientY, view, runs.current)
+          : locate(event.clientX, event.clientY)
+      return offset === null ? null : (text?.sentenceAt(offset) ?? null)
     }
   )
   const readFrom = useEffectEvent((start: number) =>
-    onRead({ start, end: spoken.length })
+    onRead({ start, end: text?.end ?? start })
   )
   useEffect(() => {
     const view = ref.current
@@ -434,6 +444,7 @@ export function ReadingLayer({
       const selected = window.getSelection()
       if (
         view === null ||
+        text === null ||
         selected === null ||
         selected.rangeCount === 0 ||
         selected.isCollapsed ||
@@ -447,19 +458,18 @@ export function ReadingLayer({
         setSelection(null)
         return
       }
-      const span = wholeWords(
-        spoken,
+      const span = text.wholeWords(
         boundaryOffset(
           runs.current,
           range.startContainer,
           range.startOffset,
-          spoken.length
+          text.end
         ),
         boundaryOffset(
           runs.current,
           range.endContainer,
           range.endOffset,
-          spoken.length
+          text.end
         )
       )
       const rect = range.getBoundingClientRect()
@@ -503,7 +513,7 @@ export function ReadingLayer({
       document.removeEventListener("selectionchange", update)
       document.removeEventListener("pointerup", released)
     }
-  }, [shown, ref, spoken, onPage])
+  }, [shown, ref, text, onPage])
 
   function readSelection(span: Span) {
     onRead(span)

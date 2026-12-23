@@ -198,8 +198,14 @@ function supersede(setup: Setup) {
   }
 }
 
-// The reading whose chunks are being spoken, and what speaks them.
-let reading: { requestId: number; engine: Engine } | null = null
+// The reading whose chunks are being spoken, what speaks them, and the
+// language its first part was taken to be in.
+let reading: {
+  requestId: number
+  engine: Engine
+  language: Language
+  native: boolean
+} | null = null
 
 async function handle(message: ToWorker) {
   switch (message.type) {
@@ -229,7 +235,24 @@ async function handle(message: ToWorker) {
       return
     }
     case "read": {
-      const { requestId, text, from, to, preferences } = message
+      const { requestId, part, text, from, to, preferences } = message
+      if (part > 0) {
+        // In its turn, after the part before it.
+        enqueue(() => {
+          if (reading?.requestId === requestId) {
+            post({
+              type: "chunks",
+              requestId,
+              part,
+              chunks: chunksOf(text, reading.language, from, to),
+              language: reading.language,
+              native: reading.native,
+            })
+          }
+          return Promise.resolve()
+        })
+        return
+      }
       const language = languageOf(text, preferences)
       const { setup, native } = await setupFor(preferences, language)
       supersede(setup)
@@ -238,10 +261,11 @@ async function handle(message: ToWorker) {
         if (engine === null) {
           return
         }
-        reading = { requestId, engine }
+        reading = { requestId, engine, language, native }
         post({
           type: "chunks",
           requestId,
+          part,
           chunks: chunksOf(text, language, from, to),
           language,
           native,

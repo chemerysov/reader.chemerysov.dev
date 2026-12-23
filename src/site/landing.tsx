@@ -1,5 +1,5 @@
 import {
-  AudioLines,
+  FileText,
   Gauge,
   Highlighter,
   Keyboard,
@@ -53,8 +53,8 @@ export function Landing() {
             </h1>
             <p {...said} className={BODY}>
               Reader is a free, open source wrapper for local text-to-speech
-              models. Paste a text and a voice generated in your browser reads
-              it to you. Nothing you paste leaves the device.
+              models. Paste a text or open a PDF, and a voice generated in your
+              browser reads it to you. Nothing you read leaves the device.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Action href="/app/">Open Reader</Action>
@@ -110,10 +110,12 @@ export function Landing() {
             </Point>
             <Point icon={Gauge} title="Any speed">
               Up to four times the normal speed, changed while it reads, with
-              the pitch kept.
+              the pitch kept and no waiting between sentences.
             </Point>
-            <Point icon={AudioLines} title="No waiting between sentences">
-              Speech is prepared well ahead of what you hear.
+            <Point icon={FileText} title="PDFs, scans included">
+              Columns are read in their order, and page numbers, tables and
+              charts are left out. A page that is only a picture is recognised
+              on your device.
             </Point>
             <Point
               icon={LanguagesIcon}
@@ -145,7 +147,8 @@ export function Landing() {
               this site&rsquo;s server keeps no record of who visits.
             </p>
             <p {...said} className={BODY}>
-              The one thing that comes from elsewhere is the voice itself,
+              The one thing that comes from elsewhere is the models themselves:
+              a voice, and for PDFs the models that read their pages, each
               downloaded once from Hugging Face and then kept in your browser.{" "}
               <TextLink href="/legal/">Privacy and terms</TextLink> has the
               details.

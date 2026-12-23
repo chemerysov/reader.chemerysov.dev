@@ -14,9 +14,9 @@ import {
   type OnPage,
   type ReadingHandle,
   ReadingLayer,
-  type ReadText,
 } from "@/components/reading-layer"
 import { inPopup, isEditable, pressReadingKey } from "@/lib/keyboard"
+import { plainText } from "@/lib/read-text"
 import type { Run } from "@/lib/runs"
 import type { Span } from "@/lib/segments"
 import { useSettings } from "@/lib/settings"
@@ -24,7 +24,7 @@ import type { SpeechPlayer } from "@/speech/speech-player"
 
 import { SPOKEN, STARTS } from "./recording"
 
-const TEXT: ReadText = { spoken: SPOKEN }
+const TEXT = plainText(SPOKEN)
 const ON_PAGE: OnPage = {
   covered: () => document.querySelector("header")?.offsetHeight ?? 0,
   readable: "[data-narrated]",

@@ -34,6 +34,12 @@ type PlayerBarProps = {
   resumes: boolean
   /** What sits above the bar, such as a note on the text's language. */
   notice: ReactNode
+  /** For a document: the page being read, counted from 0, of how many. */
+  page?: { page: number; of: number } | undefined
+  /** What is said while nothing is read, in place of the voice's state. */
+  waiting?: { label: string; share: number | null } | null | undefined
+  /** What went wrong with the document, said while nothing is read. */
+  issue?: string | null | undefined
   onToggle: () => void
   onStop: () => void
   onStep: (direction: 1 | -1) => void
@@ -48,6 +54,9 @@ export function PlayerBar({
   following,
   resumes,
   notice,
+  page,
+  waiting,
+  issue,
   onToggle,
   onStop,
   onStep,
@@ -65,10 +74,14 @@ export function PlayerBar({
         ? { label: "Resume", Icon: Play }
         : { label: resumes ? "Continue" : "Read aloud", Icon: Play }
 
-  const status = describe(state, hasText, reading)
+  const troubled = !reading && !state.pending && (issue ?? null) !== null
+  const status = troubled
+    ? said(issue ?? "")
+    : describe(state, hasText, reading, page, waiting ?? null)
   const failed =
-    state.error !== null &&
-    (state.status === "ready" || state.status === "error")
+    troubled ||
+    (state.error !== null &&
+      (state.status === "ready" || state.status === "error"))
 
   return (
     <div
@@ -166,12 +179,16 @@ export function PlayerBar({
           </output>
         )}
         {/* How far through the text the reading is, along the bar's edge. */}
-        {reading && state.chunkCount > 0 && (
+        {reading && (page !== undefined || state.chunkCount > 0) && (
           <div
             aria-hidden="true"
             className="absolute bottom-0 left-0 h-0.5 bg-primary/70 transition-[width] duration-300"
             style={{
-              width: `${((state.chunkIndex + 1) / state.chunkCount) * 100}%`,
+              width: `${
+                (page === undefined
+                  ? (state.chunkIndex + 1) / state.chunkCount
+                  : (page.page + 1) / page.of) * 100
+              }%`,
             }}
           />
         )}
@@ -228,14 +245,31 @@ const said = (label: string, text = label, busy = false): Status => ({
 function describe(
   state: PlayerState,
   hasText: boolean,
-  reading: boolean
+  reading: boolean,
+  page: PlayerBarProps["page"],
+  waiting: NonNullable<PlayerBarProps["waiting"]> | null
 ): Status | null {
   if (reading) {
-    return state.buffering || state.chunkCount === 0
-      ? said("Preparing speech", "", true)
-      : said(
+    if (state.buffering || (state.chunkCount === 0 && page === undefined)) {
+      return said("Preparing speech", "", true)
+    }
+    return page === undefined
+      ? said(
           `Sentence ${state.chunkIndex + 1} of ${state.chunkCount}`,
           `${state.chunkIndex + 1} / ${state.chunkCount}`
+        )
+      : said(
+          `Page ${page.page + 1} of ${page.of}`,
+          `${page.page + 1} / ${page.of}`
+        )
+  }
+  if (waiting !== null && state.status !== "error" && !state.pending) {
+    return waiting.share === null
+      ? said(waiting.label, "", true)
+      : said(
+          `${waiting.label} ${Math.round(waiting.share * 100)}%`,
+          `${Math.round(waiting.share * 100)}%`,
+          true
         )
   }
   switch (state.status) {

@@ -5,5 +5,9 @@
     "lib": ["ES2024", "WebWorker"],
     "types": []
   },
-  "include": ["./src/speech/worker.ts"]
+  "include": [
+    "./src/speech/worker.ts",
+    "./src/pdf/vision-worker.ts",
+    "./src/pdf/pdf-worker.ts"
+  ]
 }

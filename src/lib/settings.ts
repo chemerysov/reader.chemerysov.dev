@@ -15,6 +15,11 @@ import { handheld } from "./device"
 
 export type Theme = "system" | "light" | "dark"
 export type Typeface = "sans" | "serif"
+/**
+ * What tells the parts of a PDF's pages apart: the layout model, geometry
+ * alone, or whichever suits the device.
+ */
+export type PageLayout = "auto" | "model" | "geometry"
 
 export type Settings = {
   /** The voice for every text whose language has none of its own. */
@@ -34,6 +39,12 @@ export type Settings = {
   follow: boolean
   /** Keeps the texts read in this browser's library. */
   keepTexts: boolean
+  pageLayout: PageLayout
+  /** What of a PDF is read aloud beside its running text. */
+  readCaptions: boolean
+  readFootnotes: boolean
+  readTables: boolean
+  readReferences: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -49,6 +60,11 @@ export const DEFAULTS: Settings = {
   highlightSentence: true,
   follow: true,
   keepTexts: true,
+  pageLayout: "auto",
+  readCaptions: true,
+  readFootnotes: false,
+  readTables: false,
+  readReferences: false,
 }
 
 const KEY = "reader-settings"
@@ -76,7 +92,15 @@ function voiceRef(value: unknown): VoiceRef | null {
     : { model: found.model.id, voice: found.voice.id }
 }
 
-type Flag = "highlightWord" | "highlightSentence" | "follow" | "keepTexts"
+type Flag =
+  | "highlightWord"
+  | "highlightSentence"
+  | "follow"
+  | "keepTexts"
+  | "readCaptions"
+  | "readFootnotes"
+  | "readTables"
+  | "readReferences"
 
 /** Settings from what was stored, each kept only if it still makes sense. */
 function parse(stored: string | null): Settings {
@@ -115,6 +139,12 @@ function parse(stored: string | null): Settings {
     highlightSentence: flag("highlightSentence"),
     follow: flag("follow"),
     keepTexts: flag("keepTexts"),
+    pageLayout:
+      oneOf(value["pageLayout"], ["auto", "model", "geometry"]) ?? "auto",
+    readCaptions: flag("readCaptions"),
+    readFootnotes: flag("readFootnotes"),
+    readTables: flag("readTables"),
+    readReferences: flag("readReferences"),
   }
 }
 

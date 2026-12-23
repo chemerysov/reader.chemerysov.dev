@@ -1,0 +1,264 @@
+// The PDFs the checks read, made here so that none is borrowed: a paper in
+// two columns with a chart, a table, a footnote and running heads; the same
+// paper as pictures of its pages, slightly askew, as a scan is, and that scan
+// with a line of text stamped on it; and a long
+// book with a table of contents. They are made once, with Chromium, and kept
+// in node_modules/.cache/reader-fixtures/.
+//   node test/fixtures.mjs
+import { existsSync } from "node:fs"
+import { mkdir, writeFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+
+import { chromium } from "playwright"
+
+const KEPT = resolve("node_modules/.cache/reader-fixtures")
+// Raised when the fixtures change, so that old ones are made again.
+const VERSION = 4
+
+/** What the paper says, for the checks to look for. */
+export const PAPER = {
+  title: "Listening to Long Documents",
+  head: "A MADE-UP PAPER FOR READER",
+  abstract:
+    "This paper was written to be read aloud by a machine that has never seen it.",
+  left: [
+    "The first column opens the argument with a plain sentence.",
+    "A reader who listens cannot glance back, so the order of the words is everything.",
+  ],
+  right: [
+    "The second column takes the argument up where the first one left it.",
+    "Nothing in a chart should be read as if it were a sentence.",
+  ],
+  caption: "Figure 1. Hours of listening in four made-up months.",
+  chartLabel: "Quartile",
+  tableCaption: "Table 1. Three voices and their imaginary speeds.",
+  tableCell: "Marigold",
+  footnote: "The numbers in this paper were invented for the purpose.",
+  second: [
+    "The second page begins in the left column again.",
+    "Whoever follows the highlighted word should find it where the voice is.",
+  ],
+  last: "The last sentence of the paper closes the argument.",
+  reference: "Imaginary, A. (2026). A book that does not exist.",
+}
+
+const FILL = [
+  "Sentences of ordinary length follow one another here without any wish to be remembered.",
+  "Their only work is to fill the column as the text of a real paper would, with words of many lengths and an occasional comma.",
+  "Characteristically, typesetting programmes hyphenate extraordinarily long words at the ends of lines, which the reader must undo.",
+  "Paragraphs end, and others begin, much as they do in everything that has ever been printed.",
+]
+
+const fill = (count, from = 0) =>
+  Array.from({ length: count }, (_, i) => FILL[(from + i) % FILL.length]).join(
+    " "
+  )
+
+const STYLE = `
+  @page { size: 8.5in 11in; margin: 0; }
+  * { box-sizing: border-box; }
+  html { font-family: "Times New Roman", Times, serif; font-size: 10pt; }
+  body { margin: 0; }
+  .page { position: relative; width: 8.5in; height: 11in; overflow: hidden;
+    page-break-after: always; background: white; }
+  .head { position: absolute; top: 0.45in; left: 0.9in; right: 0.9in;
+    font-size: 8pt; letter-spacing: 0.05em; color: #333;
+    display: flex; justify-content: space-between; }
+  .number { position: absolute; bottom: 0.45in; left: 0; right: 0;
+    text-align: center; font-size: 9pt; }
+  .title { position: absolute; top: 1in; left: 0.9in; right: 0.9in;
+    text-align: center; }
+  .title h1 { font-size: 20pt; margin: 0 0 10pt; }
+  .title p { margin: 0; font-size: 11pt; }
+  .column { position: absolute; width: 3.2in; text-align: justify;
+    hyphens: auto; line-height: 1.25; }
+  .left { left: 0.9in; }
+  .right { left: 4.4in; }
+  h2 { font-size: 12pt; margin: 0 0 5pt; }
+  p { margin: 0 0 7pt; text-indent: 0; }
+  .caption { font-size: 9pt; margin: 4pt 0 10pt; text-align: left; }
+  .footnote { position: absolute; left: 0.9in; width: 3.2in; bottom: 0.95in;
+    font-size: 8pt; border-top: 0.5pt solid #000; padding-top: 3pt;
+    width: 3.2in; }
+  .footnote::before { content: ""; }
+  table { border-collapse: collapse; width: 100%; font-size: 9pt;
+    margin-bottom: 4pt; }
+  th, td { border-top: 0.5pt solid #000; border-bottom: 0.5pt solid #000;
+    padding: 3pt 6pt; text-align: left; }
+  svg text { font-family: Helvetica, Arial, sans-serif; font-size: 7pt; }
+  sup { font-size: 6.5pt; line-height: 0; }
+`
+
+const chart = `
+  <svg viewBox="0 0 230 120" width="3.2in" height="1.67in">
+    <rect x="0.5" y="0.5" width="229" height="119" fill="#fff" stroke="#999"/>
+    <line x1="30" y1="100" x2="220" y2="100" stroke="#000"/>
+    <line x1="30" y1="10" x2="30" y2="100" stroke="#000"/>
+    <rect x="45" y="60" width="28" height="40" fill="#4f5bd5"/>
+    <rect x="90" y="40" width="28" height="60" fill="#4f5bd5"/>
+    <rect x="135" y="25" width="28" height="75" fill="#4f5bd5"/>
+    <rect x="180" y="50" width="28" height="50" fill="#4f5bd5"/>
+    <text x="59" y="112" text-anchor="middle">Quartile 1</text>
+    <text x="104" y="112" text-anchor="middle">Quartile 2</text>
+    <text x="149" y="112" text-anchor="middle">Quartile 3</text>
+    <text x="194" y="112" text-anchor="middle">Quartile 4</text>
+    <text x="26" y="103" text-anchor="end">0</text>
+    <text x="26" y="63" text-anchor="end">20</text>
+    <text x="26" y="23" text-anchor="end">40</text>
+  </svg>`
+
+const paper = `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>${PAPER.title}</title><style>${STYLE}</style><body>
+<div class="page">
+  <div class="head"><span>${PAPER.head}</span><span>DECEMBER 2026</span></div>
+  <div class="title">
+    <h1>${PAPER.title}</h1>
+    <p>Ada Example and Ben Sample</p>
+    <p>Institute of Things That Were Made Up</p>
+  </div>
+  <div class="column left" style="top: 2.4in">
+    <h2>Abstract</h2>
+    <p>${PAPER.abstract} ${fill(3)}</p>
+    <h2>1. Introduction</h2>
+    <p>${PAPER.left[0]} ${fill(4, 1)}</p>
+    <p>${PAPER.left[1]}<sup>1</sup> ${fill(3, 2)} The last sentence of this
+    column is cut in two by the end of the column, and goes on</p>
+  </div>
+  <div class="footnote"><sup>1</sup> ${PAPER.footnote}</div>
+  <div class="column right" style="top: 2.4in">
+    ${chart}
+    <p class="caption">${PAPER.caption}</p>
+    <p>at the top of the next one, below the chart. ${PAPER.right[0]} ${fill(4, 3)}</p>
+    <p>${PAPER.right[1]} ${fill(5)}</p>
+  </div>
+  <div class="number">1</div>
+</div>
+<div class="page">
+  <div class="head"><span>${PAPER.head}</span><span>DECEMBER 2026</span></div>
+  <div class="column left" style="top: 1in">
+    <p>${PAPER.second[0]} ${fill(6, 1)}</p>
+    <h2>2. Following the Voice</h2>
+    <p>${PAPER.second[1]} ${fill(7, 2)}</p>
+    <p>${fill(5, 3)}</p>
+  </div>
+  <div class="column right" style="top: 1in">
+    <p class="caption">${PAPER.tableCaption}</p>
+    <table>
+      <tr><th>Voice</th><th>Speed</th><th>Pitch</th><th>Grade</th></tr>
+      <tr><td>${PAPER.tableCell}</td><td>1.20</td><td>Low</td><td>B</td></tr>
+      <tr><td>Juniper</td><td>0.95</td><td>High</td><td>A</td></tr>
+      <tr><td>Bramble</td><td>1.05</td><td>Middle</td><td>C</td></tr>
+    </table>
+    <p style="margin-top: 10pt">${fill(6)}</p>
+    <p>${fill(3, 2)} ${PAPER.last}</p>
+    <h2>References</h2>
+    <p>[1] ${PAPER.reference}</p>
+    <p>[2] Nobody, B. (2025). Another book that does not exist either.</p>
+  </div>
+  <div class="number">2</div>
+</div>
+</body></html>`
+
+/** How many pages the book has, and where its chapters start. */
+export const BOOK = { pages: 320, chapterEvery: 16 }
+
+const book = () => {
+  const pages = []
+  for (let page = 0; page < BOOK.pages; page++) {
+    const chapter = Math.floor(page / BOOK.chapterEvery) + 1
+    pages.push(`<div class="page">
+      <div class="head"><span>THE LONG BOOK</span><span>CHAPTER ${chapter}</span></div>
+      <div class="column wide" style="top: 1in">
+        ${page % BOOK.chapterEvery === 0 ? `<h1>Chapter ${chapter}</h1>` : ""}
+        <p>This is page ${page + 1} of the long book. ${fill(5, page)}</p>
+        <p>${fill(6, page + 1)}</p>
+        <p>${fill(6, page + 2)}</p>
+        <p>${fill(5, page + 3)}</p>
+      </div>
+      <div class="number">${page + 1}</div>
+    </div>`)
+  }
+  return `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>The Long Book</title><style>${STYLE}
+  .wide { left: 1.25in; width: 6in; font-size: 11pt; }
+  h1 { font-size: 18pt; margin: 0 0 12pt; }
+</style><body>${pages.join("")}</body></html>`
+}
+
+async function make() {
+  await mkdir(KEPT, { recursive: true })
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 816, height: 1056 },
+      deviceScaleFactor: 2,
+    })
+    const pdf = { width: "8.5in", height: "11in", printBackground: true }
+
+    await page.setContent(paper, { waitUntil: "load" })
+    await page.pdf({ ...pdf, path: join(KEPT, "paper.pdf") })
+
+    // The same pages as pictures, a little askew and grey, with no text in
+    // the file at all.
+    const pictures = []
+    for (const [index, sheet] of (
+      await page.locator(".page").all()
+    ).entries()) {
+      const picture = await sheet.screenshot({ type: "jpeg", quality: 72 })
+      pictures.push(
+        `<div class="page"><img style="transform: rotate(${index === 0 ? 0.5 : -0.4}deg) scale(0.985); filter: grayscale(1) contrast(0.92) brightness(0.97)" src="data:image/jpeg;base64,${picture.toString("base64")}"></div>`
+      )
+    }
+    await page.setContent(
+      `<!doctype html><style>@page { size: 8.5in 11in; margin: 0 } body { margin: 0 }
+       .page { width: 8.5in; height: 11in; overflow: hidden; page-break-after: always; background: #f4f2ee }
+       img { width: 100%; height: 100%; display: block }</style>${pictures.join("")}`,
+      { waitUntil: "load" }
+    )
+    await page.pdf({ ...pdf, path: join(KEPT, "scan.pdf") })
+    // The scan again with a line of real text stamped on each page, as a
+    // library stamps the copies it lends.
+    await page.evaluate(() => {
+      for (const sheet of document.querySelectorAll(".page")) {
+        const stamp = document.createElement("p")
+        stamp.textContent =
+          "This copy was made for a check and is not to be passed on."
+        stamp.style.cssText =
+          "position:absolute;left:0.5in;bottom:0.15in;margin:0;font:7pt sans-serif"
+        sheet.style.position = "relative"
+        sheet.append(stamp)
+      }
+    })
+    await page.pdf({ ...pdf, path: join(KEPT, "stamped.pdf") })
+
+    await page.setContent(book(), { waitUntil: "load" })
+    await page.pdf({
+      ...pdf,
+      path: join(KEPT, "book.pdf"),
+      outline: true,
+      tagged: true,
+    })
+    // What is not a PDF at all, though it is named as one.
+    await writeFile(join(KEPT, "broken.pdf"), "%PDF-1.7\nThis is not a PDF.\n")
+    await writeFile(join(KEPT, "version"), String(VERSION))
+  } finally {
+    await browser.close()
+  }
+}
+
+/** The folder the fixtures are in, made first if they are not there yet. */
+export async function fixtures() {
+  const version = join(KEPT, "version")
+  const made =
+    existsSync(version) &&
+    (await import("node:fs")).readFileSync(version, "utf8") === String(VERSION)
+  if (!made) {
+    await make()
+  }
+  return KEPT
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  console.log(await fixtures())
+}

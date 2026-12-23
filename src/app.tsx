@@ -1,5 +1,11 @@
 import { cn } from "cn"
-import { Check, Pencil, Plus, Settings as SettingsIcon } from "lucide-react"
+import {
+  Check,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Settings as SettingsIcon,
+} from "lucide-react"
 import {
   type DragEvent,
   type ReactNode,
@@ -8,13 +14,17 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react"
+import { flushSync } from "react-dom"
 
 import { AppearanceMenu } from "@/components/appearance-menu"
 import { Keys } from "@/components/keys"
 import { LanguageHint } from "@/components/language-hint"
-import { LibraryPage } from "@/components/library-page"
+import { type LibraryHandle, LibraryPage } from "@/components/library-page"
 import { Logo } from "@/components/logo"
+import { PageMenu } from "@/components/page-menu"
+import { type PdfHandle, PdfView } from "@/components/pdf-view"
 import { PlayerBar } from "@/components/player-bar"
 import { SettingsPage } from "@/components/settings-page"
 import { ShortcutsDialog } from "@/components/shortcuts-dialog"
@@ -40,16 +50,21 @@ import {
   shortcuts,
 } from "@/lib/keyboard"
 import {
+  keepPdf,
   keepPosition,
   keepText,
-  openEntry,
   openText,
   titleOf,
+  touch,
 } from "@/lib/library"
 import { hrefOf, navigate, type Route, useRoute } from "@/lib/router"
 import type { Span } from "@/lib/segments"
-import { useSettings } from "@/lib/settings"
-import { textSizes, zoomed } from "@/lib/text-size"
+import { type Settings, useSettings } from "@/lib/settings"
+import { pageZooms, textSizes, zoomed } from "@/lib/text-size"
+import { PdfDocument } from "@/pdf/document"
+import { openPdf, type Pdf, PdfError } from "@/pdf/engine"
+import { baseOf, pageOf, type Reads } from "@/pdf/types"
+import { usesLayoutModel, useVision, vision } from "@/pdf/vision"
 import type { Language } from "@/speech/languages"
 import { useSpeechPlayer } from "@/speech/use-speech-player"
 
@@ -68,13 +83,53 @@ const EXCERPT = 180
 // What is told from the start of a text: its language.
 const SAMPLE = 4000
 
+/** What of a PDF is read beside its running text, as the reader set it. */
+const readsOf = (chosen: Settings): Reads => ({
+  captions: chosen.readCaptions,
+  footnotes: chosen.readFootnotes,
+  tables: chosen.readTables,
+  references: chosen.readReferences,
+})
+
+/** Whether a file is a PDF, by how it starts when its name does not say. */
+async function isPdf(file: File): Promise<boolean> {
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+    return true
+  }
+  return (await file.slice(0, 5).text()) === "%PDF-"
+}
+
+const NEVER = () => () => undefined
+
+/** Opens a kept text, which also lists it first in the library. */
+function openKept(id: number) {
+  void touch(id).catch(() => undefined)
+  navigate({ view: "text", id })
+}
+
 export function App() {
   const route = useRoute()
   const chosen = useSettings()
   const { state, player } = useSpeechPlayer()
   const [text, setText] = useState("")
-  // The entry of the library the text is kept as, once it is.
-  const [entry, setEntry] = useState<number | null>(null)
+  // A PDF that is open in place of a text, and the page in sight.
+  const [pdf, setPdf] = useState<{ doc: PdfDocument; title: string } | null>(
+    null
+  )
+  const [page, setPage] = useState(0)
+  const [pageZoom, setPageZoom] = useState(pageZooms.saved)
+  const [pagesOpen, setPagesOpen] = useState(false)
+  // A file is being opened, or why the last one could not be.
+  const [opening, setOpening] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  // The entry of the library the text is kept as, once it is. Also at hand
+  // at once, for what happens before the page is drawn again.
+  const [entry, setEntryState] = useState<number | null>(null)
+  const kept = useRef<number | null>(null)
+  const setEntry = (id: number | null) => {
+    kept.current = id
+    setEntryState(id)
+  }
   // Where in the spoken text the last reading stopped; the next goes on
   // from there.
   const [position, setPosition] = useState(0)
@@ -83,8 +138,17 @@ export function App() {
   // the field.
   const [editing, setEditing] = useState(true)
   const [textSize, setTextSize] = useState(textSizes.saved)
-  const hasText = text.trim() !== ""
-  const showView = !editing && hasText
+  const hasText = pdf !== null || text.trim() !== ""
+  const showView = pdf === null && !editing && hasText
+  const here = route.view === "text"
+  // The address names a kept text that is still being fetched.
+  const fetching = route.view === "text" && route.id !== entry
+  // Follows the PDF as its pages are made into text.
+  useSyncExternalStore(
+    pdf?.doc.subscribe ?? NEVER,
+    pdf?.doc.getSnapshot ?? (() => 0)
+  )
+  const seeing = useVision()
   // Built only while it is shown, so that typing in a long text parses nothing.
   const textDocument = showView ? toDocument(text) : null
   const reading =
@@ -93,6 +157,13 @@ export function App() {
   const view = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const textView = useRef<ReadingHandle>(null)
+  const pdfView = useRef<HTMLDivElement>(null)
+  const pdfHandle = useRef<PdfHandle>(null)
+  const libraryHandle = useRef<LibraryHandle>(null)
+  // How many times another text was put in the reader.
+  const puts = useRef(0)
+  // The PDF that is open, at hand for whatever closes it.
+  const openDoc = useRef<PdfDocument | null>(null)
   // The view keeps what is being read in sight until the reader scrolls by
   // hand, and again from Follow reading or the next reading.
   const [following, setFollowing] = useState(true)
@@ -133,47 +204,157 @@ export function App() {
     focusShown.current = false
   }, [showView])
 
-  // The text that was open comes back with the page.
-  useEffect(() => {
-    const id = openEntry.get()
-    if (id === null) {
+  /** Puts another text in the reader, kept as `id` or not yet kept. */
+  function put(next: string, id: number | null, place: number) {
+    puts.current++
+    player.stop()
+    openDoc.current?.close()
+    openDoc.current = null
+    setPdf(null)
+    scrolled.current = { top: 0, share: 0 }
+    setText(next)
+    setEntry(id)
+    setPosition(place)
+    setDismissed(null)
+    setProblem(null)
+    focusShown.current = true
+    setEditing(next.trim() === "")
+  }
+
+  /** Puts a PDF in the reader. */
+  async function putPdf(
+    opened: Pdf,
+    title: string,
+    id: number | null,
+    place: number
+  ) {
+    const first = await opened.size(0)
+    put("", id, place)
+    setEditing(false)
+    setPage(Math.min(pageOf(place), opened.pages - 1))
+    const doc = new PdfDocument(opened, first, {
+      id,
+      reads: readsOf(chosen),
+      vision: () => vision,
+      layout: usesLayoutModel(chosen.pageLayout),
+    })
+    openDoc.current = doc
+    setPdf({ doc, title })
+  }
+
+  // The address says which text is open: a kept one is fetched when the
+  // address comes to name it, and the address of a new one starts empty.
+  const openNamed = useEffectEvent((named: Route) => {
+    if (named.view !== "text" || named.id === kept.current) {
       return
     }
+    const { id } = named
+    if (id === null) {
+      put("", null, 0)
+      return
+    }
+    // Known at once, so that it is asked for only once.
+    kept.current = id
+    setOpening(true)
     void openText(id)
-      .then((kept) => {
-        if (kept !== null) {
-          setText((typed) => (typed === "" ? kept.text : typed))
-          setEntry(id)
-          setPosition(kept.position)
-          setEditing(false)
+      .then(async (found) => {
+        if (kept.current !== id) {
+          return
+        }
+        if (found === null) {
+          throw new Error("Gone.")
+        }
+        if (found.kind === "pdf") {
+          await putPdf(
+            await openPdf(found.file),
+            found.title,
+            id,
+            found.position
+          )
+        } else {
+          put(found.text, id, found.position)
         }
       })
-      // A browser that keeps no database has nothing to bring back.
-      .catch(() => undefined)
-  }, [])
+      // A text that is gone, or a browser that keeps no database.
+      .catch(() => {
+        if (kept.current === id) {
+          put("", null, 0)
+          navigate({ view: "library" }, true)
+        }
+      })
+      .finally(() => setOpening(false))
+  })
+  useEffect(() => {
+    // The address is outside React, and what it names is opened as it
+    // changes.
+    // oxlint-disable-next-line react/set-state-in-effect
+    openNamed(route)
+  }, [route])
 
   // A text is kept in the library a moment after its last change. One at a
   // time, so that a new text is not kept twice.
   const keeping = useRef<Promise<unknown>>(Promise.resolve())
   const keep = useEffectEvent((typed: string) => {
+    const during = puts.current
     keeping.current = keeping.current
-      .then(() => keepText(entry, typed))
+      .then(() => keepText(kept.current, typed))
       .then((id) => {
-        setEntry(id)
-        openEntry.set(id)
+        // Not if another text was opened meanwhile.
+        if (puts.current !== during) {
+          return
+        }
+        // Known before its address is, so that the address is never that
+        // of a text still to be fetched.
+        flushSync(() => setEntry(id))
+        // A new text gets its address once it is kept.
+        if (location.pathname === hrefOf({ view: "text", id: null })) {
+          navigate({ view: "text", id }, true)
+        }
       })
       .catch(() => undefined)
   })
+  const isText = pdf === null && text.trim() !== ""
   useEffect(() => {
-    if (!chosen.keepTexts || !hasText) {
+    if (!chosen.keepTexts || !isText) {
       return undefined
     }
     const timer = setTimeout(() => keep(text), KEEP_AFTER)
     return () => clearTimeout(timer)
-  }, [text, hasText, chosen.keepTexts])
+  }, [text, isText, chosen.keepTexts])
 
-  // The language of the text, told by the worker from its opening.
-  const sample = text.slice(0, SAMPLE)
+  // How a PDF is read follows the settings. A reading under way is of the
+  // pages as they were, so it ends.
+  const { readCaptions, readFootnotes, readTables, readReferences } = chosen
+  const layoutModel = usesLayoutModel(chosen.pageLayout)
+  const applied = useRef<PdfDocument | null>(null)
+  useEffect(() => {
+    const doc = pdf?.doc ?? null
+    // A PDF just opened was opened with the settings as they are.
+    if (doc !== null && applied.current === doc) {
+      player.stop()
+      doc.setReads({
+        captions: readCaptions,
+        footnotes: readFootnotes,
+        tables: readTables,
+        references: readReferences,
+      })
+      doc.setLayout(layoutModel)
+    }
+    applied.current = doc
+  }, [
+    pdf,
+    player,
+    readCaptions,
+    readFootnotes,
+    readTables,
+    readReferences,
+    layoutModel,
+  ])
+
+  // The language of the text, told by the worker from its opening; of a PDF,
+  // from the page in sight.
+  const spokenNow = pdf === null ? null : (pdf.doc.text(page)?.spoken ?? "")
+  const sample = (spokenNow ?? text).slice(0, SAMPLE)
   useEffect(() => {
     if (sample.trim() === "") {
       return undefined
@@ -213,13 +394,21 @@ export function App() {
     if (!ended && (place === -1 || place === before.place)) {
       return
     }
-    const length = Math.max(1, toDocument(text).spoken.length)
+    let share: number
+    if (pdf === null) {
+      share = place / Math.max(1, toDocument(text).spoken.length)
+    } else {
+      const at = pageOf(place)
+      const length = pdf.doc.text(at)?.spoken.length ?? 0
+      share =
+        (at + (length > 0 ? (place - baseOf(at)) / length : 0)) / pdf.doc.pages
+    }
     setPosition(ended ? 0 : place)
     if (entry !== null && chosen.keepTexts) {
       void keepPosition(
         entry,
         ended ? 0 : place,
-        ended ? 1 : place / length
+        ended ? 1 : Math.min(1, share)
       ).catch(() => undefined)
     }
   })
@@ -229,10 +418,10 @@ export function App() {
   // the reading, and so does leaving the page, which a browser may keep and
   // bring back as it was.
   useEffect(() => {
-    if (route !== "reader") {
+    if (!here) {
       player.leave()
     }
-  }, [route, player])
+  }, [here, player])
   useEffect(() => {
     const leave = () => player.leave()
     window.addEventListener("pagehide", leave)
@@ -247,12 +436,33 @@ export function App() {
     // A field emptied starts a new text: what was kept stays as it was.
     if (next === "") {
       setEntry(null)
-      openEntry.set(null)
+      navigate({ view: "text", id: null }, true)
     }
     setText(next)
   }
 
+  // A reading of a PDF was asked for, and its page is still being made
+  // into text.
+  const [starting, setStarting] = useState(false)
+
   function read(span?: Span) {
+    if (pdf !== null) {
+      // The page read from may still be on its way; audio may start only
+      // from this press.
+      player.unlock()
+      setFollowing(true)
+      setStarting(true)
+      const { doc } = pdf
+      void doc
+        .read(
+          player,
+          span?.start ?? (position > 0 ? position : baseOf(page)),
+          span !== undefined && span.end < doc.end ? span.end : undefined
+        )
+        .catch(() => undefined)
+        .finally(() => setStarting(false))
+      return
+    }
     const { spoken } = toDocument(text)
     setEditing(false)
     setFollowing(true)
@@ -267,7 +477,7 @@ export function App() {
 
   function follow() {
     setFollowing(true)
-    textView.current?.showReading()
+    ;(pdf === null ? textView : pdfHandle).current?.showReading()
   }
 
   function toggle() {
@@ -277,7 +487,7 @@ export function App() {
       } else {
         player.resume()
       }
-    } else if (hasText && !state.pending) {
+    } else if (hasText && !state.pending && !starting) {
       read()
     }
   }
@@ -295,29 +505,54 @@ export function App() {
     }
   }
 
-  /** Puts another text in the reader, kept as `id` or not yet kept. */
+  /** Shows another text in the reader, at its address. */
   function show(next: string, id: number | null, place: number) {
-    player.stop()
-    scrolled.current = { top: 0, share: 0 }
-    setText(next)
-    setEntry(id)
-    openEntry.set(id)
-    setPosition(place)
-    setDismissed(null)
-    focusShown.current = true
-    setEditing(next.trim() === "")
-    navigate("reader")
+    put(next, id, place)
+    navigate({ view: "text", id })
   }
 
-  function open(id: number) {
-    void openText(id).then((kept) => {
-      if (kept !== null) {
-        show(kept.text, id, kept.position)
-      }
-    })
+  /** Opens a file the reader picked or dropped: a PDF, or text. */
+  async function openFile(file: File) {
+    setProblem(null)
+    if (!(await isPdf(file))) {
+      show(await file.text(), null, 0)
+      return
+    }
+    setOpening(true)
+    try {
+      const opened = await openPdf(file)
+      const title =
+        opened.title ?? (file.name.replace(/\.pdf$/i, "") || "Untitled")
+      // Kept first, so that its pages are kept with it as they are read.
+      const id = chosen.keepTexts
+        ? await keepPdf(file, title, opened.pages).catch(() => null)
+        : null
+      await putPdf(opened, title, id, 0)
+      navigate({ view: "text", id })
+    } catch (error) {
+      setProblem(
+        error instanceof PdfError
+          ? error.message
+          : "This file could not be opened."
+      )
+      navigate({ view: "library" })
+    } finally {
+      setOpening(false)
+    }
+  }
+
+  /** Back to what is open, or to the library when nothing is. */
+  function back() {
+    navigate(hasText ? { view: "text", id: entry } : { view: "library" })
   }
 
   function zoom(direction: 1 | -1) {
+    if (pdf !== null) {
+      const next = pageZooms.next(pageZoom, direction)
+      pageZooms.save(next)
+      setPageZoom(next)
+      return
+    }
     const size = zoomed(textSize, direction)
     if (size !== null) {
       resize(size)
@@ -335,17 +570,16 @@ export function App() {
     if (inPopup(event.target)) {
       return
     }
-    const here = route === "reader"
     if (event.key === "Enter" && hasModifier(event) && here) {
       event.preventDefault()
       toggle()
       return
     }
     if (event.key === "Escape") {
-      if (route !== "reader") {
-        navigate("reader")
-      } else {
+      if (here) {
         player.stop()
+      } else if (hasText || route.view === "settings") {
+        back()
       }
       return
     }
@@ -377,8 +611,8 @@ export function App() {
       action()
     }
     // To a view, or back to the text from it.
-    const visit = (to: Route) =>
-      act(() => navigate(route === to ? "reader" : to))
+    const visit = (to: "library" | "settings") =>
+      act(() => (route.view === to ? back() : navigate({ view: to })))
     switch (keyOf(event)) {
       case "=":
       case "+":
@@ -401,6 +635,16 @@ export function App() {
         return
       case "l":
         visit("library")
+        return
+      case "o":
+        if (route.view === "library") {
+          act(() => libraryHandle.current?.pickFile())
+        }
+        return
+      case "g":
+        if (pdf !== null && here) {
+          act(() => setPagesOpen(true))
+        }
         return
       case "v":
         act(() => setVoices({ language: null }))
@@ -436,14 +680,68 @@ export function App() {
       const dropped = event.dataTransfer.files[0]
       if (dropped !== undefined) {
         event.preventDefault()
-        void dropped.text().then((dragged) => show(dragged, null, 0))
+        void openFile(dropped)
       }
     },
   }
-  const title = hasText ? titleOf(text) || "Untitled" : null
+  // Text pasted over the library is a new text, and a file pasted there is
+  // opened.
+  const paste = useEffectEvent((event: ClipboardEvent) => {
+    if (route.view !== "library" || isEditable(event.target)) {
+      return
+    }
+    const file = event.clipboardData?.files[0]
+    const pasted = event.clipboardData?.getData("text/plain") ?? ""
+    if (file !== undefined) {
+      event.preventDefault()
+      void openFile(file)
+    } else if (pasted.trim() !== "") {
+      event.preventDefault()
+      show(pasted, null, 0)
+      setEditing(false)
+    }
+  })
+  useEffect(() => {
+    document.addEventListener("paste", paste)
+    return () => document.removeEventListener("paste", paste)
+  }, [])
+
+  // A PDF has the focus once it is open, so that the keyboard scrolls it.
+  useEffect(() => {
+    if (pdf !== null && here) {
+      pdfView.current?.focus({ preventScroll: true })
+    }
+  }, [pdf, here])
+
+  const title =
+    pdf !== null ? pdf.title : hasText ? titleOf(text) || "Untitled" : null
   // The tab is named for the view, or for the text that is open.
   const tab =
-    route === "library" ? "Library" : route === "settings" ? "Settings" : title
+    route.view === "library"
+      ? "Library"
+      : route.view === "settings"
+        ? "Settings"
+        : title
+  // The page a reading of a PDF is on, and what the bar says while a PDF's
+  // pages wait for the models that read them.
+  const placeRead = reading ? player.place() : null
+  const pageRead =
+    pdf === null || placeRead === null
+      ? undefined
+      : { page: pageOf(placeRead), of: pdf.doc.pages }
+  const waiting =
+    pdf === null
+      ? null
+      : seeing.status === "loading"
+        ? { label: "Downloading page recognition", share: seeing.progress }
+        : starting
+          ? { label: "Preparing the page", share: null }
+          : null
+  // A page that is a picture stays unread when its models cannot be had.
+  const issue =
+    pdf !== null && seeing.error !== null && pdf.doc.text(page) === null
+      ? "Could not read the page"
+      : null
   useEffect(() => {
     document.title = tab === null ? "Reader" : `${tab} · Reader`
   }, [tab])
@@ -458,12 +756,12 @@ export function App() {
                 render={
                   // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- The trigger gives it its content.
                   <a
-                    href={hrefOf("library")}
+                    href={hrefOf({ view: "library" })}
                     aria-keyshortcuts={shortcuts.library.aria}
-                    aria-current={route === "library" ? "page" : undefined}
+                    aria-current={route.view === "library" ? "page" : undefined}
                     onClick={(event) => {
                       event.preventDefault()
-                      navigate("library")
+                      navigate({ view: "library" })
                     }}
                     className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
                   />
@@ -483,16 +781,16 @@ export function App() {
                 <span aria-hidden="true" className="text-muted-foreground/50">
                   /
                 </span>
-                {route === "reader" ? (
+                {here ? (
                   <span className="truncate px-1.5 text-muted-foreground">
                     {title}
                   </span>
                 ) : (
                   <a
-                    href={hrefOf("reader")}
+                    href={hrefOf({ view: "text", id: entry })}
                     onClick={(event) => {
                       event.preventDefault()
-                      navigate("reader")
+                      back()
                     }}
                     className="truncate rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
                   >
@@ -507,19 +805,30 @@ export function App() {
               label="New text"
               shortcut={shortcuts.newText}
               // The library has a button of its own for it.
-              hidden={!hasText || route === "library"}
+              hidden={!hasText || route.view === "library"}
               onClick={() => show("", null, 0)}
             >
               <Plus aria-hidden="true" />
             </HeaderButton>
             {/* Edit and Done editing share a place, kept while the field is
                 empty, so that nothing moves. */}
-            {showView ? (
+            {pdf !== null ? (
+              here && (
+                <PageMenu
+                  doc={pdf.doc}
+                  page={page}
+                  open={pagesOpen}
+                  onOpenChange={setPagesOpen}
+                  onGo={(to) => pdfHandle.current?.goTo(to)}
+                  returnTo={pdfView}
+                />
+              )
+            ) : showView ? (
               <HeaderButton
                 key="edit"
                 label="Edit text"
                 shortcut={shortcuts.edit}
-                hidden={route !== "reader"}
+                hidden={!here}
                 onClick={edit}
               >
                 <Pencil aria-hidden="true" />
@@ -529,7 +838,7 @@ export function App() {
                 key="done"
                 label="Done editing"
                 shortcut={shortcuts.done}
-                hidden={!hasText || route !== "reader"}
+                hidden={!hasText || !here}
                 onClick={done}
               >
                 <Check aria-hidden="true" />
@@ -539,36 +848,46 @@ export function App() {
               state={state}
               onOpen={() => setVoices({ language: null })}
             />
-            <AppearanceMenu textSize={textSize} onZoom={zoom} />
+            <AppearanceMenu
+              textSize={textSize}
+              pageZoom={pdf === null ? null : pageZoom}
+              onZoom={zoom}
+            />
             <HeaderButton
-              label={route === "settings" ? "Back to the text" : "Settings"}
+              label={
+                route.view !== "settings"
+                  ? "Settings"
+                  : hasText
+                    ? "Back to the text"
+                    : "Back to the library"
+              }
               shortcut={shortcuts.settings}
               onClick={() =>
-                navigate(route === "settings" ? "reader" : "settings")
+                route.view === "settings"
+                  ? back()
+                  : navigate({ view: "settings" })
               }
-              pressed={route === "settings"}
+              pressed={route.view === "settings"}
             >
               <SettingsIcon aria-hidden="true" />
             </HeaderButton>
           </div>
         </header>
-        {route === "library" && (
+        {route.view === "library" && (
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
           <main className="min-h-0 flex-1" {...drop}>
             <LibraryPage
               current={entry}
-              onOpen={open}
+              onOpen={openKept}
               onNew={() => show("", null, 0)}
-              onImport={(imported) => show(imported, null, 0)}
-              onRemoved={() => {
-                // The text itself stays in the reader until another is opened.
-                setEntry(null)
-                openEntry.set(null)
-              }}
+              onFile={(file) => void openFile(file)}
+              onRemoved={() => put("", null, 0)}
+              problem={problem}
+              handle={libraryHandle}
             />
           </main>
         )}
-        {route === "settings" && (
+        {route.view === "settings" && (
           <main className="min-h-0 flex-1">
             <SettingsPage
               player={player}
@@ -581,7 +900,7 @@ export function App() {
         )}
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <main
-          hidden={route !== "reader"}
+          hidden={!here}
           className={cn(
             "relative min-h-0 flex-1",
             chosen.typeface === "serif" && "font-serif"
@@ -592,7 +911,6 @@ export function App() {
         >
           <textarea
             ref={field}
-            hidden={showView}
             value={text}
             onPaste={() => {
               pasting.current = !hasText
@@ -621,6 +939,8 @@ export function App() {
               }
             }}
             onScroll={keepScroll}
+            // A PDF takes its place.
+            hidden={showView || pdf !== null}
             placeholder="Paste text to read aloud"
             aria-label="Text to read aloud"
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- The page exists to take pasted text.
@@ -640,7 +960,7 @@ export function App() {
               sentence: chosen.highlightSentence,
             }}
             onScrollAway={() => setFollowing(false)}
-            shown={showView && route === "reader"}
+            shown={showView && here}
             reading={reading}
             textDocument={textDocument}
             player={player}
@@ -651,9 +971,44 @@ export function App() {
               "cursor-pointer overflow-y-auto wrap-break-word"
             )}
           />
+          {pdf !== null && (
+            <PdfView
+              key={pdf.doc.id ?? "new"}
+              ref={pdfView}
+              handle={pdfHandle}
+              doc={pdf.doc}
+              zoom={pageZoom}
+              opensAt={position}
+              bar={bar}
+              following={following && chosen.follow}
+              lit={{
+                word: chosen.highlightWord,
+                sentence: chosen.highlightSentence,
+              }}
+              onScrollAway={() => setFollowing(false)}
+              shown={here}
+              reading={reading}
+              player={player}
+              onScroll={() => undefined}
+              onPage={setPage}
+              onRead={read}
+            />
+          )}
+          {(opening || fetching) && (
+            <p className="absolute inset-0 flex items-center justify-center gap-2 bg-background text-sm text-muted-foreground">
+              <LoaderCircle
+                className="size-4 animate-spin"
+                aria-hidden="true"
+              />
+              Opening
+            </p>
+          )}
           <PlayerBar
             ref={bar}
             state={state}
+            page={pageRead}
+            waiting={waiting}
+            issue={issue}
             following={following || !chosen.follow}
             resumes={position > 0}
             notice={
@@ -720,7 +1075,7 @@ export function App() {
         language={voices?.language ?? language}
         excerpt={
           hasText && voices?.language == null
-            ? toDocument(text).spoken.slice(0, EXCERPT)
+            ? (spokenNow ?? toDocument(text).spoken).slice(0, EXCERPT)
             : ""
         }
       />

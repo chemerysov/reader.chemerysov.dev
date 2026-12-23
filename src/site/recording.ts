@@ -131,6 +131,7 @@ export const startRecording: StartSpeaker = (hear) => {
         hear({
           type: "chunks",
           requestId: message.requestId,
+          part: message.part,
           chunks: parts.map(({ start, end }) => ({
             text: message.text.slice(start, end),
             start,

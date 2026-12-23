@@ -1,14 +1,16 @@
 // Screenshots of the build (pnpm build first) at phone, tablet and computer
 // sizes in Chromium, WebKit and Firefox: every page outside the app, and the
 // app empty, with text, with each of its menus and panels open, its library
-// and its settings. Reports sideways overflow and console errors, policy refusals
+// and its settings, and a PDF with the menu of its pages. Reports sideways overflow and console errors, policy refusals
 // included. ENGINES picks the browsers; THEME=dark shoots the dark theme.
 //   node test/shoot.mjs
 import { mkdir } from "node:fs/promises"
+import { join } from "node:path"
 
 import { chromium, firefox, webkit } from "playwright"
 
 import { serve } from "../tools/serve.mjs"
+import { fixtures } from "./fixtures.mjs"
 import { muted, muteWebAudio } from "./silence.mjs"
 
 // The build on a port of its own; BASE names another address instead.
@@ -26,6 +28,7 @@ const theme = process.env.THEME ?? "light"
 const text =
   "Reader reads text aloud in the browser. Paste an article, a chapter or a note, press the button, and listen while you do something else."
 await mkdir("test/shots", { recursive: true })
+const paper = join(await fixtures(), "paper.pdf")
 
 for (const name of engines) {
   const browser = await types[name].launch(muted[name])
@@ -37,6 +40,15 @@ for (const name of engines) {
       colorScheme: theme,
     })
     await context.addInitScript(muteWebAudio)
+    // The pages of the PDF are told apart by geometry, which needs no model.
+    await context.addInitScript(() => {
+      if (localStorage.getItem("reader-settings") === null) {
+        localStorage.setItem(
+          "reader-settings",
+          JSON.stringify({ pageLayout: "geometry" })
+        )
+      }
+    })
     const page = await context.newPage()
     const errors = []
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
@@ -85,8 +97,13 @@ for (const name of engines) {
       await shot(state, true)
     }
 
+    // The app as a visitor first finds it: the library, with nothing in it.
     await page.goto(`${base}/app/`, { waitUntil: "load" })
+    await page.getByRole("heading", { name: "Library" }).waitFor()
     // The status settles once the worker has looked for the voice.
+    await page.getByRole("button", { name: /^Voices: / }).waitFor()
+    await shot("home")
+    await page.goto(`${base}/app/new`, { waitUntil: "load" })
     await page.getByRole("button", { name: /^Voices: / }).waitFor()
     await shot("empty")
     await page.getByLabel("Text to read aloud").fill(text)
@@ -119,6 +136,17 @@ for (const name of engines) {
     await page.getByRole("button", { name: "Settings" }).click()
     await page.getByRole("heading", { name: "Settings" }).waitFor()
     await shot("settings")
+    // A PDF, drawn as its pages, and the menu of its pages.
+    await page.getByRole("link", { name: "Reader", exact: true }).click()
+    await page.locator('input[type="file"]').setInputFiles(paper)
+    await page.locator('[data-page="0"] canvas').waitFor()
+    await page.waitForFunction(
+      () => document.querySelectorAll(".pdf-words span[data-at]").length > 40
+    )
+    await shot("pdf")
+    await page.getByRole("button", { name: /^Page 1 of/ }).click()
+    await page.getByRole("dialog").waitFor()
+    await shot("pages")
     console.log(
       `${size} ${name}: overflow ${overflow.join("/")}px${logged.length ? `, errors: ${logged.join(" | ")}` : ""}`
     )

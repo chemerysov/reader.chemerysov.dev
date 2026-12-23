@@ -224,3 +224,36 @@
   );
   background-repeat: no-repeat;
 }
+
+/* The words laid over a page of a PDF (src/components/pdf-view.tsx): unseen,
+   where they are printed, so that a selection and the highlights fall on the
+   print. A page is white paper in either theme, so its colours are fixed. */
+.pdf-words > span {
+  position: absolute;
+  transform-origin: 0 0;
+  white-space: pre;
+  line-height: 1;
+  font-family: sans-serif;
+  color: transparent;
+  cursor: pointer;
+}
+
+.pdf-words > span::selection {
+  background-color: oklch(0.55 0.16 277 / 28%);
+  color: transparent;
+}
+
+.pdf-words > span::highlight(reader-hover) {
+  background-color: oklch(0.2 0.004 286 / 7%);
+  color: transparent;
+}
+
+.pdf-words > span::highlight(reader-sentence) {
+  background-color: oklch(0.55 0.16 277 / 12%);
+  color: transparent;
+}
+
+.pdf-words > span::highlight(reader-word) {
+  background-color: oklch(0.55 0.16 277 / 30%);
+  color: transparent;
+}

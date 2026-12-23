@@ -15,6 +15,8 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { exportTexts, removeAllTexts, useEntries } from "@/lib/library"
 import { megabytes } from "@/lib/megabytes"
+import { keptPageModels } from "@/pdf/models"
+import { forgetVision, useVision } from "@/pdf/vision"
 import { type Settings, settings, useSettings } from "@/lib/settings"
 import { textSizes } from "@/lib/text-size"
 import { findVoice, type ModelId, modelOf } from "@/speech/catalog"
@@ -83,6 +85,20 @@ export function SettingsPage({
   async function forget(model?: ModelId) {
     await player.forget(model)
     setKept(await keptModels())
+  }
+
+  // The models that read the pages of PDFs, counted like the voices.
+  const seeing = useVision()
+  const [pageModels, setPageModels] = useState(0)
+  useEffect(() => {
+    if (seeing.status !== "loading") {
+      void keptPageModels().then(setPageModels)
+    }
+  }, [seeing.status])
+
+  async function forgetPages() {
+    await forgetVision()
+    setPageModels(await keptPageModels())
   }
 
   return (
@@ -236,6 +252,47 @@ export function SettingsPage({
           />
         </Section>
 
+        <Section title="PDFs">
+          <Row
+            label="Page layout"
+            info="The layout model tells columns, tables, figures and footnotes apart, and is a download of 137 MB. Geometry goes by the white space between columns alone, and is what a phone uses unless told otherwise."
+          >
+            <Choice
+              label="Page layout"
+              value={chosen.pageLayout}
+              options={["auto", "model", "geometry"] as const}
+              name={(value) =>
+                ({
+                  auto: "Whichever is best",
+                  model: "Layout model",
+                  geometry: "Geometry",
+                })[value]
+              }
+              onChange={(pageLayout) => set({ pageLayout })}
+            />
+          </Row>
+          <Toggle
+            label="Read captions"
+            checked={chosen.readCaptions}
+            onChange={(readCaptions) => set({ readCaptions })}
+          />
+          <Toggle
+            label="Read footnotes"
+            checked={chosen.readFootnotes}
+            onChange={(readFootnotes) => set({ readFootnotes })}
+          />
+          <Toggle
+            label="Read tables"
+            checked={chosen.readTables}
+            onChange={(readTables) => set({ readTables })}
+          />
+          <Toggle
+            label="Read references"
+            checked={chosen.readReferences}
+            onChange={(readReferences) => set({ readReferences })}
+          />
+        </Section>
+
         <Section title="Storage">
           <Toggle
             label="Keep texts"
@@ -273,6 +330,11 @@ export function SettingsPage({
               <Confirm label="Remove" onConfirm={() => void forget(model)} />
             </Row>
           ))}
+          {pageModels > 0 && (
+            <Row label="Page recognition" detail={megabytes(pageModels)}>
+              <Confirm label="Remove" onConfirm={() => void forgetPages()} />
+            </Row>
+          )}
           {persisted === false && (
             <Row
               label="Keep it for good"
@@ -296,7 +358,7 @@ export function SettingsPage({
             <Confirm
               label="Remove everything"
               onConfirm={() => {
-                void forget()
+                void forget().then(forgetPages)
                 void removeAllTexts()
                 settings.reset()
               }}

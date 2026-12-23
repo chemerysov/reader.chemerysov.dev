@@ -92,6 +92,7 @@ const spoken = await page.evaluate(
       worker.postMessage({
         type: "read",
         requestId: 1,
+        part: 0,
         text: read,
         from: 0,
         to: read.length,

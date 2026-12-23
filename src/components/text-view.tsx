@@ -1,7 +1,13 @@
 import { cn } from "cn"
-import type { ComponentProps, RefObject, UIEvent } from "react"
+import {
+  type ComponentProps,
+  type RefObject,
+  type UIEvent,
+  useMemo,
+} from "react"
 
 import { ReadingLayer } from "@/components/reading-layer"
+import { plainText } from "@/lib/read-text"
 import type { TextDocument } from "@/lib/document"
 
 type TextViewProps = Omit<
@@ -23,6 +29,11 @@ export function TextView({
   onScroll,
   ...layer
 }: TextViewProps) {
+  const spoken = textDocument?.spoken
+  const text = useMemo(
+    () => (spoken === undefined ? null : plainText(spoken)),
+    [spoken]
+  )
   return (
     <>
       <div
@@ -43,7 +54,7 @@ export function TextView({
       >
         {textDocument?.content}
       </div>
-      <ReadingLayer view={ref} text={textDocument} {...layer} />
+      <ReadingLayer view={ref} text={text} {...layer} />
     </>
   )
 }

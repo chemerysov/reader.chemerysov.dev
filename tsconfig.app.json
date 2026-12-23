@@ -7,5 +7,9 @@
     "jsx": "react-jsx"
   },
   "include": ["./src/"],
-  "exclude": ["./src/speech/worker.ts"]
+  "exclude": [
+    "./src/speech/worker.ts",
+    "./src/pdf/vision-worker.ts",
+    "./src/pdf/pdf-worker.ts"
+  ]
 }

@@ -53,6 +53,8 @@ export const shortcuts = {
   done: { keys: ["Esc"], aria: "Escape" },
   newText: { keys: ["N"], aria: "N" },
   library: { keys: ["L"], aria: "L" },
+  openFile: { keys: ["O"], aria: "O" },
+  pages: { keys: ["G"], aria: "G" },
   voices: { keys: ["V"], aria: "V" },
   settings: { keys: ["S"], aria: "S" },
   speed: { keys: [",", "."], aria: ", ." },

@@ -88,7 +88,7 @@ const styled = (page) =>
     )
   }
   failed.clear()
-  await page.goto(`${base}/app/`, { waitUntil: "domcontentloaded" })
+  await page.goto(`${base}/app/new`, { waitUntil: "domcontentloaded" })
   const field = page.getByLabel("Text to read aloud")
   await field.waitFor({ timeout: 20_000 }).catch(() => undefined)
   check(
@@ -118,7 +118,7 @@ const styled = (page) =>
       `${path} is readable before its late scripts arrive`
     )
   }
-  await page.goto(`${base}/app/`, { waitUntil: "commit" })
+  await page.goto(`${base}/app/new`, { waitUntil: "commit" })
   await page.getByLabel("Text to read aloud").waitFor({ timeout: 30_000 })
   check(true, "the app comes up when its scripts are late")
   await context.close()

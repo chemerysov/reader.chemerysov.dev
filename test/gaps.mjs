@@ -24,7 +24,7 @@ await context.addInitScript(
   (stored) => localStorage.setItem("reader-speed", stored),
   String(speed)
 )
-await page.goto(`${base}/app/`, { waitUntil: "load" })
+await page.goto(`${base}/app/new`, { waitUntil: "load" })
 const text = await readFile(
   process.env.TEXT ?? new URL("./fixtures/long.md", import.meta.url),
   "utf8"

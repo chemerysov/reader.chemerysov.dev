@@ -20,7 +20,7 @@ const check = (ok, message) =>
 const button = (name) => page.getByRole("button", { name })
 const view = page.getByLabel("Text", { exact: true })
 
-await page.goto(`${base}/app/`, { waitUntil: "load" })
+await page.goto(`${base}/app/new`, { waitUntil: "load" })
 await page
   .locator('button[data-status]:not([data-status="starting"])')
   .waitFor()

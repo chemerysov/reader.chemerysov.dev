@@ -139,7 +139,7 @@ function differingPixels(a, b) {
 
 async function visit() {
   origins.clear()
-  await page.goto(`${base}/app/`, { waitUntil: "load" })
+  await page.goto(`${base}/app/new`, { waitUntil: "load" })
   // Once the worker has looked for the voice in this browser.
   const voice = page.locator(
     'button[data-status]:not([data-status="starting"])'

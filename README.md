@@ -4,6 +4,8 @@ Reads text aloud in the browser, at https://reader.chemerysov.dev.
 
 Reader is a wrapper for local text-to-speech models. Kokoro, Kitten TTS 2 and Supertonic 3 run in the browser on ONNX Runtime Web, so the text never leaves the device. The first reading downloads the chosen model from Hugging Face (23 MB to 399 MB), and the browser keeps it, along with the texts read and the settings.
 
+PDFs are opened with PDF.js and shown as their pages. PP-DocLayoutV4 tells the parts of a page and their reading order, and PP-OCR recognises the text of scanned pages; both run in the browser too, downloaded from Hugging Face when a PDF first needs them (137 MB and 31 MB).
+
 ## Development
 
 Requires pnpm 12, which runs the Node.js and pnpm versions `package.json` names, downloading them if needed.

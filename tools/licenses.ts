@@ -155,11 +155,23 @@ function readPackage(dir: string): PackageJson {
   }
 }
 
+// Folders of a package that hold other projects' files with licences of
+// their own: what PDF.js fetches while it reads a PDF (`tools/pdfjs.ts`).
+const WITHIN: Record<string, string[]> = {
+  "pdfjs-dist": ["wasm", "standard_fonts", "cmaps", "iccs"],
+}
+
 function describe(dir: string, root: string): string {
   const pkg = readPackage(dir)
-  const own = readdirSync(dir)
-    .filter((name) => LICENCE_FILE.test(name))
-    .map((name) => join(dir, name))
+  const own = [
+    dir,
+    ...(WITHIN[pkg.name] ?? []).map((sub) => join(dir, sub)),
+  ].flatMap((folder) =>
+    readdirSync(folder)
+      .filter((name) => LICENCE_FILE.test(name))
+      .toSorted()
+      .map((name) => join(folder, name))
+  )
   const supplied = join(root, "licenses", pkg.name)
   const added = existsSync(supplied)
     ? readdirSync(supplied).map((name) => join(supplied, name))
@@ -277,7 +289,8 @@ export function licenses({ source }: { source: string }): {
           }),
         ].toSorted((a, b) => a.localeCompare(b))
         const listed = new Set([
-          ...sections.map((section) => section.split(" ")[0]),
+          // The name each section opens with, which a version may not follow.
+          ...sections.map((section) => section.split(/\s/)[0]),
           ...HELD.map(({ dir }) => dir),
         ])
         for (const name of readdirSync(join(root, "licenses"))) {

@@ -21,7 +21,7 @@ import {
   type Typeface,
   useSettings,
 } from "@/lib/settings"
-import { zoomed } from "@/lib/text-size"
+import { pageZooms, zoomed } from "@/lib/text-size"
 
 const TYPEFACES: [Typeface, string][] = [
   ["sans", "Sans"],
@@ -33,15 +33,26 @@ const THEMES: [Theme, string][] = [
   ["dark", "Dark"],
 ]
 
-/** How the text looks: its size, its typeface and the theme. */
+/**
+ * How the text looks: its size, its typeface and the theme. For a PDF, whose
+ * pages are drawn as they are, the size is that of the pages.
+ */
 export function AppearanceMenu({
   textSize,
+  pageZoom,
   onZoom,
 }: {
   textSize: number
+  /** Given while a PDF is open. */
+  pageZoom: number | null
   onZoom: (direction: 1 | -1) => void
 }) {
   const chosen = useSettings()
+  const pages = pageZoom !== null
+  const can = (direction: 1 | -1) =>
+    pageZoom === null
+      ? zoomed(textSize, direction) !== null
+      : pageZooms.next(pageZoom, direction) !== pageZoom
   return (
     <Popover>
       <Tooltip>
@@ -66,8 +77,8 @@ export function AppearanceMenu({
       <PopoverContent align="end" className="w-60 gap-3 p-3">
         <div className="flex items-center justify-between gap-2">
           <Step
-            label="Smaller text"
-            disabled={zoomed(textSize, -1) === null}
+            label={pages ? "Smaller pages" : "Smaller text"}
+            disabled={!can(-1)}
             onClick={() => onZoom(-1)}
           >
             <Minus aria-hidden="true" />
@@ -77,11 +88,13 @@ export function AppearanceMenu({
             />
           </Step>
           <span className="text-sm tabular-nums" aria-live="polite">
-            {textSize} px
+            {pageZoom === null
+              ? `${textSize} px`
+              : `${Math.round(pageZoom * 100)}%`}
           </span>
           <Step
-            label="Larger text"
-            disabled={zoomed(textSize, 1) === null}
+            label={pages ? "Larger pages" : "Larger text"}
+            disabled={!can(1)}
             onClick={() => onZoom(1)}
           >
             <Plus aria-hidden="true" />
@@ -91,12 +104,14 @@ export function AppearanceMenu({
             />
           </Step>
         </div>
-        <Segments
-          label="Typeface"
-          value={chosen.typeface}
-          options={TYPEFACES}
-          onChange={(typeface) => settings.set({ typeface })}
-        />
+        {!pages && (
+          <Segments
+            label="Typeface"
+            value={chosen.typeface}
+            options={TYPEFACES}
+            onChange={(typeface) => settings.set({ typeface })}
+          />
+        )}
         <Segments
           label="Theme"
           value={chosen.theme}

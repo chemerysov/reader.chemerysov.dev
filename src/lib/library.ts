@@ -1,8 +1,11 @@
 // The texts kept in this browser, in IndexedDB: what the reader pasted or
-// opened, and how far each was read.
+// opened, and how far each was read. A PDF is kept as its file, with what
+// Reader has made of each of its pages so far.
 
 import { Dexie, liveQuery, type Table } from "dexie"
 import { useEffect, useState } from "react"
+
+import type { PageAnalysis } from "@/pdf/types"
 
 /** A kept text, without the text itself, as the library lists it. */
 export type Entry = {
@@ -16,6 +19,9 @@ export type Entry = {
   updated: number
   /** Where the last reading stopped, as a share of the text from 0 to 1. */
   progress: number
+  /** Set for a PDF, with how many pages it has. */
+  kind?: "pdf"
+  pages?: number
 }
 
 type Body = {
@@ -25,13 +31,22 @@ type Body = {
   position: number
 }
 
+/** The file of a PDF, as it was opened. */
+type KeptFile = { id: number; file: Blob }
+
+/** What was made of a page of a PDF. */
+type KeptPage = { id: number; page: number; analysis: PageAnalysis }
+
 class Library extends Dexie {
   entries!: Table<Entry, number, Omit<Entry, "id">>
   bodies!: Table<Body, number>
+  files!: Table<KeptFile, number>
+  pages!: Table<KeptPage, [number, number]>
 
   constructor() {
     super("reader")
     this.version(1).stores({ entries: "++id, updated", bodies: "id" })
+    this.version(2).stores({ files: "id", pages: "[id+page], id" })
   }
 }
 
@@ -101,14 +116,92 @@ export async function keepText(
   )
 }
 
+/** Keeps a PDF as a new entry, named `title`. */
+export async function keepPdf(
+  file: Blob,
+  title: string,
+  pages: number
+): Promise<number> {
+  const now = Date.now()
+  return library.transaction(
+    "rw",
+    library.entries,
+    library.bodies,
+    library.files,
+    async () => {
+      const id = await library.entries.add({
+        title: title.slice(0, TITLE_LENGTH),
+        preview: "",
+        length: file.size,
+        created: now,
+        updated: now,
+        progress: 0,
+        kind: "pdf",
+        pages,
+      })
+      await library.bodies.put({ id, text: "", position: 0 })
+      await library.files.put({ id, file })
+      return id
+    }
+  )
+}
+
+export type Kept =
+  | { kind: "text"; text: string; position: number }
+  | { kind: "pdf"; file: Blob; title: string; position: number }
+
 /** A kept text and where its last reading stopped, or null if it is gone. */
-export async function openText(
-  id: number
-): Promise<{ text: string; position: number } | null> {
-  const body = await library.bodies.get(id)
-  return body === undefined
+export async function openText(id: number): Promise<Kept | null> {
+  const [entry, body] = await Promise.all([
+    library.entries.get(id),
+    library.bodies.get(id),
+  ])
+  if (entry === undefined || body === undefined) {
+    return null
+  }
+  if (entry.kind !== "pdf") {
+    return { kind: "text", text: body.text, position: body.position }
+  }
+  const kept = await library.files.get(id)
+  return kept === undefined
     ? null
-    : { text: body.text, position: body.position }
+    : {
+        kind: "pdf",
+        file: kept.file,
+        title: entry.title,
+        position: body.position,
+      }
+}
+
+/** Marks a kept text as just opened, which lists it first. */
+export async function touch(id: number) {
+  await library.entries.update(id, { updated: Date.now() })
+}
+
+/** What was made of a page of a kept PDF, if it was kept. */
+export async function keptPage(
+  id: number,
+  page: number
+): Promise<PageAnalysis | null> {
+  return (await library.pages.get([id, page]))?.analysis ?? null
+}
+
+export async function keepPage(
+  id: number,
+  page: number,
+  analysis: PageAnalysis
+) {
+  // Not for an entry removed while the page was being read.
+  if ((await library.entries.get(id)) !== undefined) {
+    await library.pages.put({ id, page, analysis })
+  }
+}
+
+/** Forgets what was made of the pages of a PDF, or of every PDF. */
+export async function forgetPages(id?: number) {
+  await (id === undefined
+    ? library.pages.clear()
+    : library.pages.where("id").equals(id).delete())
 }
 
 /**
@@ -126,24 +219,30 @@ export async function keepPosition(
   })
 }
 
+const ALL = ["entries", "bodies", "files", "pages"] as const
+
 export async function removeText(id: number) {
-  await library.transaction("rw", library.entries, library.bodies, async () => {
+  await library.transaction("rw", [...ALL], async () => {
     await library.entries.delete(id)
     await library.bodies.delete(id)
+    await library.files.delete(id)
+    await library.pages.where("id").equals(id).delete()
   })
 }
 
 export async function removeAllTexts() {
-  await library.transaction("rw", library.entries, library.bodies, async () => {
-    await library.entries.clear()
-    await library.bodies.clear()
+  await library.transaction("rw", [...ALL], async () => {
+    await Promise.all(ALL.map((table) => library[table].clear()))
   })
 }
 
-/** Every kept text, as one file to save. */
+/** Every kept text, as one file to save. A PDF is its own file already. */
 export async function exportTexts(): Promise<string> {
-  // oxlint-disable-next-line unicorn/no-array-reverse -- Dexie's own, of a query.
-  const entries = await library.entries.orderBy("updated").reverse().toArray()
+  const entries =
+    // oxlint-disable-next-line unicorn/no-array-reverse -- Dexie's own, of a query.
+    (await library.entries.orderBy("updated").reverse().toArray()).filter(
+      (entry) => entry.kind !== "pdf"
+    )
   const bodies = await library.bodies.bulkGet(entries.map((entry) => entry.id))
   return JSON.stringify(
     entries.map((entry, i) => ({
@@ -172,29 +271,4 @@ export function useEntries(): Entry[] | null {
     return () => subscription.unsubscribe()
   }, [])
   return entries
-}
-
-// The text that was open, so that a reload brings it back.
-const OPEN = "reader-open"
-
-export const openEntry = {
-  get(): number | null {
-    try {
-      const id = Number(localStorage.getItem(OPEN))
-      return Number.isInteger(id) && id > 0 ? id : null
-    } catch {
-      return null
-    }
-  },
-  set(id: number | null) {
-    try {
-      if (id === null) {
-        localStorage.removeItem(OPEN)
-      } else {
-        localStorage.setItem(OPEN, String(id))
-      }
-    } catch {
-      // Storage is off; the text is then not brought back.
-    }
-  },
 }

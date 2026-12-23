@@ -9,6 +9,16 @@ export const textSizes = steps(
   17
 )
 
+/**
+ * How large the pages of a PDF are drawn, as a share of the width that fits
+ * the view.
+ */
+export const pageZooms = steps(
+  "reader-page-zoom",
+  [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3],
+  1
+)
+
 // iOS zooms into a field with text under 16 px, so there the text is never
 // smaller (`TEXT` in `app.tsx`) and the sizes under it look the same.
 const SMALLEST =

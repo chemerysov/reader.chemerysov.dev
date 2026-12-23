@@ -179,7 +179,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       settings: { voice: { model, voice } },
     })
     try {
-      await page.goto(`${base}/app/`, { waitUntil: "load" })
+      await page.goto(`${base}/app/new`, { waitUntil: "load" })
       const { pieces, first } = await readAloud(page, each.text)
       const seconds = pieces.reduce((sum, piece) => sum + piece.seconds, 0)
       const gaps = pieces

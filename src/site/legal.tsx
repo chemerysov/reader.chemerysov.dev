@@ -2,6 +2,17 @@ import type { ReactNode } from "react"
 
 import { MODELS } from "@/speech/catalog"
 
+// The models that read the pages of PDFs (`src/pdf/models.ts`), all by
+// PaddlePaddle under one licence.
+const PAGE_MODELS = [
+  ["PP-DocLayoutV4", "https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx"],
+  ["PP-OCRv6", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx"],
+  [
+    "PP-OCRv5",
+    "https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx",
+  ],
+] as const
+
 import { Site, TextLink } from "./layout"
 import { SOURCE } from "./links"
 
@@ -33,13 +44,14 @@ export function Legal() {
 
         <Part title="What stays on your device">
           <p>
-            The text you paste or open, the library of texts you have read and
-            how far you got in each, your settings, and the voices you have
-            downloaded. All of it is kept by your browser, for this site only,
-            and none of it is sent to Reader&rsquo;s server or to anyone else.
+            The text you paste, the files you open, PDFs among them, the library
+            of what you have read and how far you got in each, your settings,
+            and the models you have downloaded. All of it is kept by your
+            browser, for this site only, and none of it is sent to
+            Reader&rsquo;s server or to anyone else.
           </p>
           <p>
-            You can turn the library off, remove single texts or voices, or
+            You can turn the library off, remove single texts or models, or
             remove everything, in Reader&rsquo;s library, voices and settings.
             Clearing this site&rsquo;s data in the browser does the same.
           </p>
@@ -60,6 +72,12 @@ export function Legal() {
             </TextLink>{" "}
             covers. It learns which model you fetched and nothing about what you
             read. Later readings with the same voice make no request to it.
+          </p>
+          <p>
+            The first PDF you open does the same for the models that read its
+            pages: one that tells columns, tables and figures apart, on a
+            computer, and two that recognise text where a page is only a
+            picture. The PDF itself stays on your device.
           </p>
           <p>
             Reader sets no cookies, has no accounts and runs no analytics or
@@ -94,11 +112,20 @@ export function Legal() {
           </p>
         </Part>
 
+        <Part title="PDFs are read by models too">
+          <p>
+            What is read aloud of a PDF is what those models make of its pages.
+            They can put parts of a page in the wrong order, leave something out
+            or, on a scan, mistake a word. The page is shown as it is, so that
+            what is heard can be checked against it.
+          </p>
+        </Part>
+
         <Part title="The models and their licences">
           <p>
-            The speech models are the work of their makers, not of Reader. Your
-            browser fetches each from its publisher, and your use of it is under
-            its own licence:
+            The models are the work of their makers, not of Reader. Your browser
+            fetches each from its publisher, and your use of it is under its own
+            licence:
           </p>
           <ul className="flex flex-col gap-1.5">
             {MODELS.map((model) => (
@@ -107,6 +134,14 @@ export function Legal() {
                 {model.maker},{" "}
                 <TextLink href={model.licence.url}>
                   {model.licence.name}
+                </TextLink>
+              </li>
+            ))}
+            {PAGE_MODELS.map(([name, url]) => (
+              <li key={name}>
+                <TextLink href={url}>{name}</TextLink> by PaddlePaddle,{" "}
+                <TextLink href="https://www.apache.org/licenses/LICENSE-2.0">
+                  Apache-2.0
                 </TextLink>
               </li>
             ))}
@@ -123,7 +158,7 @@ export function Legal() {
           <p>
             Reader is free to use, for any purpose the licences above allow.
             What you have it read, and what you do with what you hear, are your
-            responsibility: paste only texts you are entitled to use.
+            responsibility: read only texts you are entitled to use.
           </p>
           <p>
             Reader is free software under the{" "}

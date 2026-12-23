@@ -6,7 +6,7 @@ import type { Chunk } from "./chunks"
 import { forgetModels, type Setup } from "./files"
 import type { Language } from "./languages"
 import type { FromWorker, Preferences, ToWorker } from "./messages"
-import { pauseBetween } from "./pauses"
+import { pauseAcross, pauseBetween } from "./pauses"
 import type { Speaker, StartSpeaker } from "./speaker"
 import { speeds } from "./speed"
 import { stretch } from "./stretch"
@@ -92,12 +92,39 @@ type Scheduled = {
   speed: number
 }
 
+/**
+ * A stretch of a longer whole that is read part by part, as a document is
+ * page by page: its text, and where that text starts in the whole.
+ */
+export type Part = { text: string; base: number }
+
+/** The part after the one that starts at `base`, or null after the last. */
+type Next = (base: number) => Promise<Part | null>
+
+/** Where a text that is read sits in a longer whole. */
+export type Within = {
+  /** Where the text starts in the whole. */
+  base: number
+  /** Given for a reading that goes on beyond its text. */
+  next?: Next
+}
+
+/** A chunk, placed in the whole, and the part of the reading it is of. */
+type Piece = Chunk & { part: number }
+
 type Reading = {
-  text: string
-  /** Where the reading starts in the text. */
+  /** The texts read so far, the first being the one the reading began in. */
+  parts: Part[]
+  /** Where the reading starts in the whole. */
   start: number
-  /** Where the reading ends in the text. */
+  /** Where the last part known ends in the whole. */
   end: number
+  /** What gives the parts after the first. */
+  next: Next | null
+  /** Parts may still come. */
+  open: boolean
+  /** The next part was asked for and has not come yet. */
+  asking: boolean
 }
 
 /**
@@ -133,7 +160,7 @@ export class SpeechPlayer {
   #reading: Reading | null = null
   /** The voice was changed while the reading was paused. */
   #stale = false
-  #chunks: Chunk[] = []
+  #chunks: Piece[] = []
   #words = new Map<number, WordTiming[]>()
   #audio = new Map<number, Generated>()
   #scheduled: Scheduled[] = []
@@ -194,10 +221,21 @@ export class SpeechPlayer {
 
   /**
    * Starts reading the text, or the span of it given, first loading the voice
-   * if it is not loaded. Call from a user gesture.
+   * if it is not loaded. Call from a user gesture. `within` places the text
+   * in a longer whole, whose places everything the player says is then in,
+   * and may give the parts the reading goes on to.
    */
-  read(text: string, span?: Span) {
-    this.#begin(text, span, false)
+  read(text: string, span?: Span, within?: Within) {
+    this.#begin(text, span, false, false, within)
+  }
+
+  /**
+   * Lets audio start, as browsers allow only from a press. For a reading
+   * whose text is not at hand yet when it is asked for: call this in the
+   * press, and `read` when the text is.
+   */
+  unlock() {
+    this.#unlockAudio()
   }
 
   /** Reads a few words as a sample of the voice now chosen. */
@@ -206,7 +244,17 @@ export class SpeechPlayer {
   }
 
   /** `anew` generates the speech again, as a change of voice needs. */
-  #begin(text: string, span: Span | undefined, sample: boolean, anew = false) {
+  #begin(
+    text: string,
+    span: Span | undefined,
+    sample: boolean,
+    anew = false,
+    within?: Within
+  ) {
+    const base = within?.base ?? 0
+    const from = span?.start ?? 0
+    const to = span?.end ?? text.length
+    const next = within?.next ?? null
     // A sentence of the reading under way is gone to, not started over.
     const reading = this.#reading
     if (
@@ -214,12 +262,15 @@ export class SpeechPlayer {
       reading !== null &&
       span !== undefined &&
       !sample &&
-      reading.text === text &&
-      reading.end === span.end &&
+      reading.parts.some((part) => part.base === base && part.text === text) &&
+      // To the same end: on through the whole, or to where this one stops.
+      (next !== null
+        ? reading.next !== null && to === text.length
+        : reading.next === null && reading.end === base + to) &&
       this.#state.status === "playing"
     ) {
       const index = this.#chunks.findIndex(
-        (chunk) => chunk.start === span.start
+        (chunk) => chunk.start === base + from
       )
       if (index !== -1) {
         this.#seek(index)
@@ -232,9 +283,12 @@ export class SpeechPlayer {
       this.#start()
     }
     this.#reading = {
-      text,
-      start: span?.start ?? 0,
-      end: span?.end ?? text.length,
+      parts: [{ text, base }],
+      start: base + from,
+      end: base + to,
+      next,
+      open: next !== null,
+      asking: false,
     }
     this.#stale = false
     this.#session++
@@ -253,9 +307,10 @@ export class SpeechPlayer {
     this.#post({
       type: "read",
       requestId: this.#session,
+      part: 0,
       text,
-      from: span?.start ?? 0,
-      to: span?.end ?? text.length,
+      from,
+      to,
       preferences: this.#preferences,
     })
   }
@@ -392,17 +447,33 @@ export class SpeechPlayer {
   /** Starts the reading under way again from the sentence it is at. */
   #again() {
     const reading = this.#reading
-    if (reading !== null) {
-      this.#begin(
-        reading.text,
-        {
-          start: this.#chunks[this.#played]?.start ?? reading.start,
-          end: reading.end,
-        },
-        this.#state.sample,
-        true
-      )
+    if (reading === null) {
+      return
     }
+    const piece = this.#chunks[this.#played]
+    // Between two parts, from the end of the one that was read.
+    const part =
+      piece === undefined ? reading.parts.at(-1)! : reading.parts[piece.part]!
+    const begun = this.#chunks.length > 0 || reading.parts.length > 1
+    const start =
+      piece !== undefined
+        ? piece.start - part.base
+        : begun
+          ? part.text.length
+          : reading.start - part.base
+    this.#begin(
+      part.text,
+      {
+        start,
+        end: reading.next === null ? reading.end - part.base : part.text.length,
+      },
+      this.#state.sample,
+      true,
+      {
+        base: part.base,
+        ...(reading.next !== null && { next: reading.next }),
+      }
+    )
   }
 
   /**
@@ -544,23 +615,43 @@ export class SpeechPlayer {
       return
     }
     switch (message.type) {
-      case "chunks":
-        if (message.chunks.length === 0) {
+      case "chunks": {
+        const reading = this.#reading
+        const part = reading?.parts[message.part]
+        if (reading === null || part === undefined) {
+          return
+        }
+        // Placed in the whole, as everything said of the reading is.
+        const pieces = message.chunks.map((chunk) => ({
+          ...chunk,
+          start: chunk.start + part.base,
+          part: message.part,
+        }))
+        if (message.part > 0) {
+          reading.asking = false
+          this.#chunks = [...this.#chunks, ...pieces]
+          this.#update({ chunkCount: this.#chunks.length })
+          this.#pump()
+          this.#fill()
+          return
+        }
+        if (pieces.length === 0 && !reading.open) {
           this.stop()
           return
         }
-        this.#chunks = message.chunks
+        this.#chunks = pieces
         this.#update({
           status: "playing",
           pending: false,
           buffering: true,
           chunkIndex: 0,
-          chunkCount: message.chunks.length,
+          chunkCount: pieces.length,
           language: message.language,
           native: message.native,
         })
         this.#fill()
         return
+      }
       case "audio":
         if (this.#generating === message.index) {
           this.#generating = null
@@ -626,11 +717,12 @@ export class SpeechPlayer {
     while (this.#audio.has(index)) {
       index++
     }
+    if (index > this.#played + 1 && this.#ahead() >= AHEAD_SECONDS) {
+      return
+    }
     const chunk = this.#chunks[index]
-    if (
-      chunk === undefined ||
-      (index > this.#played + 1 && this.#ahead() >= AHEAD_SECONDS)
-    ) {
+    if (chunk === undefined) {
+      this.#more()
       return
     }
     this.#generating = index
@@ -643,15 +735,83 @@ export class SpeechPlayer {
     })
   }
 
+  /**
+   * Asks for the part after the last, once every chunk known is generated or
+   * about to be. Its chunks join the reading's when they come.
+   */
+  #more() {
+    const reading = this.#reading
+    const last = reading?.parts.at(-1)
+    if (
+      reading === null ||
+      last === undefined ||
+      !reading.open ||
+      reading.asking ||
+      reading.next === null
+    ) {
+      return
+    }
+    reading.asking = true
+    const session = this.#session
+    const current = () => session === this.#session && reading === this.#reading
+    void reading.next(last.base).then(
+      (part) => {
+        if (!current()) {
+          return
+        }
+        if (part === null) {
+          reading.open = false
+          reading.asking = false
+          if (this.#played >= this.#chunks.length) {
+            this.#finish()
+          }
+          return
+        }
+        reading.parts.push(part)
+        reading.end = part.base + part.text.length
+        this.#post({
+          type: "read",
+          requestId: session,
+          part: reading.parts.length - 1,
+          text: part.text,
+          from: 0,
+          to: part.text.length,
+          preferences: this.#preferences,
+        })
+      },
+      (error: unknown) => {
+        if (current()) {
+          this.stop()
+          this.#update({
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+      }
+    )
+  }
+
+  /** The reading ran to its end. */
+  #finish() {
+    this.stop()
+    this.#update({ finished: true })
+  }
+
   /** The pause before a chunk, by what the text has between it and the last. */
   #pauseBefore(index: number): number {
     const chunk = this.#chunks[index]
     const before = this.#chunks[index - 1]
-    const text = this.#reading?.text
-    if (chunk === undefined || before === undefined || text === undefined) {
+    const part = this.#reading?.parts[chunk?.part ?? 0]
+    if (chunk === undefined || before === undefined || part === undefined) {
       return 0
     }
-    return pauseBetween(text, before, chunk)
+    if (chunk.part !== before.part) {
+      return pauseAcross(before.text)
+    }
+    return pauseBetween(
+      part.text,
+      { text: before.text, start: before.start - part.base },
+      { text: chunk.text, start: chunk.start - part.base }
+    )
   }
 
   /**
@@ -761,8 +921,13 @@ export class SpeechPlayer {
       }
     }
     if (this.#played >= this.#chunks.length) {
-      this.stop()
-      this.#update({ finished: true })
+      if (this.#reading?.open !== true) {
+        this.#finish()
+        return
+      }
+      // The next part is on its way, or is asked for now.
+      this.#update({ chunkIndex: this.#played, buffering: true })
+      this.#fill()
       return
     }
     this.#update({ chunkIndex: this.#played })

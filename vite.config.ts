@@ -8,6 +8,7 @@ import { isolation, policy } from "./tools/headers.ts"
 import { licenses } from "./tools/licenses.ts"
 import { ortMemory } from "./tools/ort-memory.ts"
 import { pages } from "./tools/pages.ts"
+import { pdfjs } from "./tools/pdfjs.ts"
 
 // The source code of the commit being built, which the app and licenses.txt
 // link to, as the GPL asks of a build that is handed out.
@@ -18,7 +19,7 @@ const source = `https://github.com/chemerysov/reader.chemerysov.dev/tree/${commi
 const notices = licenses({ source })
 
 export default defineConfig({
-  plugins: [pages(), react(), tailwindcss(), notices.page],
+  plugins: [pages(), react(), tailwindcss(), pdfjs(), notices.page],
   define: {
     "import.meta.env.VITE_SOURCE_URL": JSON.stringify(source),
   },

@@ -20,6 +20,56 @@ import { isolation, policy } from "./headers.ts"
 const SILENCE = "/__silence.js"
 const silence = `(${muteWebAudio.toString()})()\n`
 
+// A file cannot be picked in a simulator by a script, so a page served here
+// with ?fixture=<name> in its address is given that one of the checks' PDFs
+// (`test/fixtures.mjs`) as if it had been pasted over the library.
+const FIXTURE = "/__fixture.js"
+const FIXTURES = "/__fixtures/"
+const fixture = `(${(() => {
+  const name = new URLSearchParams(location.search).get("fixture")
+  if (name === null) {
+    return
+  }
+  // What goes wrong where no console can be read is told to the server,
+  // which prints it.
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- All of this is sent to the page as one piece.
+  const tell = (message) => navigator.sendBeacon("/__log", String(message))
+  addEventListener("error", (event) => tell(`error: ${event.message}`))
+  addEventListener("unhandledrejection", (event) =>
+    tell(`rejection: ${event.reason}`)
+  )
+  for (const level of ["warn", "error"]) {
+    const said = console[level]
+    console[level] = (...parts) => {
+      tell(`${level}: ${parts.join(" ")}`)
+      said.apply(console, parts)
+    }
+  }
+  // Once the library is drawn, and a moment later, when it listens too.
+  const paste = (file, drawn = false) => {
+    if (!drawn) {
+      const there = document.querySelector("h1")?.textContent === "Library"
+      setTimeout(() => paste(file, there), there ? 600 : 200)
+      return
+    }
+    const data = new DataTransfer()
+    data.items.add(file)
+    const event = new ClipboardEvent("paste", {
+      clipboardData: data,
+      bubbles: true,
+    })
+    tell(`pasting ${name}, ${event.clipboardData?.files.length} file`)
+    document.dispatchEvent(event)
+  }
+  addEventListener("load", () => {
+    void fetch(`/__fixtures/${name}`)
+      .then((response) => response.blob())
+      .then((blob) =>
+        paste(new File([blob], name, { type: "application/pdf" }))
+      )
+  })
+}).toString()})()\n`
+
 // The models' files, kept on disk between runs: every run serves the build
 // from another port, so a browser's own copy would never be found again.
 // The scripts served here ask this server for them in place of Hugging Face,
@@ -77,8 +127,32 @@ export function serve(dir = "dist", host = "127.0.0.1") {
     const path = decodeURIComponent(
       new URL(req.url ?? "/", "http://x").pathname
     )
-    if (path === SILENCE) {
-      res.writeHead(200, headers(TYPES[".js"])).end(silence)
+    if (path === SILENCE || path === FIXTURE) {
+      res
+        .writeHead(200, headers(TYPES[".js"]))
+        .end(path === SILENCE ? silence : fixture)
+      return
+    }
+    if (path === "/__log") {
+      let said = ""
+      req.on("data", (piece) => (said += piece))
+      req.on("end", () => {
+        console.log(`page: ${said.slice(0, 600)}`)
+        res.writeHead(204).end()
+      })
+      return
+    }
+    if (path.startsWith(FIXTURES)) {
+      const file = join(
+        "node_modules/.cache/reader-fixtures",
+        normalize(path.slice(FIXTURES.length)).replaceAll("..", "")
+      )
+      if (existsSync(file)) {
+        res.writeHead(200, headers("application/pdf"))
+        createReadStream(file).pipe(res)
+      } else {
+        res.writeHead(404).end()
+      }
       return
     }
     if (path.startsWith(MODELS)) {
@@ -129,7 +203,10 @@ export function serve(dir = "dist", host = "127.0.0.1") {
         body = Buffer.from(
           body
             .toString()
-            .replace("<head>", `<head><script src="${SILENCE}"></script>`)
+            .replace(
+              "<head>",
+              `<head><script src="${SILENCE}"></script><script src="${FIXTURE}"></script>`
+            )
         )
       }
       res
