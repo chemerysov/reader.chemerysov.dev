@@ -97,6 +97,19 @@
   }
 }
 
+/* What app/index.html says when the app does not start, kept out of sight
+   for the seconds a slow connection may take. */
+.app-waiting {
+  visibility: hidden;
+  animation: app-waiting 0s 8s forwards;
+}
+
+@keyframes app-waiting {
+  to {
+    visibility: visible;
+  }
+}
+
 /* Base UI's own rule for lists that scroll without a scrollbar, which it
    would otherwise write into the page (src/main.tsx). */
 .base-ui-disable-scrollbar {

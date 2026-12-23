@@ -10,7 +10,16 @@
     <link rel="canonical" href="https://reader.chemerysov.dev/app/" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown by the stylesheet alone after a few seconds, when the app
+           has not replaced it: its script did not arrive, or the browser
+           cannot read it. -->
+      <p class="app-waiting p-6 text-sm">
+        Reader has not started. Check the connection and load the page again. If
+        it stays like this, the browser is too old for Reader, which needs
+        Safari 16.4 or a browser as recent.
+      </p>
+    </div>
     <noscript>
       <p class="p-6 text-sm">
         Reader runs speech models in your browser, which needs JavaScript. The

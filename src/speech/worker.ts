@@ -9,7 +9,13 @@ import {
   releaseAll,
   type Runtime,
 } from "./engines/engine"
-import { areKept, DownloadError, filesOf, type Setup } from "./files"
+import {
+  adoptOldCopies,
+  areKept,
+  DownloadError,
+  filesOf,
+  type Setup,
+} from "./files"
 import { detectLanguage } from "./detect"
 import type { Language } from "./languages"
 import type { FromWorker, Preferences, ToWorker } from "./messages"
@@ -199,6 +205,8 @@ async function handle(message: ToWorker) {
   switch (message.type) {
     case "start":
       device = pickDevice(message.device, message.handheld)
+      // Before anything looks for a voice in this browser.
+      enqueue(adoptOldCopies)
       return
     case "detect":
       post({

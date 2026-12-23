@@ -124,5 +124,53 @@ const styled = (page) =>
   await context.close()
 }
 
+// The app's scripts never arriving, as in a browser that cannot read them.
+{
+  const context = await browser.newContext()
+  await context.route(/\/assets\/.*\.js(\?|$)/, (route) => route.abort())
+  const page = await context.newPage()
+  await page.goto(`${base}/app/`, { waitUntil: "commit" })
+  const waiting = page.getByText("Reader has not started.")
+  check(
+    !(await waiting.isVisible()),
+    "the app says nothing while it may still be starting"
+  )
+  await waiting.waitFor({ timeout: 15_000 }).catch(() => undefined)
+  check(
+    await waiting.isVisible(),
+    "the app says so when it has not started after a few seconds"
+  )
+  await context.close()
+}
+
+// A slow connection, of about 400 kilobits a second.
+if (engine === "chromium") {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const session = await context.newCDPSession(page)
+  await session.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 400,
+    downloadThroughput: 50_000,
+    uploadThroughput: 20_000,
+  })
+  for (const [path, heading] of PAGES) {
+    const began = Date.now()
+    await page.goto(base + path, { waitUntil: "commit", timeout: 60_000 })
+    await page
+      .getByRole("heading", { name: heading })
+      .waitFor({ timeout: 60_000 })
+    await page.waitForFunction(
+      () => !getComputedStyle(document.body).fontFamily.includes("Times"),
+      null,
+      { timeout: 60_000 }
+    )
+    console.log(
+      `ok  ${path} is readable and styled after ${((Date.now() - began) / 1000).toFixed(1)} s on a slow connection`
+    )
+  }
+  await context.close()
+}
+
 await browser.close()
 own?.close()

@@ -9,8 +9,6 @@ export type ModelFile = {
   url: string
   /** Megabytes, for the progress of a download. */
   megabytes: number
-  /** Where an earlier Reader's libraries kept the same file. */
-  was?: { cache: string; url: string }
 }
 
 const hub = (repository: string, revision: string, path: string) =>
@@ -19,29 +17,22 @@ const hub = (repository: string, revision: string, path: string) =>
 const KOKORO = "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped"
 const KOKORO_VOICES = "onnx-community/Kokoro-82M-v1.0-ONNX"
 
+const KOKORO_REVISION = "dd4401a9add81ac692d20e240d22ec9dda82cc29"
+const KOKORO_VOICES_REVISION = "1939ad2a8e416c0acfeecc08a694d14ef25f2231"
+// The model for the graphics card, and the smaller one for the processor.
+const KOKORO_MODELS = {
+  webgpu: { path: "onnx/model.onnx", megabytes: 325.5 },
+  wasm: { path: "onnx/model_quantized.onnx", megabytes: 92.4 },
+} as const
+
+const kokoroVoice = (voice: string) =>
+  hub(KOKORO_VOICES, KOKORO_VOICES_REVISION, `voices/${voice}.bin`)
+
 function kokoro(device: Device, voice: string): ModelFile[] {
-  const [name, megabytes] =
-    device === "webgpu"
-      ? (["onnx/model.onnx", 325.5] as const)
-      : (["onnx/model_quantized.onnx", 92.4] as const)
+  const { path, megabytes } = KOKORO_MODELS[device]
   return [
-    {
-      url: hub(KOKORO, "dd4401a9add81ac692d20e240d22ec9dda82cc29", name),
-      megabytes,
-      was: { cache: "transformers-cache", url: hub(KOKORO, "main", name) },
-    },
-    {
-      url: hub(
-        KOKORO_VOICES,
-        "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
-        `voices/${voice}.bin`
-      ),
-      megabytes: 0.5,
-      was: {
-        cache: "kokoro-voices",
-        url: hub(KOKORO_VOICES, "main", `voices/${voice}.bin`),
-      },
-    },
+    { url: hub(KOKORO, KOKORO_REVISION, path), megabytes },
+    { url: kokoroVoice(voice), megabytes: 0.5 },
   ]
 }
 
@@ -135,27 +126,55 @@ export const megabytesOf = (setup: Setup): number =>
 
 export const CACHE = "reader-models"
 
-/**
- * The copy of a file kept in this browser, if there is one. A copy an
- * earlier Reader kept elsewhere is moved to where they are now kept.
- */
+/** The copy of a file kept in this browser, if there is one. */
 async function kept(file: ModelFile): Promise<Response | undefined> {
-  const cache = await caches.open(CACHE)
-  const found = await cache.match(file.url)
-  if (found !== undefined || file.was === undefined) {
-    return found
+  return (await caches.open(CACHE)).match(file.url)
+}
+
+// Where the libraries of Reader's first versions kept Kokoro, under the
+// addresses they fetched it from.
+const OLD_MODELS = "transformers-cache"
+const OLD_VOICES = "kokoro-voices"
+
+/**
+ * Moves what Reader's first versions kept of Kokoro to where files are kept
+ * now, so that it is not downloaded again, and removes the rest of what they
+ * left in this browser.
+ */
+export async function adoptOldCopies() {
+  try {
+    const cache = await caches.open(CACHE)
+    if (await caches.has(OLD_MODELS)) {
+      const old = await caches.open(OLD_MODELS)
+      for (const request of await old.keys()) {
+        const model = Object.values(KOKORO_MODELS).find(({ path }) =>
+          request.url.endsWith(`/${KOKORO}/resolve/main/${path}`)
+        )
+        // oxlint-disable-next-line no-await-in-loop -- A handful of files.
+        const copy = await old.match(request)
+        if (model !== undefined && copy !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop
+          await cache.put(hub(KOKORO, KOKORO_REVISION, model.path), copy)
+        }
+      }
+      await caches.delete(OLD_MODELS)
+    }
+    if (await caches.has(OLD_VOICES)) {
+      const old = await caches.open(OLD_VOICES)
+      for (const request of await old.keys()) {
+        const voice = /\/voices\/(\w+)\.bin$/.exec(request.url)?.[1]
+        // oxlint-disable-next-line no-await-in-loop -- A voice or two.
+        const copy = await old.match(request)
+        if (voice !== undefined && copy !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop
+          await cache.put(kokoroVoice(voice), copy)
+        }
+      }
+      await caches.delete(OLD_VOICES)
+    }
+  } catch {
+    // Without a cache there is nothing to move.
   }
-  if (!(await caches.has(file.was.cache))) {
-    return undefined
-  }
-  const old = await caches.open(file.was.cache)
-  const before = await old.match(file.was.url)
-  if (before === undefined) {
-    return undefined
-  }
-  await cache.put(file.url, before)
-  await old.delete(file.was.url)
-  return cache.match(file.url)
 }
 
 /** Whether every file is already in this browser. */
@@ -277,9 +296,6 @@ const OWNERS: [part: string, model: ModelId][] = [
   ["/kitten-tts-2-mini/", "kitten-mini"],
   ["/supertonic-3/", "supertonic"],
 ]
-// Where an earlier Reader's libraries kept Kokoro.
-const OLD_CACHES = ["transformers-cache", "kokoro-voices"]
-
 /**
  * How many megabytes of each model this browser keeps. A browser without a
  * cache keeps none, and a page that is closing stops the count where it is.
@@ -287,21 +303,13 @@ const OLD_CACHES = ["transformers-cache", "kokoro-voices"]
 export async function keptModels(): Promise<Map<ModelId, number>> {
   const sizes = new Map<ModelId, number>()
   try {
-    for (const name of [CACHE, ...OLD_CACHES]) {
-      // oxlint-disable-next-line no-await-in-loop -- Three caches at most.
-      if (!(await caches.has(name))) {
-        continue
-      }
-      // oxlint-disable-next-line no-await-in-loop
-      const cache = await caches.open(name)
-      // oxlint-disable-next-line no-await-in-loop
-      for (const request of await cache.keys()) {
-        const model = OWNERS.find(([part]) => request.url.includes(part))?.[1]
-        // oxlint-disable-next-line no-await-in-loop
-        const blob = await (await cache.match(request))?.blob()
-        if (model !== undefined && blob !== undefined) {
-          sizes.set(model, (sizes.get(model) ?? 0) + blob.size / 1e6)
-        }
+    const cache = await caches.open(CACHE)
+    for (const request of await cache.keys()) {
+      const model = OWNERS.find(([part]) => request.url.includes(part))?.[1]
+      // oxlint-disable-next-line no-await-in-loop -- A dozen files at most.
+      const blob = await (await cache.match(request))?.blob()
+      if (model !== undefined && blob !== undefined) {
+        sizes.set(model, (sizes.get(model) ?? 0) + blob.size / 1e6)
       }
     }
   } catch {
@@ -312,20 +320,12 @@ export async function keptModels(): Promise<Map<ModelId, number>> {
 
 /** Removes a model's files from this browser, or every model's. */
 export async function forgetModels(model?: ModelId) {
-  for (const name of [CACHE, ...OLD_CACHES]) {
-    // oxlint-disable-next-line no-await-in-loop
-    if (!(await caches.has(name))) {
-      continue
-    }
-    // oxlint-disable-next-line no-await-in-loop
-    const cache = await caches.open(name)
-    // oxlint-disable-next-line no-await-in-loop
-    for (const request of await cache.keys()) {
-      const owner = OWNERS.find(([part]) => request.url.includes(part))?.[1]
-      if (model === undefined || owner === model) {
-        // oxlint-disable-next-line no-await-in-loop
-        await cache.delete(request)
-      }
+  const cache = await caches.open(CACHE)
+  for (const request of await cache.keys()) {
+    const owner = OWNERS.find(([part]) => request.url.includes(part))?.[1]
+    if (model === undefined || owner === model) {
+      // oxlint-disable-next-line no-await-in-loop -- A dozen files at most.
+      await cache.delete(request)
     }
   }
 }
