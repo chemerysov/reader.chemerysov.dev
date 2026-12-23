@@ -1,3 +1,5 @@
+import { speeds } from "@/speech/speed"
+
 const isApple = /Mac|iPhone|iPad/.test(navigator.userAgent)
 
 /** The key shortcuts combine with: Command on Apple devices, Control elsewhere. */
@@ -58,3 +60,79 @@ export const shortcuts = {
   larger: { keys: ["="], aria: "=" },
   help: { keys: ["?"], aria: "Shift+/" },
 } satisfies Record<string, Shortcut>
+
+/** Whether a key pressed there types. */
+export function isEditable(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLInputElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  )
+}
+
+/** Whether what is there is in a dialog, menu or list, whose keys are its own. */
+export function inPopup(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('[role="dialog"], [role="menu"], [role="listbox"]') !== null
+  )
+}
+
+/** Whether what has the focus is pressed by Space or Enter. */
+export function isControl(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest("button, a, select, [role='combobox'], [role='switch']") !==
+      null
+  )
+}
+
+type Reading = {
+  /** A reading plays or is paused. */
+  reading: boolean
+  speed: number
+  /** Reads, pauses or resumes; null where Space is left to the page. */
+  onToggle: (() => void) | null
+  onStep: (direction: 1 | -1) => void
+  onFollow: () => void
+  onSpeed: (speed: number) => void
+}
+
+/**
+ * Does what a key does to a reading, in the app and on the landing page
+ * alike. Returns whether it was such a key.
+ */
+export function pressReadingKey(
+  event: KeyboardEvent,
+  { reading, speed, onToggle, onStep, onFollow, onSpeed }: Reading
+): boolean {
+  const act = (action: () => void) => {
+    event.preventDefault()
+    action()
+    return true
+  }
+  switch (event.key) {
+    case " ":
+      return onToggle !== null && !isControl(event.target)
+        ? act(onToggle)
+        : false
+    case "ArrowLeft":
+    case "ArrowRight":
+      // Also with the focus on a button, as after pressing one of the bar's.
+      return reading
+        ? act(() => onStep(event.key === "ArrowLeft" ? -1 : 1))
+        : false
+  }
+  switch (keyOf(event)) {
+    // The keys that type < and > with Shift, pressed with it or without.
+    case ",":
+    case "<":
+      return act(() => onSpeed(speeds.next(speed, -1)))
+    case ".":
+    case ">":
+      return act(() => onSpeed(speeds.next(speed, 1)))
+    case "f":
+      return reading ? act(onFollow) : false
+  }
+  return false
+}

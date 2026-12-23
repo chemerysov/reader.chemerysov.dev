@@ -1,10 +1,12 @@
-// The runs of read text on the page, each marked with where it starts in the
-// spoken text (`document.tsx`), and how places in the one are found in the
-// other.
+// The runs of read text on the page, each with where it starts in the spoken
+// text, and how places in the one are found in the other.
 
 export type Run = { node: Text; at: number }
 
-/** The runs under an element, in the order they are read. */
+/**
+ * The runs under an element, in the order they are read, as `document.tsx`
+ * marks them.
+ */
 export function readRuns(root: Element): Run[] {
   const runs: Run[] = []
   for (const element of root.querySelectorAll<HTMLElement>("[data-at]")) {
@@ -17,10 +19,13 @@ export function readRuns(root: Element): Run[] {
 }
 
 /** The place in the spoken text of a place in a run, or null outside them. */
-export function spokenOffset(node: Node, offset: number): number | null {
-  const at =
-    node instanceof Text ? node.parentElement?.dataset["at"] : undefined
-  return at === undefined ? null : Number(at) + offset
+export function spokenOffset(
+  runs: Run[],
+  node: Node,
+  offset: number
+): number | null {
+  const run = runs.find((each) => each.node === node)
+  return run === undefined ? null : run.at + offset
 }
 
 // The last run starting before `offset`, or at it when `at` is allowed.
@@ -69,7 +74,7 @@ export function boundaryOffset(
   offset: number,
   length: number
 ): number {
-  const direct = spokenOffset(node, offset)
+  const direct = spokenOffset(runs, node, offset)
   if (direct !== null) {
     return direct
   }

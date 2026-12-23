@@ -1,0 +1,575 @@
+import { cn } from "cn"
+import { Play } from "lucide-react"
+import {
+  type CSSProperties,
+  type Ref,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
+import { createPortal } from "react-dom"
+
+import { Keys } from "@/components/keys"
+import { Button } from "@/components/ui/button"
+import { inPopup, isControl, shortcuts } from "@/lib/keyboard"
+import {
+  boundaryOffset,
+  rangeOf,
+  readRuns,
+  type Run,
+  spokenOffset,
+} from "@/lib/runs"
+import { sentenceAt, type Span, wholeWords } from "@/lib/segments"
+import type { SpeechPlayer } from "@/speech/speech-player"
+
+/** A text as it is read, found again on the page whenever this changes. */
+export type ReadText = { spoken: string }
+
+/** A text that scrolls with the page around it rather than on its own. */
+export type OnPage = {
+  /** How much of the top of the window the page's header covers. */
+  covered: () => number
+  /** What on the page is read text; the rest answers no click. */
+  readable: string
+}
+
+type ReadingLayerProps = {
+  /** What holds the text on the page. */
+  view: RefObject<HTMLElement | null>
+  text: ReadText | null
+  runsOf?: (view: HTMLElement) => Run[]
+  /** Given for a text that is part of a page. */
+  onPage?: OnPage
+  player: SpeechPlayer
+  /** The text is shown to be read. */
+  shown: boolean
+  /** A reading plays or is paused. */
+  reading: boolean
+  /** What is being read is kept in sight. */
+  following: boolean
+  /** Whether the word and the sentence being heard are lit up. */
+  lit: { word: boolean; sentence: boolean }
+  /** The reader scrolled by hand during a reading. */
+  onScrollAway: () => void
+  /** Brings what is being read into sight, for Follow reading. */
+  handle: Ref<ReadingHandle>
+  /** The player bar, which a touch screen's Read selection sits above. */
+  bar: RefObject<HTMLElement | null>
+  /** Reads a span of the spoken text, asked for by a click or a selection. */
+  onRead: (span: Span) => void
+}
+
+export type ReadingHandle = { showReading: () => void }
+
+// Keys that scroll the view when it has the focus.
+const SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+])
+
+/** What scrolls a text: its view, or the page it is part of. */
+const scrollerOf = (view: HTMLElement, onPage: OnPage | undefined) =>
+  onPage === undefined ? view : document.documentElement
+
+/** Where on the screen a text is seen. */
+function boxOf(
+  view: HTMLElement,
+  onPage: OnPage | undefined
+): { top: number; height: number } {
+  if (onPage === undefined) {
+    return view.getBoundingClientRect()
+  }
+  const top = onPage.covered()
+  return { top, height: window.innerHeight - top }
+}
+
+/**
+ * Holds the line being read a third of the way down where the text is seen:
+ * scrolls there each time the reading goes on to a line below that, and
+ * whenever it is out of sight above. Returns where the text was sent, so that
+ * the next words on the same line do not send it again while it is still on
+ * its way.
+ */
+function hold(
+  view: HTMLElement,
+  onPage: OnPage | undefined,
+  target: Range,
+  aim: number | null
+): number | null {
+  const scroller = scrollerOf(view, onPage)
+  const box = boxOf(view, onPage)
+  // The first line of a sentence that has no timed words; an empty box is
+  // the end of the line before it.
+  const line =
+    [...target.getClientRects()].find((rect) => rect.width > 0) ??
+    target.getBoundingClientRect()
+  const top = line.top - box.top
+  const place = box.height / 3
+  const to = Math.min(
+    Math.max(scroller.scrollTop + top - place, 0),
+    scroller.scrollHeight - scroller.clientHeight
+  )
+  if (
+    (top <= place + 1 && top >= 48) ||
+    (aim !== null && Math.abs(to - aim) < line.height / 2)
+  ) {
+    return aim
+  }
+  scroller.scrollTo({
+    top: to,
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "instant"
+      : "smooth",
+  })
+  return to
+}
+
+/**
+ * Paints the whole view again. Safari repaints only the text of a highlight
+ * that is cleared or removed, leaving the rest of its line box painted; a
+ * change to the view's background, which stays clear, repaints all of it.
+ */
+function repaint(view: HTMLElement) {
+  view.style.backgroundColor =
+    view.style.backgroundColor === "" ? "rgb(255 255 255 / 0)" : ""
+}
+
+/** The place in the spoken text under a point, if it falls on read text. */
+function offsetAt(
+  x: number,
+  y: number,
+  view: HTMLElement,
+  runs: Run[]
+): number | null {
+  let node: Node | undefined
+  let offset = 0
+  if ("caretPositionFromPoint" in document) {
+    const position = document.caretPositionFromPoint(x, y)
+    node = position?.offsetNode
+    offset = position?.offset ?? 0
+  } else {
+    // Safari before 26.2 has only the older, non-standard form.
+    const range = (
+      document as {
+        caretRangeFromPoint?: (x: number, y: number) => Range | null
+      }
+    ).caretRangeFromPoint?.(x, y)
+    node = range?.startContainer
+    offset = range?.startOffset ?? 0
+  }
+  return node !== undefined && view.contains(node)
+    ? spokenOffset(runs, node, offset)
+    : null
+}
+
+/**
+ * What a text shown to be read does. Pointing at a sentence lights it up and
+ * clicking it reads from there; selecting text offers to read just that. While
+ * a reading plays, the sentence and the word being heard are highlighted, and
+ * the text follows them line by line until the reader scrolls away. The
+ * highlights paint over the text without changing the page's structure. The
+ * app's view of a text and the landing page both have it.
+ */
+export function ReadingLayer({
+  view: ref,
+  text,
+  runsOf = readRuns,
+  onPage,
+  player,
+  shown,
+  reading,
+  following,
+  lit,
+  onScrollAway,
+  handle,
+  bar,
+  onRead,
+}: ReadingLayerProps) {
+  const [selection, setSelection] = useState<{
+    span: Span
+    /** Beside the selection, or above the bar when there is no place. */
+    place: CSSProperties | null
+  } | null>(null)
+  const selecting = useRef(false)
+  const hadSelection = useRef(false)
+  const touched = useRef(false)
+  const spoken = text?.spoken ?? ""
+
+  // What is being read, kept for Follow reading, and where the text was last
+  // sent to keep it in sight.
+  const latest = useRef<Range | null>(null)
+  const aim = useRef<number | null>(null)
+  useImperativeHandle(
+    handle,
+    () => ({
+      showReading() {
+        if (ref.current !== null && latest.current !== null) {
+          aim.current = hold(ref.current, onPage, latest.current, null)
+        }
+      },
+    }),
+    [ref, onPage]
+  )
+  const isFollowing = useEffectEvent(() => following)
+  const isLit = useEffectEvent(() => lit)
+  const scrolledAway = useEffectEvent(() => onScrollAway())
+
+  // Where each run of read text is on the page, found again when it changes.
+  const runs = useRef<Run[]>([])
+  const findRuns = useEffectEvent(runsOf)
+  useLayoutEffect(() => {
+    runs.current =
+      text === null || ref.current === null ? [] : findRuns(ref.current)
+  }, [text, ref])
+
+  // The sentence being read, and the word in it.
+  useEffect(() => {
+    const view = ref.current
+    if (!reading || view === null || !("highlights" in CSS)) {
+      return undefined
+    }
+
+    const sentence = new Highlight()
+    const word = new Highlight()
+    // Above the sentence, which is above the one under the pointer.
+    sentence.priority = 1
+    word.priority = 2
+    CSS.highlights.set("reader-sentence", sentence)
+    CSS.highlights.set("reader-word", word)
+
+    const scroller = scrollerOf(view, onPage)
+    // Scrolling by hand stops the text following the reading, until Follow
+    // reading or the next reading; scrolling done here does not.
+    const away = (event: Event) => {
+      // A menu open over the page scrolls by itself.
+      if (!inPopup(event.target)) {
+        aim.current = null
+        scrolledAway()
+      }
+    }
+    const awayByKey = (event: Event) => {
+      if (event instanceof KeyboardEvent && SCROLL_KEYS.has(event.key)) {
+        away(event)
+      }
+    }
+    const awayByScrollbar = (event: Event) => {
+      if (
+        event instanceof PointerEvent &&
+        event.target === scroller &&
+        event.offsetX > scroller.clientWidth
+      ) {
+        away(event)
+      }
+    }
+    const heardBy = scroller === view ? view : window
+    const listening = new AbortController()
+    const passive = { passive: true, signal: listening.signal }
+    heardBy.addEventListener("wheel", away, passive)
+    heardBy.addEventListener("touchmove", away, passive)
+    heardBy.addEventListener("keydown", awayByKey, passive)
+    heardBy.addEventListener("pointerdown", awayByScrollbar, passive)
+
+    let shownKey = ""
+    let frame = 0
+    const tick = () => {
+      const position = player.position()
+      const key =
+        position === null
+          ? ""
+          : `${position.chunk.start}:${position.word?.start ?? ""}`
+      if (key !== shownKey && position !== null) {
+        shownKey = key
+        const { chunk } = position
+        sentence.clear()
+        word.clear()
+        const heard = rangeOf(
+          runs.current,
+          chunk.start,
+          chunk.start + chunk.text.length
+        )
+        const current =
+          position.word === null
+            ? null
+            : rangeOf(
+                runs.current,
+                chunk.start + position.word.start,
+                chunk.start + position.word.end
+              )
+        if (heard !== null && isLit().sentence) {
+          sentence.add(heard)
+        }
+        if (current !== null && isLit().word) {
+          word.add(current)
+        }
+        const followed = current ?? heard
+        latest.current = followed
+        if (followed !== null && isFollowing()) {
+          aim.current = hold(view, onPage, followed, aim.current)
+        }
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+
+    return () => {
+      cancelAnimationFrame(frame)
+      latest.current = null
+      aim.current = null
+      listening.abort()
+      sentence.clear()
+      word.clear()
+      CSS.highlights.delete("reader-sentence")
+      CSS.highlights.delete("reader-word")
+      repaint(view)
+    }
+    // The text cannot change while it is read.
+  }, [reading, player, ref, onPage])
+
+  // The sentence under the pointer is lit up to show where a click reads
+  // from, and a click reads from its start to the end of the text. A click
+  // that ends a selection, or only clears one, reads nothing, and one on a
+  // link follows it.
+  const sentenceUnder = useEffectEvent(
+    (view: HTMLElement, event: MouseEvent): Span | null => {
+      if (
+        onPage !== undefined &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest(onPage.readable) !== null
+        )
+      ) {
+        return null
+      }
+      const offset = offsetAt(event.clientX, event.clientY, view, runs.current)
+      return offset === null ? null : sentenceAt(spoken, offset)
+    }
+  )
+  const readFrom = useEffectEvent((start: number) =>
+    onRead({ start, end: spoken.length })
+  )
+  useEffect(() => {
+    const view = ref.current
+    if (!shown || view === null) {
+      return undefined
+    }
+    const highlight = "highlights" in CSS ? new Highlight() : null
+    if (highlight !== null) {
+      CSS.highlights.set("reader-hover", highlight)
+    }
+    let pointedAt = -1
+    const leave = () => {
+      pointedAt = -1
+      highlight?.clear()
+    }
+    const pointAt = (event: PointerEvent) => {
+      if (highlight === null || event.pointerType !== "mouse") {
+        return
+      }
+      const sentence = selecting.current ? null : sentenceUnder(view, event)
+      const start = sentence?.start ?? -1
+      if (start === pointedAt) {
+        return
+      }
+      leave()
+      pointedAt = start
+      const range =
+        sentence === null
+          ? null
+          : rangeOf(runs.current, sentence.start, sentence.end)
+      if (range !== null) {
+        highlight.add(range)
+      }
+    }
+    const press = (event: PointerEvent) => {
+      hadSelection.current = window.getSelection()?.isCollapsed === false
+      selecting.current = event.pointerType === "mouse"
+      touched.current = event.pointerType === "touch"
+      leave()
+    }
+    const click = (event: MouseEvent) => {
+      if (
+        event.detail > 1 ||
+        window.getSelection()?.isCollapsed === false ||
+        hadSelection.current ||
+        (event.target instanceof Element &&
+          event.target.closest("a, button") !== null)
+      ) {
+        return
+      }
+      const sentence = sentenceUnder(view, event)
+      if (sentence !== null) {
+        readFrom(sentence.start)
+      }
+    }
+    const listening = new AbortController()
+    const { signal } = listening
+    view.addEventListener("pointermove", pointAt, { signal })
+    view.addEventListener("pointerleave", leave, { signal })
+    view.addEventListener("pointerdown", press, { signal })
+    view.addEventListener("click", click, { signal })
+    return () => {
+      listening.abort()
+      highlight?.clear()
+      if (highlight !== null) {
+        CSS.highlights.delete("reader-hover")
+      }
+    }
+  }, [shown, ref])
+
+  // A selection in the view offers to read it, by a button above it.
+  useEffect(() => {
+    if (!shown) {
+      return undefined
+    }
+    const update = () => {
+      const view = ref.current
+      const selected = window.getSelection()
+      if (
+        view === null ||
+        selected === null ||
+        selected.rangeCount === 0 ||
+        selected.isCollapsed ||
+        selecting.current
+      ) {
+        setSelection(null)
+        return
+      }
+      const range = selected.getRangeAt(0)
+      if (!view.contains(range.commonAncestorContainer)) {
+        setSelection(null)
+        return
+      }
+      const span = wholeWords(
+        spoken,
+        boundaryOffset(
+          runs.current,
+          range.startContainer,
+          range.startOffset,
+          spoken.length
+        ),
+        boundaryOffset(
+          runs.current,
+          range.endContainer,
+          range.endOffset,
+          spoken.length
+        )
+      )
+      const rect = range.getBoundingClientRect()
+      // What Read selection is placed in: the view's frame, or the page.
+      const frame = (
+        onPage === undefined ? view.parentElement : document.body
+      )?.getBoundingClientRect()
+      if (span === null || frame === undefined) {
+        setSelection(null)
+        return
+      }
+      // A touch screen puts its own menu above or below the selection, so
+      // there the button waits above the bar.
+      if (touched.current) {
+        setSelection({ span, place: null })
+        return
+      }
+      // Clear of the text it covers, as a selection toolbar sits; below the
+      // selection when there is no room above. The button is 24 px high.
+      const above = rect.top - 24 - 8
+      setSelection({
+        span,
+        place: {
+          left: Math.min(
+            Math.max(rect.left + rect.width / 2 - frame.left, 72),
+            frame.width - 72
+          ),
+          top:
+            (above < boxOf(view, onPage).top + 8 ? rect.bottom + 8 : above) -
+            frame.top,
+        },
+      })
+    }
+    const released = () => {
+      selecting.current = false
+      requestAnimationFrame(update)
+    }
+    document.addEventListener("selectionchange", update)
+    document.addEventListener("pointerup", released)
+    return () => {
+      document.removeEventListener("selectionchange", update)
+      document.removeEventListener("pointerup", released)
+    }
+  }, [shown, ref, spoken, onPage])
+
+  function readSelection(span: Span) {
+    onRead(span)
+    window.getSelection()?.removeAllRanges()
+    setSelection(null)
+  }
+
+  // Enter reads the selection offered, unless a control has the focus.
+  const offered = shown && selection !== null
+  const readOffered = useEffectEvent(() => {
+    if (selection !== null) {
+      readSelection(selection.span)
+    }
+  })
+  useEffect(() => {
+    if (!offered) {
+      return undefined
+    }
+    const press = (event: KeyboardEvent) => {
+      if (
+        event.key === "Enter" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !isControl(event.target) &&
+        !inPopup(event.target)
+      ) {
+        event.preventDefault()
+        readOffered()
+      }
+    }
+    document.addEventListener("keydown", press)
+    return () => document.removeEventListener("keydown", press)
+  }, [offered])
+
+  if (!offered) {
+    return null
+  }
+  const offer = (
+    <Button
+      size="sm"
+      // Keeps the selection while the button is pressed.
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={() => readSelection(selection.span)}
+      aria-keyshortcuts={shortcuts.readSelection.aria}
+      {...(selection.place !== null && { style: selection.place })}
+      className={cn(
+        "gap-3 shadow-lg shadow-black/10 pointer-fine:pr-1",
+        selection.place === null
+          ? "pointer-events-auto order-first"
+          : "absolute z-10 -translate-x-1/2"
+      )}
+    >
+      <span className="flex items-center gap-1.5">
+        <Play className="fill-current" aria-hidden="true" />
+        Read selection
+      </span>
+      {/* Touch screens have no keys to press. */}
+      <Keys
+        shortcut={shortcuts.readSelection}
+        className="h-4 min-w-4 bg-primary-foreground/15 text-primary-foreground pointer-coarse:hidden"
+      />
+    </Button>
+  )
+  return selection.place === null && bar.current !== null
+    ? createPortal(offer, bar.current)
+    : offer
+}

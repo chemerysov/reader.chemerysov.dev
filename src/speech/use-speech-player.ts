@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react"
 import { type Settings, settings } from "@/lib/settings"
 
 import type { Preferences } from "./messages"
+import { startWorker } from "./speaker"
 import { SpeechPlayer } from "./speech-player"
 
 const preferencesOf = ({ voice, voices, language }: Settings): Preferences => ({
@@ -19,7 +20,11 @@ let player: SpeechPlayer | null = null
 function getPlayer(): SpeechPlayer {
   if (player === null) {
     let known = settings.get()
-    const created = new SpeechPlayer(preferencesOf(known), known.device)
+    const created = new SpeechPlayer(
+      preferencesOf(known),
+      known.device,
+      startWorker
+    )
     settings.subscribe(() => {
       const next = settings.get()
       if (next.device !== known.device) {

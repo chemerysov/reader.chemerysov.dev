@@ -138,6 +138,12 @@
   color: var(--foreground);
 }
 
+/* On the landing page while it is read (src/site/listen.tsx): a click on what
+   is read goes on from there, as in the app. */
+[data-listening] [data-narrated] {
+  cursor: pointer;
+}
+
 /* The picture of the reader on the landing page (src/site/landing.tsx): a
    sentence lit up, and the word being heard moving along it. */
 .reading-sentence {

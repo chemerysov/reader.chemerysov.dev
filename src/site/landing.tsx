@@ -15,6 +15,7 @@ import {
 import type { ReactNode } from "react"
 
 import { Logo } from "@/components/logo"
+import { Kbd } from "@/components/ui/kbd"
 import { downloadOf, languagesOf, MODELS } from "@/speech/catalog"
 
 import { Action, Site, TextLink } from "./layout"
@@ -35,12 +36,12 @@ const BODY = "max-w-[36em] text-lg/relaxed text-foreground/75"
 const HEADING = "text-3xl font-semibold tracking-tight text-balance"
 
 // What the recording reads is marked with this, in the order it is read
-// (`tools/narrate.mjs`, `listen.ts`).
+// (`tools/narrate.mjs`, `listen.tsx`).
 const said = { "data-narrated": "" }
 
 export function Landing() {
   return (
-    <Site glow>
+    <Site glow voice={<Voice />}>
       <section>
         <div className="mx-auto grid max-w-5xl items-center gap-12 px-6 pt-14 pb-16 md:grid-cols-[1.05fr_1fr] md:pt-24 md:pb-28">
           <div className="flex flex-col items-start gap-6">
@@ -62,7 +63,7 @@ export function Landing() {
                 type="button"
                 data-listen=""
                 hidden
-                className="flex items-center gap-2 rounded-lg border bg-background/60 px-5 py-2.5 font-medium hover:bg-muted data-loading:animate-pulse"
+                className="flex items-center gap-2 rounded-lg border bg-background/60 px-5 py-2.5 font-medium hover:bg-muted"
               >
                 <Play className="size-4 fill-current" aria-hidden="true" />
                 Listen to this page
@@ -201,8 +202,6 @@ export function Landing() {
           <Action href="/app/">Open Reader</Action>
         </div>
       </section>
-
-      <Listening />
     </Site>
   )
 }
@@ -229,56 +228,15 @@ function Point({
   )
 }
 
-const BAR_BUTTON =
-  "flex h-9 items-center justify-center rounded-md hover:bg-muted [&_svg]:size-4"
-
-// The bar the recording is played from, as the app's own: shown and worked
-// by `listen.ts`.
-function Listening() {
+// What reads the page, shown while it is read (`listen.tsx`), as the app's
+// header shows its voice.
+function Voice() {
   return (
-    <div
-      data-listening=""
-      hidden
-      className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4"
-    >
-      <div className="pointer-events-auto flex items-center gap-1 rounded-xl border bg-popover/90 p-1.5 shadow-lg shadow-black/5 backdrop-blur-md dark:shadow-black/40">
-        <button
-          type="button"
-          data-listen-toggle=""
-          className="group flex h-9 min-w-28 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/85 [&_svg]:size-4"
-        >
-          <Pause
-            className="fill-current group-data-paused:hidden"
-            aria-hidden="true"
-          />
-          <span className="group-data-paused:hidden">Pause</span>
-          <Play
-            className="hidden fill-current group-data-paused:block"
-            aria-hidden="true"
-          />
-          <span className="hidden group-data-paused:block">Resume</span>
-        </button>
-        <button
-          type="button"
-          data-listen-speed=""
-          aria-label="Speed"
-          className={`${BAR_BUTTON} w-14 text-sm font-medium tabular-nums`}
-        >
-          1×
-        </button>
-        <button
-          type="button"
-          data-listen-stop=""
-          aria-label="Stop"
-          className={`${BAR_BUTTON} w-9`}
-        >
-          <Square className="fill-current" aria-hidden="true" />
-        </button>
-        <p className="border-l py-1 pr-2 pl-3 text-sm whitespace-nowrap text-muted-foreground max-sm:hidden">
-          Heart, an AI voice from Kokoro
-        </p>
-      </div>
-    </div>
+    <span className="flex items-center gap-1.5 text-sm font-medium not-in-data-listening:hidden max-sm:hidden">
+      <span className="size-2 rounded-full bg-emerald-500" />
+      Heart
+      <span className="font-normal text-muted-foreground">AI voice</span>
+    </span>
   )
 }
 
@@ -311,15 +269,29 @@ function Picture() {
         <p className="mt-4 text-muted-foreground">Nothing is sent anywhere.</p>
       </div>
       <div className="absolute inset-x-0 bottom-5 flex justify-center">
-        <div className="flex items-center gap-3 rounded-xl border bg-popover px-3 py-2 text-sm text-muted-foreground shadow-lg shadow-black/5 dark:shadow-black/40">
-          <SkipBack className="size-4 fill-current" />
-          <span className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground">
-            <Pause className="size-4 fill-current" />
-            Pause
+        {/* The app's bar (`player-bar.tsx`), drawn still. */}
+        <div className="relative flex items-center gap-1 overflow-hidden rounded-xl border bg-popover p-1.5 text-xs font-medium shadow-lg shadow-black/5 dark:shadow-black/40 [&_svg]:size-4 [&_svg]:fill-current">
+          <span className="flex size-8 items-center justify-center">
+            <SkipBack />
           </span>
-          <SkipForward className="size-4 fill-current" />
-          <Square className="size-4 fill-current" />
-          <span className="font-medium text-foreground tabular-nums">2×</span>
+          <span className="flex h-8 min-w-28 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-primary-foreground sm:pointer-fine:min-w-38 sm:pointer-fine:justify-start sm:pointer-fine:pr-1.5">
+            <Pause />
+            Pause
+            <Kbd className="ml-auto bg-primary-foreground/15 text-primary-foreground max-sm:hidden pointer-coarse:hidden">
+              Space
+            </Kbd>
+          </span>
+          <span className="flex size-8 items-center justify-center">
+            <SkipForward />
+          </span>
+          <span className="flex size-8 items-center justify-center">
+            <Square />
+          </span>
+          <span className="w-12 text-center tabular-nums">2×</span>
+          <span className="border-l py-1 pr-2 pl-3 font-normal text-muted-foreground tabular-nums max-sm:hidden">
+            2 / 3
+          </span>
+          <span className="absolute bottom-0 left-0 h-0.5 w-2/3 bg-primary/70" />
         </div>
       </div>
     </div>

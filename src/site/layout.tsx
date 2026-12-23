@@ -10,10 +10,13 @@ const link = "text-muted-foreground hover:text-foreground"
 export function Site({
   children,
   glow = false,
+  voice,
 }: {
   children: ReactNode
   /** A faint wash of the accent behind the top of the page. */
   glow?: boolean
+  /** The voice that reads the page aloud, in the header. */
+  voice?: ReactNode
 }) {
   return (
     <div className={`flex min-h-screen flex-col ${glow ? "top-glow" : ""}`}>
@@ -25,6 +28,7 @@ export function Site({
             Reader
           </a>
           <nav className="flex items-center gap-5 text-sm max-sm:gap-4">
+            {voice}
             <a href="/voices/" className={link}>
               Voices
             </a>

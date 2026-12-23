@@ -18,6 +18,8 @@ const RATE = 24_000
 // Silence before the first word and after the last, in seconds.
 const LEAD = 0.1
 const TAIL = 0.3
+// As loud as a sample is to count as sound, as in `src/site/recording.ts`.
+const SOUND = 0.02
 const AUDIO = "public/narration/landing.mp3"
 const TIMES = "src/site/narration.json"
 
@@ -186,7 +188,13 @@ execFileSync("ffmpeg", [
 ])
 await writeFile(
   TIMES,
-  JSON.stringify({ pieces, seconds: round(samples.length / RATE), sentences })
+  JSON.stringify({
+    pieces,
+    seconds: round(samples.length / RATE),
+    // When its first sound is, which places it in what a browser decodes.
+    sound: round(samples.findIndex((each) => Math.abs(each) >= SOUND) / RATE),
+    sentences,
+  })
 )
 execFileSync("pnpm", ["exec", "prettier", "--write", TIMES], {
   stdio: "ignore",

@@ -7,6 +7,7 @@ import { forgetModels, type Setup } from "./files"
 import type { Language } from "./languages"
 import type { FromWorker, Preferences, ToWorker } from "./messages"
 import { pauseBetween } from "./pauses"
+import type { Speaker, StartSpeaker } from "./speaker"
 import { speeds } from "./speed"
 import { stretch } from "./stretch"
 import type { WordTiming } from "./timing"
@@ -100,12 +101,14 @@ type Reading = {
 }
 
 /**
- * Reads text aloud with the speech worker. Holds one reading at a time; every
+ * Reads text aloud with the speech a speaker makes, the speech worker's in the
+ * app and a recording's on the landing page. Holds one reading at a time; every
  * new reading or stop starts a new session and ignores late replies from the
  * previous one.
  */
 export class SpeechPlayer {
-  #worker: Worker | null = null
+  #startSpeaker: StartSpeaker
+  #speaker: Speaker | null = null
   #listeners = new Set<() => void>()
   #state: PlayerState = {
     status: "starting",
@@ -146,27 +149,28 @@ export class SpeechPlayer {
   #detections = new Map<number, (language: Language) => void>()
   #detectionId = 0
 
-  constructor(preferences: Preferences, device: DeviceChoice) {
+  constructor(
+    preferences: Preferences,
+    device: DeviceChoice,
+    startSpeaker: StartSpeaker
+  ) {
     this.#preferences = preferences
     this.#device = device
-    this.#startWorker()
+    this.#startSpeaker = startSpeaker
+    this.#start()
   }
 
-  #startWorker() {
-    const worker = new Worker(new URL("./worker.ts", import.meta.url), {
-      type: "module",
-    })
-    worker.addEventListener("message", (event: MessageEvent<FromWorker>) =>
-      this.#handle(event.data)
+  #start() {
+    this.#speaker = this.#startSpeaker(
+      (message) => this.#handle(message),
+      // One that stopped is in no known state, so it is ended, and the next
+      // reading starts another.
+      (error) => {
+        this.#speaker?.end()
+        this.#speaker = null
+        this.#fail(error || "The speech engine stopped.")
+      }
     )
-    // An error the worker did not catch leaves it in no known state, so it is
-    // ended, and the next reading starts another.
-    worker.addEventListener("error", (event) => {
-      worker.terminate()
-      this.#worker = null
-      this.#fail(event.message || "The speech engine stopped.")
-    })
-    this.#worker = worker
     this.#post({
       type: "start",
       device: this.#device,
@@ -224,8 +228,8 @@ export class SpeechPlayer {
     }
     this.stop()
     this.#unlockAudio()
-    if (this.#worker === null) {
-      this.#startWorker()
+    if (this.#speaker === null) {
+      this.#start()
     }
     this.#reading = {
       text,
@@ -274,6 +278,19 @@ export class SpeechPlayer {
     }
     void this.#context.resume()
     this.#update({ status: "playing" })
+  }
+
+  /**
+   * Falls silent as the reader goes to another page: a reading is paused, to
+   * be resumed on the way back, and one still waiting for its first words, or
+   * a sample, is dropped.
+   */
+  leave() {
+    if (this.#state.pending || this.#state.sample) {
+      this.stop()
+    } else {
+      this.pause()
+    }
   }
 
   /** Ends the reading, or drops the one waiting for the voice. */
@@ -395,9 +412,9 @@ export class SpeechPlayer {
   async forget(model?: ModelId) {
     this.stop()
     await forgetModels(model)
-    this.#worker?.terminate()
+    this.#speaker?.end()
     this.#update({ status: "starting", setup: null, loadProgress: null })
-    this.#startWorker()
+    this.#start()
   }
 
   /** Runs the models elsewhere, in a worker of its own. */
@@ -407,9 +424,9 @@ export class SpeechPlayer {
     }
     this.#device = device
     this.stop()
-    this.#worker?.terminate()
+    this.#speaker?.end()
     this.#update({ status: "starting", setup: null, loadProgress: null })
-    this.#startWorker()
+    this.#start()
   }
 
   /** The language a text is in. */
@@ -780,8 +797,7 @@ export class SpeechPlayer {
   }
 
   #post(message: ToWorker) {
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Worker.postMessage has no target origin.
-    this.#worker?.postMessage(message)
+    this.#speaker?.post(message)
   }
 
   #update(changes: Partial<PlayerState>) {

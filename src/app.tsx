@@ -18,7 +18,8 @@ import { Logo } from "@/components/logo"
 import { PlayerBar } from "@/components/player-bar"
 import { SettingsPage } from "@/components/settings-page"
 import { ShortcutsDialog } from "@/components/shortcuts-dialog"
-import { TextView, type TextViewHandle } from "@/components/text-view"
+import type { ReadingHandle } from "@/components/reading-layer"
+import { TextView } from "@/components/text-view"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -29,7 +30,15 @@ import {
 import { VoicePicker } from "@/components/voice-picker"
 import { VoiceStatus } from "@/components/voice-status"
 import { toDocument } from "@/lib/document"
-import { hasModifier, keyOf, type Shortcut, shortcuts } from "@/lib/keyboard"
+import {
+  hasModifier,
+  inPopup,
+  isEditable,
+  keyOf,
+  pressReadingKey,
+  type Shortcut,
+  shortcuts,
+} from "@/lib/keyboard"
 import {
   keepPosition,
   keepText,
@@ -42,7 +51,6 @@ import type { Span } from "@/lib/segments"
 import { useSettings } from "@/lib/settings"
 import { textSizes, zoomed } from "@/lib/text-size"
 import type { Language } from "@/speech/languages"
-import { speeds } from "@/speech/speed"
 import { useSpeechPlayer } from "@/speech/use-speech-player"
 
 // The text field and the view of the text sit in the same place with the
@@ -59,23 +67,6 @@ const KEEP_AFTER = 600
 const EXCERPT = 180
 // What is told from the start of a text: its language.
 const SAMPLE = 4000
-
-function isEditable(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLInputElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
-  )
-}
-
-// A control that Space or an arrow key works by itself.
-function isControl(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    target.closest("button, a, select, [role='combobox'], [role='switch']") !==
-      null
-  )
-}
 
 export function App() {
   const route = useRoute()
@@ -101,7 +92,7 @@ export function App() {
   const field = useRef<HTMLTextAreaElement>(null)
   const view = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
-  const textView = useRef<TextViewHandle>(null)
+  const textView = useRef<ReadingHandle>(null)
   // The view keeps what is being read in sight until the reader scrolls by
   // hand, and again from Follow reading or the next reading.
   const [following, setFollowing] = useState(true)
@@ -234,6 +225,20 @@ export function App() {
   })
   useEffect(() => player.subscribe(note), [player])
 
+  // Nothing is heard away from the text: the library and the settings pause
+  // the reading, and so does leaving the page, which a browser may keep and
+  // bring back as it was.
+  useEffect(() => {
+    if (route !== "reader") {
+      player.leave()
+    }
+  }, [route, player])
+  useEffect(() => {
+    const leave = () => player.leave()
+    window.addEventListener("pagehide", leave)
+    return () => window.removeEventListener("pagehide", leave)
+  }, [player])
+
   function change(next: string) {
     // What was read stays read while the text before it stays the same.
     if (next.slice(0, position) !== text.slice(0, position)) {
@@ -327,15 +332,11 @@ export function App() {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     // Keys pressed in a dialog or a menu are its own: Escape closes it, and a
     // letter in a menu moves to an item.
-    if (
-      event.target instanceof Element &&
-      event.target.closest(
-        '[role="dialog"], [role="menu"], [role="listbox"]'
-      ) !== null
-    ) {
+    if (inPopup(event.target)) {
       return
     }
-    if (event.key === "Enter" && hasModifier(event)) {
+    const here = route === "reader"
+    if (event.key === "Enter" && hasModifier(event) && here) {
       event.preventDefault()
       toggle()
       return
@@ -357,6 +358,20 @@ export function App() {
     ) {
       return
     }
+    // Only the text itself is read, paused and stepped through; the speed is
+    // also in the settings.
+    if (
+      pressReadingKey(event, {
+        reading: reading && here,
+        speed: state.speed,
+        onToggle: here ? toggle : null,
+        onStep: (direction) => player.step(direction),
+        onFollow: follow,
+        onSpeed: (speed) => player.setSpeed(speed),
+      })
+    ) {
+      return
+    }
     const act = (action: () => void) => {
       event.preventDefault()
       action()
@@ -364,29 +379,7 @@ export function App() {
     // To a view, or back to the text from it.
     const visit = (to: Route) =>
       act(() => navigate(route === to ? "reader" : to))
-    switch (event.key) {
-      case " ":
-        if (!isControl(event.target)) {
-          act(toggle)
-        }
-        return
-      case "ArrowLeft":
-      case "ArrowRight":
-        if (reading && !isControl(event.target)) {
-          act(() => player.step(event.key === "ArrowLeft" ? -1 : 1))
-        }
-        return
-    }
     switch (keyOf(event)) {
-      // The keys that type < and > with Shift, pressed with it or without.
-      case ",":
-      case "<":
-        act(() => player.setSpeed(speeds.next(state.speed, -1)))
-        return
-      case ".":
-      case ">":
-        act(() => player.setSpeed(speeds.next(state.speed, 1)))
-        return
       case "=":
       case "+":
         act(() => zoom(1))
@@ -399,13 +392,8 @@ export function App() {
         act(() => setShortcutsOpen(true))
         return
       case "e":
-        if (showView && route === "reader") {
+        if (showView && here) {
           act(edit)
-        }
-        return
-      case "f":
-        if (reading) {
-          act(follow)
         }
         return
       case "n":
@@ -652,7 +640,7 @@ export function App() {
               sentence: chosen.highlightSentence,
             }}
             onScrollAway={() => setFollowing(false)}
-            shown={showView}
+            shown={showView && route === "reader"}
             reading={reading}
             textDocument={textDocument}
             player={player}
