@@ -64,15 +64,37 @@ export function titleOf(text: string): string {
     : title
 }
 
-function describe(text: string) {
+// What Markdown puts at the start of a line, around words and in place of a
+// line, and how it writes a link: a list of texts shows the words alone.
+const LINE_MARKS = /^(?:[#>\-*+\s]|\d{1,3}[.)]\s|\[[ xX]\]\s)+/
+const RULE = /^[\s|:\-*_=]+$/
+const LINK = /!?\[([^\]]*)\]\([^)]*\)/g
+const WORD_MARKS = /[*_`~|]/g
+
+/** A text's first words after its title, without the marks of Markdown. */
+export function previewOf(text: string): string {
   const trimmed = text.trim()
-  const rest = trimmed.slice(trimmed.indexOf("\n") + 1)
+  const end = trimmed.indexOf("\n")
+  if (end === -1) {
+    return ""
+  }
+  return trimmed
+    .slice(end + 1)
+    .split("\n")
+    .filter((line) => !RULE.test(line))
+    .map((line) =>
+      line.replace(LINE_MARKS, "").replace(LINK, "$1").replace(WORD_MARKS, "")
+    )
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, PREVIEW_LENGTH)
+}
+
+function describe(text: string) {
   return {
     title: titleOf(text) || "Untitled",
-    preview: (trimmed.includes("\n") ? rest : "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, PREVIEW_LENGTH),
+    preview: previewOf(text),
     length: text.length,
   }
 }

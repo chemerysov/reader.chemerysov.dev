@@ -18,6 +18,10 @@ private func folder() -> URL {
         #expect(list[1].title == "A title")
         #expect(list[1].preview == "Its first words, and more.")
         #expect(list[0].preview.isEmpty)
+        // A preview shows words, not the marks Markdown puts around them.
+        let marked = await library.keepText(nil, "Title\n\n- **Xcode (in the background):** only if needed.\n## Next")
+        #expect(await library.entry(marked)?.preview == "Xcode (in the background): only if needed. Next")
+        await library.remove(marked)
 
         // How far a text was read stays with it while what was read stays
         // the same, and is forgotten when an edit reaches back into it.
@@ -38,7 +42,7 @@ private func folder() -> URL {
         }
         #expect(text == "# Another title\n\nIts first words.")
         #expect(position == 0)
-        #expect(await again.keepText(nil, "A third") == 3)
+        #expect(await again.keepText(nil, "A third") == 4)
 
         let exported = await again.exportTexts()
         #expect(exported.contains("\"title\" : \"Another title\""))

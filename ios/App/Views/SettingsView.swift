@@ -122,7 +122,7 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .task { pagesSize = await model.library.pagesSize() }
-        .confirmationDialog(question, isPresented: .constant(asking != nil), titleVisibility: .visible) {
+        .confirmationDialog(question, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
             Button(asking.map(verb) ?? "Remove", role: .destructive) {
                 if let asking { act(asking) }
                 asking = nil

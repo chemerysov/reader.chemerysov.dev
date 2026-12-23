@@ -275,16 +275,39 @@ final class AppModel {
         return (try? handle.read(upToCount: 5)) == Data("%PDF-".utf8)
     }
 
+    /// A copy of a file that is the app's own to read. A file in iCloud Drive
+    /// or in another app's folder is fetched to the device first, which a
+    /// plain read does not wait for.
+    private nonisolated func fetched(_ file: URL) async -> URL? {
+        await Task.detached {
+            let scoped = file.startAccessingSecurityScopedResource()
+            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            var copy: URL?
+            var failure: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &failure) { ready in
+                let target = folder.appending(path: ready.lastPathComponent)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                if (try? FileManager.default.copyItem(at: ready, to: target)) != nil { copy = target }
+            }
+            return copy
+        }.value
+    }
+
     /// Opens a file the reader picked, dropped or sent to the app: a PDF, or
     /// text.
-    func openFile(_ file: URL) {
+    func openFile(_ picked: URL) {
         problem = nil
         opening = true
         Task {
             defer { opening = false }
-            let scoped = file.startAccessingSecurityScopedResource()
-            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            guard let file = await fetched(picked) else {
+                problem = "This file could not be opened."
+                return
+            }
+            let folder = file.deletingLastPathComponent()
             guard isPdf(file) else {
+                defer { try? FileManager.default.removeItem(at: folder) }
                 guard let data = try? Data(contentsOf: file) else {
                     problem = "This file could not be opened."
                     return
@@ -298,29 +321,27 @@ final class AppModel {
                 return
             }
             do {
-                // Kept first, so that its pages are kept with it as they are
-                // read. The copy is what is opened: the file it came from may
-                // be gone by the next launch.
                 let probe = try await Task.detached { try PdfFile(url: file) }.value
                 let name = file.deletingPathExtension().lastPathComponent
                 let title = probe.title ?? (name.isEmpty ? "Untitled" : name)
                 if settings.settings.keepTexts {
+                    // Kept first, so that its pages are kept with it as they
+                    // are read, and opened from the library's own copy.
                     let id = try await library.keepPdf(file, title: title, pages: probe.pages)
+                    try? FileManager.default.removeItem(at: folder)
                     if case let .pdf(kept, _, _) = await library.open(id) {
                         let opened = try await Task.detached { try PdfFile(url: kept) }.value
                         putPdf(opened, title, id, 0)
                     }
                 } else {
-                    // Not kept: read from a copy that lasts until the app is
-                    // closed.
-                    let copy = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
-                    try FileManager.default.copyItem(at: file, to: copy)
-                    let opened = try await Task.detached { try PdfFile(url: copy) }.value
-                    putPdf(opened, title, nil, 0)
+                    // Not kept: read from the copy, which lasts until the
+                    // system clears what apps leave behind.
+                    putPdf(probe, title, nil, 0)
                 }
                 path = [.text]
                 await refresh()
             } catch {
+                try? FileManager.default.removeItem(at: folder)
                 problem = (error as? PdfError)?.message ?? "This file could not be opened."
                 path = []
             }

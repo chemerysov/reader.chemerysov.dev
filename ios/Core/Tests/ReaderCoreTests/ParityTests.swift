@@ -141,6 +141,7 @@ struct Parity: Decodable {
     struct Titled: Decodable {
         let text: String
         let title: String
+        let preview: String
     }
 
     let markdown: [Marked]
@@ -194,6 +195,7 @@ private func short(_ text: String) -> String {
     @Test func titles() {
         for each in parity.titles {
             #expect(Library.title(of: each.text) == each.title)
+            #expect(Library.preview(of: each.text) == each.preview, "the preview of \(short(each.text))")
         }
     }
 

@@ -89,15 +89,27 @@ public actor Library {
         return title.units > titleLength ? "\(title.slice(0, titleLength).trimmedEnd())…" : title
     }
 
-    static func describe(_ text: String) -> (title: String, preview: String, length: Int) {
+    // What Markdown puts at the start of a line, around words and in place
+    // of a line, and how it writes a link: a list of texts shows the words
+    // alone.
+    private static let lineMarks = Pattern(#"^(?:[#>\-*+\s]|\d{1,3}[.)]\s|\[[ xX]\]\s)+"#)
+    private static let rule = Pattern(#"^[\s|:\-*_=]+$"#)
+    private static let link = Pattern(#"!?\[([^\]]*)\]\([^)]*\)"#)
+    private static let wordMarks = Pattern(#"[*_`~|]"#)
+
+    /// A text's first words after its title, without the marks of Markdown.
+    public static func preview(of text: String) -> String {
         let trimmed = text.trimmed()
+        guard let end = trimmed.offset(of: "\n") else { return "" }
+        let lines = trimmed.slice(end + 1).components(separatedBy: "\n")
+            .filter { !rule.test($0) }
+            .map { wordMarks.replace(link.replace(lineMarks.replace($0, with: ""), with: "$1"), with: "") }
+        return spaces.replace(lines.joined(separator: " "), with: " ").trimmed().slice(0, previewLength)
+    }
+
+    static func describe(_ text: String) -> (title: String, preview: String, length: Int) {
         let title = title(of: text)
-        var preview = ""
-        if let line = trimmed.offset(of: "\n") {
-            preview = spaces.replace(trimmed.slice(line + 1), with: " ").trimmed()
-                .slice(0, previewLength)
-        }
-        return (title.isEmpty ? "Untitled" : title, preview, text.units)
+        return (title.isEmpty ? "Untitled" : title, preview(of: text), text.units)
     }
 
     /// The kept texts, the latest first.

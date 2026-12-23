@@ -96,7 +96,7 @@ struct VoicePicker: View {
         }
         .confirmationDialog(
             "Remove \(removing.map { catalog.model($0).name } ?? "") from this device?",
-            isPresented: .constant(removing != nil), titleVisibility: .visible
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible
         ) {
             Button("Remove", role: .destructive) {
                 if let removing { model.forget(removing) }

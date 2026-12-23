@@ -263,6 +263,7 @@ await write(`${FIXTURES}/parity.json`, {
   titles: [...TEXTS, ...MARKDOWN].map((text) => ({
     text,
     title: library.titleOf(text),
+    preview: library.previewOf(text),
   })),
   normalizeEnglish: TEXTS.map((text) => [
     text,

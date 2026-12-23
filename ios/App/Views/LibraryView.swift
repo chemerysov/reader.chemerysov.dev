@@ -53,14 +53,17 @@ struct LibraryView: View {
         .overlay {
             if model.opening { ProgressView().controlSize(.large) }
         }
-        .confirmationDialog(
-            "Remove \(removing?.title ?? "")?", isPresented: .constant(removing != nil), titleVisibility: .visible
-        ) {
-            Button("Remove", role: .destructive) {
-                if let removing { model.remove(removing.id) }
-                removing = nil
-            }
-            Button("Keep", role: .cancel) { removing = nil }
+        // Asked in words of its own, with the text's name under them: a
+        // name put inside the question reads as part of it.
+        .alert(
+            removing?.kind == .pdf ? "Remove this PDF?" : "Remove this text?",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing
+        ) { entry in
+            Button("Remove", role: .destructive) { model.remove(entry.id) }
+            Button("Keep", role: .cancel) {}
+        } message: { entry in
+            Text(entry.title)
         }
     }
 
