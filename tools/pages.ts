@@ -26,19 +26,20 @@ const HEAD = `<meta charset="UTF-8" />
 
 const attribute = (html: string, pattern: RegExp) => pattern.exec(html)?.[1]
 
+// A page without an address of its own, such as the 404, has no preview.
 function preview(html: string): string {
+  const address = attribute(html, /<link\s+rel="canonical"\s+href="([^"]*)"/)
+  if (address === undefined) {
+    return ""
+  }
   const title = attribute(html, /<title>([^<]*)<\/title>/)
+  // The formatter breaks a long tag over several lines.
   const description = attribute(
     html,
-    /<meta name="description" content="([^"]*)"/
+    /<meta\s+name="description"\s+content="([^"]*)"/
   )
-  const address = attribute(html, /<link rel="canonical" href="([^"]*)"/)
-  if (
-    title === undefined ||
-    description === undefined ||
-    address === undefined
-  ) {
-    return ""
+  if (title === undefined || description === undefined) {
+    throw new Error(`${address} has no title or description for its preview.`)
   }
   return `
     <meta property="og:type" content="website" />
