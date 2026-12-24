@@ -55,6 +55,11 @@ final class AppModel {
     private(set) var book: OpenBook?
     /// The section of a book shown.
     private(set) var section = 0
+    /// The folder the pictures of the open text or book are in, if it has
+    /// any: the library's, once it is kept there.
+    private(set) var pictures: URL?
+    // Pictures that came with a text not kept yet.
+    @ObservationIgnored private var unkept: URL?
     /// The entry of the library the text is kept as, once it is.
     private(set) var entry: Int?
     /// Where in the spoken text the last reading stopped; the next goes on
@@ -76,6 +81,8 @@ final class AppModel {
     /// The voices, open on a language when one was asked for.
     var voices: VoicesRequest?
     var pagesOpen = false
+    /// A picture of the text shown large, by its file.
+    var viewing: URL?
     var shortcutsOpen = false
     /// The language whose note the reader has closed.
     var dismissed: Language?
@@ -226,6 +233,8 @@ final class AppModel {
         pdf?.document.close()
         pdf = nil
         book = nil
+        pictures = nil
+        unkept = nil
         text = next
         entry = id
         position = place
@@ -278,6 +287,7 @@ final class AppModel {
             switch await library.open(id) {
             case let .text(text, position):
                 put(text, id, position)
+                pictures = library.pictures(of: id)
                 path = [.text]
             case let .pdf(file, title, position):
                 do {
@@ -289,6 +299,7 @@ final class AppModel {
                 }
             case let .book(sections, title, position):
                 putBook(sections, title, id, position)
+                pictures = library.pictures(of: id)
                 path = [.text]
             case nil:
                 // A text that is gone.
@@ -356,22 +367,34 @@ final class AppModel {
                 }
                 defer { try? FileManager.default.removeItem(at: folder) }
                 let name = file.lastPathComponent
+                // Its pictures, in a folder that is the library's once the
+                // text is kept.
+                let drawn = URL.temporaryDirectory.appending(path: "pictures-\(UUID().uuidString)")
                 // Made into text away from the screen: a long book takes a
                 // moment.
                 let opened = try await Task.detached { () throws -> Opened in
                     guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
                         throw ImportError.unreadable
                     }
-                    return try Importer.open(data, name: name)
+                    return try Importer.open(data, name: name, pictures: drawn)
                 }.value
+                let hasPictures = FileManager.default.fileExists(atPath: drawn.path(percentEncoded: false))
                 switch opened {
                 case let .text(text):
                     show(text, nil, 0)
+                    if hasPictures {
+                        pictures = drawn
+                        unkept = drawn
+                    }
+                    keepNow()
                 case let .book(title, author, _, sections):
                     let id =
                         settings.settings.keepTexts
-                        ? try? await library.keepBook(title: title, author: author, sections: sections) : nil
+                        ? try? await library.keepBook(
+                            title: title, author: author, sections: sections, pictures: hasPictures ? drawn : nil)
+                        : nil
                     putBook(sections, title, id, 0)
+                    pictures = id.map { library.pictures(of: $0) } ?? (hasPictures ? drawn : nil)
                     path = [.text]
                     await refresh()
                 case .pdf:
@@ -469,8 +492,15 @@ final class AppModel {
             await before?.value
             // Not if another text was opened meanwhile.
             guard puts == during else { return }
-            let id = await library.keepText(entry, typed)
-            if puts == during { entry = id }
+            let id = await library.keepText(entry, typed, pictures: unkept)
+            if puts == during {
+                entry = id
+                // Its pictures are the library's now.
+                if unkept != nil {
+                    unkept = nil
+                    pictures = library.pictures(of: id)
+                }
+            }
             await refresh()
         }
     }

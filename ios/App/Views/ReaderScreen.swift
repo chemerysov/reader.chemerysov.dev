@@ -1,3 +1,4 @@
+import QuickLook
 import ReaderCore
 import SwiftUI
 
@@ -20,7 +21,7 @@ struct ReaderScreen: View {
                     ReadingTextView(
                         document: model.document, look: look, bottom: barHeight + 24,
                         base: model.book == nil ? 0 : Pages.base(of: model.section),
-                        end: model.book?.document.end, links: links)
+                        end: model.book?.document.end, links: links, pictures: model.pictures)
                 } else {
                     WritingTextView(look: look, bottom: barHeight + 24)
                         .overlay(alignment: .topLeading) {
@@ -49,6 +50,8 @@ struct ReaderScreen: View {
                 ContentsMenu(book: book)
             }
         }
+        // A picture tapped is shown large, where it can be zoomed into.
+        .quickLookPreview(Bindable(model).viewing)
         // Nothing is heard away from the text.
         .onDisappear {
             model.keepNow()

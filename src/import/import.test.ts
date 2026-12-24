@@ -22,7 +22,9 @@ const host: Host = {
   },
 }
 
-const files = readdirSync(FIXTURES).filter((name) => name.includes("."))
+const files = readdirSync(FIXTURES).filter(
+  (name) => name.includes(".") && name !== "lamp.png"
+)
 const read = (name: string) =>
   new Uint8Array(readFileSync(join(FIXTURES, name)))
 
@@ -30,7 +32,11 @@ const read = (name: string) =>
 function words(name: string): string {
   const opened = open(read(name), name, host)
   return opened.kind === "text"
-    ? opened.text.replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+    ? opened.text
+        // Not its pictures, which some formats keep no description of.
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim()
     : ""
 }
 
@@ -61,9 +67,10 @@ describe("files of every kind", () => {
     it(`${name} opens as a book when it is long`, async () => {
       const opened = open(read(name), name, host, 300)
       expect(opened.kind).toBe("book")
-      await expect(`${JSON.stringify(opened, null, 2)}\n`).toMatchFileSnapshot(
-        `../../${FIXTURES}/expected/${name}.book.json`
-      )
+      // Without the pictures' bytes, which another test looks at.
+      await expect(
+        `${JSON.stringify({ ...opened, pictures: undefined }, null, 2)}\n`
+      ).toMatchFileSnapshot(`../../${FIXTURES}/expected/${name}.book.json`)
     })
   }
 
@@ -73,6 +80,8 @@ describe("files of every kind", () => {
       opened.kind === "book" &&
         opened.sections.map((section) => [section.title, section.depth])
     ).toEqual([
+      // Its cover, which is a picture alone, is named as the book is.
+      ["The Lamp Room", 0],
       ["The Lamp Room", 0],
       ["What she carried", 0],
       ["The table by the stair", 1],
@@ -89,6 +98,59 @@ describe("files of every kind", () => {
       expect(spoken).toContain("climbed ninety-four steps to the lamp room")
       expect(spoken).not.toMatch(/\*\*|\\|^#|^[-|>]/m)
     }
+  })
+
+  it("the pictures of a document are kept as they are in its file", () => {
+    const picture = read("lamp.png")
+    for (const name of [
+      "source.html",
+      "lamp.epub",
+      "lamp.fb2",
+      "lamp.docx",
+      "lamp.odt",
+      "lamp.rtf",
+      "lamp.pptx",
+      "lamp.odp",
+      "lamp.mhtml",
+      "lamp-textedit.webarchive",
+    ]) {
+      const opened = open(read(name), name, host)
+      const pictures = opened.kind === "text" ? opened.pictures : {}
+      expect(Object.keys(pictures), name).toEqual(["1.png"])
+      expect(pictures["1.png"], name).toMatchObject({
+        type: "image/png",
+        width: 96,
+        height: 64,
+      })
+      expect(opened.kind === "text" && opened.text, name).toContain(
+        "](picture:1.png#96x64)"
+      )
+      // The same bytes, but where a program wrote the picture out anew.
+      if (!["lamp.docx", "lamp.odt", "lamp.rtf", "lamp.odp"].includes(name)) {
+        expect([...pictures["1.png"]!.bytes], name).toEqual([...picture])
+      }
+    }
+  })
+
+  it("a picture is told with the words that describe it, and a missing one is passed over", () => {
+    const opened = open(read("lamp.epub"), "lamp.epub", host)
+    const text = opened.kind === "text" ? opened.text : ""
+    expect(text).toContain(
+      "![The lighthouse, seen from the shore](picture:1.png#96x64)"
+    )
+    // The cover, a picture set in a drawing, is the same file kept once.
+    expect(text.match(/picture:1\.png/g)).toHaveLength(2)
+    expect(text).toContain("A missing picture is passed over.\n")
+  })
+
+  it("a Kindle book's pictures are records of the book", () => {
+    const opened = open(read("lamp.mobi"), "lamp.mobi", host)
+    expect(
+      opened.kind === "text" &&
+        Object.values(opened.pictures).map(
+          ({ type, width, height }) => `${type} ${width}x${height}`
+        )
+    ).toContain("image/gif 96x64")
   })
 
   it("a locked book says so", () => {
@@ -125,7 +187,11 @@ describe("what is not a document", () => {
 
   it("plain text and Markdown stay as they are", () => {
     const text = "# A title\n\nSome *words* here.\n"
-    expect(open(bytes(text), "notes.md", host)).toEqual({ kind: "text", text })
+    expect(open(bytes(text), "notes.md", host)).toEqual({
+      kind: "text",
+      text,
+      pictures: {},
+    })
   })
 
   it("long plain text is cut into sections at its chapters", () => {

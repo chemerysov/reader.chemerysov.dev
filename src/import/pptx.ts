@@ -12,6 +12,7 @@ import {
   parse,
   textOf,
 } from "./markup"
+import type { Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read, Unit } from "./sections"
 import { decode, type Host } from "./text"
@@ -64,7 +65,11 @@ function body(under: Element, listed: boolean): Block[] {
   return items.length > 0 ? nested(items) : out
 }
 
-function slide(root: Element, number: number): Block[] {
+function slide(
+  root: Element,
+  number: number,
+  pictured: (id: string) => string | null
+): Block[] {
   const blocks: Block[] = []
   let titled = false
   const shapes = (under: Element) => {
@@ -113,6 +118,19 @@ function slide(root: Element, number: number): Block[] {
             )
           }
           break
+        case "pic": {
+          const id = find(child, is("blip"))?.attributes["r:embed"]
+          const address = id === undefined ? null : pictured(id)
+          if (address !== null) {
+            const inline = new Inline()
+            inline.picture(
+              address,
+              find(child, is("cNvPr"))?.attributes["descr"] ?? ""
+            )
+            blocks.push({ kind: "paragraph", text: inline.write() })
+          }
+          break
+        }
         case "grpSp":
           shapes(child)
           break
@@ -129,7 +147,11 @@ function slide(root: Element, number: number): Block[] {
   return blocks
 }
 
-export function readPptx(archive: Archive, host: Host): Read {
+export function readPptx(
+  archive: Archive,
+  host: Host,
+  pictures: Pictures
+): Read {
   const xml = (path: string) => {
     const bytes = archive.read(path)
     return bytes === null ? null : parse(decode(bytes, host), "xml")
@@ -147,12 +169,29 @@ export function readPptx(archive: Archive, host: Host): Read {
   const units: Unit[] = []
   for (const listed of findAll(presentation, is("sldId"))) {
     const target = targets.get(listed.attributes["r:id"] ?? "")
-    const root = target === undefined ? null : xml(resolve(main, target))
-    if (root !== null) {
+    const path = target === undefined ? null : resolve(main, target)
+    const root = path === null ? null : xml(path)
+    if (path !== null && root !== null) {
+      // A slide's pictures are named by links of its own.
+      const links = xml(path.replace(/([^/]+)$/, "_rels/$1.rels"))
+      const parts = new Map<string, string>()
+      for (const link of links === null
+        ? []
+        : findAll(links, is("Relationship"))) {
+        parts.set(
+          link.attributes["Id"] ?? "",
+          resolve(path, link.attributes["Target"] ?? "")
+        )
+      }
       units.push({
         title: null,
         depth: 0,
-        blocks: slide(root, units.length + 1),
+        blocks: slide(root, units.length + 1, (id) => {
+          const file = parts.get(id)
+          return file === undefined
+            ? null
+            : pictures.add(file, () => archive.read(file))
+        }),
       })
     }
   }

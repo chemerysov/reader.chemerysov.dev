@@ -3,6 +3,7 @@
 
 import { type Item, nested } from "./lists"
 import { type Block, toMarkdown, unmarked, wordsOf } from "./markdown"
+import type { Picture, Pictures } from "./pictures"
 
 /** A part of a document as it was read from its file. */
 export type Unit = {
@@ -30,15 +31,35 @@ export type Section = {
   continued: boolean
 }
 
+/** The pictures a text or a book shows, by the names its Markdown gives. */
+export type Shown = Record<string, Picture>
+
 export type Imported =
-  | { kind: "text"; text: string }
+  | { kind: "text"; text: string; pictures: Shown }
   | {
       kind: "book"
       title: string
       author: string | null
       language: string | null
       sections: Section[]
+      pictures: Shown
     }
+
+// Only the pictures that what was made of the document still names.
+function shown(texts: string[], pictures: Pictures | null): Shown {
+  const kept: Shown = {}
+  if (pictures !== null) {
+    for (const text of texts) {
+      for (const [, name] of text.matchAll(/\]\(picture:([\w.]+)#/g)) {
+        const picture = pictures.kept[name ?? ""]
+        if (name !== undefined && picture !== undefined) {
+          kept[name] = picture
+        }
+      }
+    }
+  }
+  return kept
+}
 
 /** A document longer than this, in characters, is kept as a book. */
 export const LONGEST_TEXT = 100_000
@@ -111,20 +132,23 @@ function isContents(unit: Unit): boolean {
   )
 }
 
-function titleOf(unit: Unit): string {
+// The words a block opens with, without a picture's address.
+const opening = (block: Block) =>
+  unmarked(wordsOf(block).split("\n", 1)[0] ?? "")
+
+function titleOf(unit: Unit, named: string): string {
   if (unit.title !== null && unit.title.trim() !== "") {
     return short(unit.title.replace(/\s+/g, " ").trim())
   }
   const heading = unit.blocks.find((block) => block.kind === "heading")
-  const first = heading ?? unit.blocks.find((block) => wordsOf(block) !== "")
-  const words =
-    first === undefined ? "" : unmarked(wordsOf(first).split("\n", 1)[0] ?? "")
-  return short(words) || "Untitled"
+  const first = heading ?? unit.blocks.find((block) => opening(block) !== "")
+  // A part that is only pictures, as a cover is, has no words to be named by.
+  return short(first === undefined ? "" : opening(first)) || named
 }
 
 // A unit as sections: one, or several where it is long.
-function cut(unit: Unit): Section[] {
-  const title = titleOf(unit)
+function cut(unit: Unit, named: string): Section[] {
+  const title = titleOf(unit, named)
   const sections: Section[] = []
   let held: Block[] = []
   let size = 0
@@ -222,7 +246,8 @@ function promoted(units: Unit[]): Unit[] {
 export function assemble(
   read: Read,
   file: string,
-  longest = LONGEST_TEXT
+  longest = LONGEST_TEXT,
+  pictures: Pictures | null = null
 ): Imported {
   const given = promoted(
     read.units.map((unit) => ({ ...unit, blocks: listed(unit.blocks) }))
@@ -233,7 +258,7 @@ export function assemble(
   const title = short(read.title?.replace(/\s+/g, " ").trim() || nameOf(file))
   const sections = units
     .filter((unit) => units.length === 1 || !isContents(unit))
-    .flatMap(cut)
+    .flatMap((unit, index) => cut(unit, index === 0 ? title : "Pictures"))
   const length = sections.reduce((sum, section) => sum + section.text.length, 0)
   if (length > longest) {
     return {
@@ -242,19 +267,25 @@ export function assemble(
       author: read.author?.replace(/\s+/g, " ").trim() || null,
       language: read.language,
       sections,
+      pictures: shown(
+        sections.map((section) => section.text),
+        pictures
+      ),
     }
   }
   const text = sections.map((section) => section.text).join("\n\n")
   // A text is named by its first line: its own heading, or else its title.
-  const opening = /^(#+) (.*)/.exec(text)
+  // Past the pictures it may open with, as a book opens with its cover.
+  const heading = /^(?:!\[[^\]]*\]\([^)]*\)\s*)*(#+) (.*)/.exec(text)
   const named =
-    opening !== null && (opening[1] === "#" || unmarked(opening[2]!) === title)
+    heading !== null && (heading[1] === "#" || unmarked(heading[2]!) === title)
   return {
     kind: "text",
     text:
       text === "" || named
         ? text
         : `# ${title.replace(/([\\*_`[\]<#])/g, "\\$1")}\n\n${text}`,
+    pictures: shown([text], pictures),
   }
 }
 
@@ -272,7 +303,7 @@ export function assembleText(
   longest = LONGEST_TEXT
 ): Imported {
   if (text.length <= longest) {
-    return { kind: "text", text }
+    return { kind: "text", text, pictures: {} }
   }
   const lines = text.split("\n")
   const marked = lines.some((line) => /^#{1,2} \S/.test(line))
@@ -338,5 +369,6 @@ export function assembleText(
     author: null,
     language: null,
     sections,
+    pictures: {},
   }
 }

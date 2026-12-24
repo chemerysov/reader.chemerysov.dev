@@ -2,7 +2,8 @@
 // EPUB opens as a book, with its contents, one section shown at a time and
 // the reading going on from one to the next; it is kept and found again where
 // it was read to. A short document of every kind Reader opens becomes a
-// text; a book locked by its seller says so; a picture of a page is read as
+// text; the pictures of a book and of a document are shown, and kept with
+// them; a book locked by its seller says so; a picture of a page is read as
 // a scan is. Nothing it plays is heard.
 //   node test/import.mjs          ENGINE=webkit or firefox for those
 import { join } from "node:path"
@@ -48,6 +49,36 @@ async function pick(name) {
 const shows = (words) =>
   view.getByText(words).first().waitFor({ timeout: LONG })
 const highlights = await page.evaluate(() => "highlights" in CSS)
+/** The pictures in the view: each one's name, and whether it is drawn. */
+const picturesShown = () =>
+  view.locator("canvas[data-picture]").evaluateAll((all) =>
+    all.map((canvas) => {
+      const middle =
+        canvas.width > 0
+          ? canvas
+              .getContext("2d")
+              .getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data
+          : [0, 0, 0, 0]
+      return {
+        name: canvas.dataset.picture,
+        // Drawn, and not left white.
+        drawn: middle[3] === 255 && middle[0] + middle[1] + middle[2] < 760,
+        wide: canvas.getBoundingClientRect().width,
+        within:
+          canvas.getBoundingClientRect().right <=
+          canvas.parentElement.getBoundingClientRect().right + 1,
+      }
+    })
+  )
+const drawn = (count) =>
+  page.waitForFunction(
+    (wanted) =>
+      document.querySelectorAll("canvas[data-picture][data-drawn]").length ===
+      wanted,
+    count,
+    { timeout: 30_000 }
+  )
+
 const litText = (name) =>
   page.evaluate(
     (highlight) =>
@@ -105,6 +136,40 @@ check(
   true,
   "the links under a section lead to the one before and the one after"
 )
+
+// A picture of the book is shown where it stands, with the words that
+// describe it, which are read.
+await page.keyboard.press("g")
+await contents
+  .getByRole("button", { name: `Chapter ${NOVEL.pictured}`, exact: true })
+  .click()
+await shows(NOVEL.opening(NOVEL.pictured))
+await drawn(1)
+const inBook = await picturesShown()
+check(
+  inBook.length === 1 &&
+    inBook[0].drawn &&
+    inBook[0].within &&
+    (await view.locator("figcaption").innerText()) === NOVEL.picture,
+  `a book's picture is drawn in its section, with its description (${JSON.stringify(inBook[0])})`
+)
+
+// A press on it shows it large, and nothing is read for it.
+await view.locator("canvas[data-picture]").click()
+const large = page.locator("canvas[data-picture-large]")
+await large.waitFor()
+// Once it is drawn; an empty canvas is 300 wide.
+await page.locator("canvas[data-picture-large][data-drawn]").waitFor()
+check(
+  (await large.evaluate((canvas) => canvas.width)) === 96 &&
+    (await button("Pause").count()) === 0,
+  `a press on a picture shows it large, and reads nothing (${await large.evaluate((canvas) => canvas.width)} wide, ${await button("Pause").count()} readings)`
+)
+await page.keyboard.press("Escape")
+await large.waitFor({ state: "detached" })
+// The focus goes back to the text a moment after the picture is gone, which
+// would close a menu opened before it has.
+await page.waitForTimeout(400)
 
 // A click reads from a sentence, and the reading goes on into the next
 // section, which is then shown.
@@ -178,13 +243,26 @@ await button("Continue").waitFor()
 await page.keyboard.press("l")
 await page.getByRole("heading", { name: "Library" }).waitFor()
 const row = library.getByRole("listitem").filter({ hasText: NOVEL.title })
+// Once the library has listed its entries.
+await row.waitFor()
 check(
   (await row.getByText("Reader Fixtures, 12 parts").count()) === 1,
-  "the library lists it with its author and its parts"
+  `the library lists it with its author and its parts (${(await row.innerText()).replace(/\s+/g, " ")})`
 )
 await page.goto(`${base}${address}`, { waitUntil: "load" })
 await shows(NOVEL.opening(4))
 check(true, "it opens again at the section the reading stopped in")
+// Its pictures were kept with it.
+await page.keyboard.press("g")
+await contents
+  .getByRole("button", { name: `Chapter ${NOVEL.pictured}`, exact: true })
+  .click()
+await shows(NOVEL.opening(NOVEL.pictured))
+await drawn(1)
+check(
+  (await picturesShown())[0].drawn,
+  "its picture is there again, from the library"
+)
 
 // A short document of each kind becomes a text.
 const KINDS = [
@@ -236,6 +314,54 @@ check(
     (await button("Edit text").count()) === 1,
   "a document keeps its headings, lists, table and links, and can be edited"
 )
+// And its picture, which is kept with the text once the text is.
+await drawn(1)
+await page.waitForFunction(() => /^\/app\/text\/\d+$/.test(location.pathname))
+const document = new URL(page.url()).pathname
+const before = await picturesShown()
+await page.goto(`${base}${document}`, { waitUntil: "load" })
+await shows("ninety-four steps")
+await drawn(1)
+const after = await picturesShown()
+check(
+  before.length === 1 &&
+    before[0].drawn &&
+    after.length === 1 &&
+    after[0].drawn &&
+    after[0].name === before[0].name,
+  "a document's picture is shown, and is there again when the text is opened from the library"
+)
+// Every kind that holds pictures shows them.
+const PICTURED = [
+  ["lamp.epub", 2],
+  ["lamp.mobi", 2],
+  ["lamp.fb2", 1],
+  ["lamp.odt", 1],
+  ["lamp.rtf", 1],
+  ["lamp.pptx", 1],
+  ["lamp.odp", 1],
+  ["source.html", 1],
+  ["lamp.mhtml", 1],
+  ["lamp-textedit.webarchive", 1],
+]
+const pictured = []
+for (const [name, count] of PICTURED) {
+  await pick(name)
+  try {
+    await drawn(count)
+    if ((await picturesShown()).every((each) => each.drawn && each.within)) {
+      pictured.push(name)
+    } else {
+      fail(`${name}: ${JSON.stringify(await picturesShown())}`)
+    }
+  } catch {
+    fail(`${name} did not show ${count} pictures`)
+  }
+}
+check(
+  pictured.length === PICTURED.length,
+  `${pictured.length} kinds of file show their pictures`
+)
 
 // A book locked by its seller says so.
 await pick("locked.epub")
@@ -275,9 +401,22 @@ const kept = () =>
         const request = indexedDB.open("reader")
         request.onsuccess = () => {
           const db = request.result
-          const count = db.transaction("books").objectStore("books").count()
-          count.onsuccess = () => {
-            resolve(count.result)
+          const transaction = db.transaction(["books", "pictures", "entries"])
+          const books = transaction.objectStore("books").count()
+          // The pictures of books alone: the texts opened above keep theirs.
+          const pictures = transaction.objectStore("pictures").getAllKeys()
+          const entries = transaction.objectStore("entries").getAll()
+          transaction.oncomplete = () => {
+            const ofBooks = new Set(
+              entries.result
+                .filter((entry) => entry.kind === "book")
+                .map((entry) => entry.id)
+            )
+            resolve({
+              books: books.result,
+              pictures: pictures.result.filter(([id]) => ofBooks.has(id))
+                .length,
+            })
             db.close()
           }
         }
@@ -285,15 +424,19 @@ const kept = () =>
   )
 await page.keyboard.press("l")
 await page.getByRole("heading", { name: "Library" }).waitFor()
-const before = await kept()
+const had = await kept()
 await library
   .getByRole("button", { name: new RegExp(`^Remove ${NOVEL.title}`) })
   .click()
 await library.getByRole("button", { name: "Remove", exact: true }).click()
 await row.waitFor({ state: "detached" })
+const left = await kept()
 check(
-  before === 1 && (await kept()) === 0,
-  "a book is removed with its sections"
+  had.books === 1 &&
+    had.pictures === 1 &&
+    left.books === 0 &&
+    left.pictures === 0,
+  "a book is removed with its sections and its pictures"
 )
 
 // Only the models, which the check's own server stands in for, come from

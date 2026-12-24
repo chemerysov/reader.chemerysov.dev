@@ -10,6 +10,10 @@ import { gfmFromMarkdown } from "mdast-util-gfm"
 import { gfm } from "micromark-extension-gfm"
 import { Fragment, type ReactNode } from "react"
 
+import { Picture } from "@/components/picture"
+
+import { pictureOf } from "./pictures"
+
 export type TextDocument = {
   /** Whether the text was rendered as Markdown. */
   markdown: boolean
@@ -209,6 +213,26 @@ function renderNode(
   switch (item.type) {
     case "paragraph": {
       spoken.line()
+      // A picture that stands by itself, with the words that describe it
+      // under it.
+      const [only] = item.children
+      const alone =
+        item.children.length === 1 && only?.type === "image"
+          ? pictureOf(only.url)
+          : null
+      if (alone !== null && only?.type === "image") {
+        const described = only.alt ?? ""
+        return (
+          <figure key={key} className={`${BLOCK} flex flex-col items-start`}>
+            <Picture {...alone} described={described} among={false} />
+            {described !== "" && (
+              <figcaption className="mt-[0.5em] text-[0.9em] text-muted-foreground italic">
+                {spoken.run(described, 0)}
+              </figcaption>
+            )}
+          </figure>
+        )
+      }
       const content = render(item.children, context)
       // In a tight list an item's text sits in it directly.
       return tight ? (
@@ -358,13 +382,24 @@ function renderNode(
       )
     }
     // Pictures are not fetched: the page asks nothing of other servers.
+    // One that came with a book or a document is kept in this browser, and
+    // shown from there.
     case "image":
-    case "imageReference":
-      return (item.alt ?? "") === "" ? null : (
-        <span key={key} className="text-muted-foreground italic">
-          {spoken.run(item.alt ?? "", 0)}
-        </span>
+    case "imageReference": {
+      const kept = item.type === "image" ? pictureOf(item.url) : null
+      const described = item.alt ?? ""
+      return kept === null && described === "" ? null : (
+        <Fragment key={key}>
+          {kept !== null && <Picture {...kept} described={described} among />}
+          {described !== "" && (
+            <span className="text-muted-foreground italic">
+              {kept !== null && " "}
+              {spoken.run(described, 0)}
+            </span>
+          )}
+        </Fragment>
       )
+    }
     case "footnoteReference":
       return (
         <sup key={key} className="text-[0.75em] text-muted-foreground">

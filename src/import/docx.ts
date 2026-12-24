@@ -13,6 +13,7 @@ import {
   parse,
   textOf,
 } from "./markup"
+import type { Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read } from "./sections"
 import { decode, type Host } from "./text"
@@ -114,14 +115,17 @@ function numberingOf(
 }
 
 class Reading {
+  #pictured: (id: string) => string | null
   #links: Map<string, string>
   #styles: Map<string, Kind>
   #numbered: (id: string, level: number) => boolean | null
   constructor(
     links: Map<string, string>,
     styles: Map<string, Kind>,
-    numbered: (id: string, level: number) => boolean | null
+    numbered: (id: string, level: number) => boolean | null,
+    pictured: (id: string) => string | null
   ) {
+    this.#pictured = pictured
     this.#links = links
     this.#styles = styles
     this.#numbered = numbered
@@ -311,16 +315,18 @@ class Reading {
           const fallback =
             childrenOf(child).find(is("Fallback")) ??
             childrenOf(child).find(is("Choice"))
-          for (const box of fallback === undefined
-            ? []
-            : findAll(fallback, is("txbxContent"))) {
-            boxes.push(...this.blocks(box))
+          if (fallback !== undefined) {
+            this.pictures(fallback, style, inline)
+            for (const box of findAll(fallback, is("txbxContent"))) {
+              boxes.push(...this.blocks(box))
+            }
           }
           break
         }
         case "drawing":
         case "pict":
         case "object":
+          this.pictures(child, style, inline)
           for (const box of findAll(child, is("txbxContent"))) {
             boxes.push(...this.blocks(box))
           }
@@ -328,9 +334,32 @@ class Reading {
       }
     }
   }
+
+  // The pictures of a drawing, each named by a link of the document.
+  pictures(drawing: Element, style: Style, inline: Inline) {
+    const described =
+      find(drawing, is("docPr"))?.attributes["descr"] ??
+      find(drawing, is("docPr"))?.attributes["title"] ??
+      find(drawing, is("imagedata"))?.attributes["o:title"] ??
+      ""
+    for (const found of findAll(
+      drawing,
+      (element) => is("blip")(element) || is("imagedata")(element)
+    )) {
+      const id = found.attributes["r:embed"] ?? found.attributes["r:id"]
+      const address = id === undefined ? null : this.#pictured(id)
+      if (address !== null) {
+        inline.picture(address, described, style)
+      }
+    }
+  }
 }
 
-export function readDocx(archive: Archive, host: Host): Read {
+export function readDocx(
+  archive: Archive,
+  host: Host,
+  pictures: Pictures
+): Read {
   const xml = (path: string) => {
     const bytes = archive.read(path)
     return bytes === null ? null : parse(decode(bytes, host), "xml")
@@ -349,18 +378,30 @@ export function readDocx(archive: Archive, host: Host): Read {
     throw new ImportError("broken")
   }
   const links = new Map<string, string>()
+  // The files of the document that its links name, pictures among them.
+  const parts = new Map<string, string>()
   const relations = xml(main.replace(/([^/]+)$/, "_rels/$1.rels"))
   for (const link of relations === null
     ? []
     : findAll(relations, is("Relationship"))) {
+    const id = link.attributes["Id"] ?? ""
+    const to = link.attributes["Target"] ?? ""
     if (link.attributes["TargetMode"] === "External") {
-      links.set(link.attributes["Id"] ?? "", link.attributes["Target"] ?? "")
+      links.set(id, to)
+    } else {
+      parts.set(id, resolve(main, to))
     }
   }
   const reading = new Reading(
     links,
     stylesOf(xml(resolve(main, "styles.xml"))),
-    numberingOf(xml(resolve(main, "numbering.xml")))
+    numberingOf(xml(resolve(main, "numbering.xml"))),
+    (id) => {
+      const path = parts.get(id)
+      return path === undefined
+        ? null
+        : pictures.add(path, () => archive.read(path))
+    }
   )
   const properties = xml("docProps/core.xml")
   const said = (name: string) => {

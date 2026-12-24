@@ -12,6 +12,8 @@ One for the glass
 
 Щовечора вона піднімалася сходами до лампи.
 
+![The lighthouse, seen from the shore](picture:1.png#96x64)
+
 | Month | Nights lit |
 | --- | --- |
 | March | 31 |

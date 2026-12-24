@@ -23,7 +23,7 @@ struct AboutView: View {
             }
             part("What stays on your device") {
                 Text(
-                    "The text you paste, the files you open, books and PDFs among them, the text Reader makes of them, the library of what you have read and how far you got in each, your settings, and the models you have downloaded. All of it is kept by the app on this device, and none of it is sent to Reader's server or to anyone else."
+                    "The text you paste, the files you open, books and PDFs among them, the text Reader makes of them and their pictures, the library of what you have read and how far you got in each, your settings, and the models you have downloaded. All of it is kept by the app on this device, and none of it is sent to Reader's server or to anyone else."
                 )
                 Text(
                     "You can turn the library off, remove single texts or models, or remove everything, in the library, the voices and the settings. Deleting the app does the same."

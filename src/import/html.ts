@@ -2,6 +2,7 @@
 // other formats hold as HTML.
 
 import { type Block, Inline, type Style } from "./markdown"
+import { fromDataAddress, type Pictures } from "./pictures"
 import {
   childrenOf,
   type Element,
@@ -39,7 +40,6 @@ const SKIPPED = new Set([
   "script",
   "select",
   "style",
-  "svg",
   "template",
   "textarea",
   "title",
@@ -207,6 +207,9 @@ function isChrome(element: Element, whole: number): boolean {
   )
 }
 
+/** Gives the address of a picture a page names, if the picture is at hand. */
+export type Pictured = (src: string) => string | null
+
 class Walk {
   out: Block[] = []
   inline = new Inline()
@@ -214,10 +217,27 @@ class Walk {
   #root: Block[]
   /** The text of the whole article, when it is a page of a site. */
   #page: number | null
+  #pictured: Pictured | null
 
-  constructor(page: number | null) {
+  constructor(page: number | null, pictured: Pictured | null) {
     this.#root = this.out
     this.#page = page
+    this.#pictured = pictured
+  }
+
+  // A picture where it stands, or else the words that describe it.
+  picture(
+    src: string | undefined,
+    described: string | undefined,
+    style: Style
+  ) {
+    const words = (described ?? "").trim()
+    const address = src === undefined ? null : (this.#pictured?.(src) ?? null)
+    if (address !== null) {
+      this.inline.picture(address, EMPTY_ALT.test(words) ? "" : words, style)
+    } else if (!EMPTY_ALT.test(words)) {
+      this.inline.add(words, { ...style, italic: true })
+    }
   }
 
   flush(depth?: number) {
@@ -314,13 +334,30 @@ class Walk {
         this.all(children, style)
         this.inline.add("”", style)
         return
-      case "img": {
-        const alt = (attributes["alt"] ?? "").trim()
-        if (!EMPTY_ALT.test(alt)) {
-          this.inline.add(alt, { ...style, italic: true })
+      case "img":
+        this.picture(
+          attributes["src"] ??
+            attributes["data-src"] ??
+            // An older Kindle book names a picture by its place among the
+            // book's records.
+            (attributes["recindex"] === undefined
+              ? undefined
+              : `recindex:${attributes["recindex"]}`),
+          attributes["alt"],
+          style
+        )
+        return
+      // A drawing is not shown, but a picture set in one is, as a book's
+      // cover often is.
+      case "svg":
+        for (const image of findAll(node, named("image"))) {
+          this.picture(
+            image.attributes["xlink:href"] ?? image.attributes["href"],
+            undefined,
+            style
+          )
         }
         return
-      }
       case "math": {
         const said = (attributes["alttext"] ?? "").trim()
         if (said !== "") {
@@ -487,11 +524,19 @@ const INLINE = new Set([
   "wbr",
 ])
 
-/** The blocks of a document's body, or of a piece of HTML. */
-export function convert(root: Element, page = false): Converted {
+/**
+ * The blocks of a document's body, or of a piece of HTML. `pictured` gives
+ * the pictures the document comes with; without it only those written into
+ * the page itself are kept, when `pictures` is given to keep them in.
+ */
+export function convert(
+  root: Element,
+  page = false,
+  pictured: Pictured | null = null
+): Converted {
   const body = find(root, named("body")) ?? root
   const article = page ? articleOf(body) : body
-  const walk = new Walk(page ? length(article) : null)
+  const walk = new Walk(page ? length(article) : null, pictured)
   walk.all(
     // A site's own header, at the top of a page that marks no article.
     page && article === body
@@ -538,14 +583,23 @@ export type Page = Converted & {
   language: string | null
 }
 
+/** The pictures a page holds in itself, written out in its addresses. */
+export const written =
+  (pictures: Pictures): Pictured =>
+  (src) =>
+    src.startsWith("data:")
+      ? pictures.add(src.slice(0, 96) + src.length, () => fromDataAddress(src))
+      : null
+
 /** A document of HTML with what it says of itself. */
 export function readHtml(
   source: string,
   mode: "html" | "xhtml",
-  page: boolean
+  page: boolean,
+  pictured: Pictured | null = null
 ): Page {
   const root = parse(source, mode)
-  const converted = convert(root, page)
+  const converted = convert(root, page, pictured)
   const head = find(root, named("head"))
   const meta = (key: string) =>
     head === undefined

@@ -1,7 +1,8 @@
 // Safari's web archive: a binary property list that holds the page's HTML
 // and what the page loaded.
 
-import { readHtml } from "./html"
+import { readHtml, written } from "./html"
+import type { Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read } from "./sections"
 import { ascii, decode, type Host } from "./text"
@@ -78,7 +79,11 @@ function plist(bytes: Uint8Array): Value {
   return read(top, 0)
 }
 
-export function readWebArchive(bytes: Uint8Array, host: Host): Read {
+export function readWebArchive(
+  bytes: Uint8Array,
+  host: Host,
+  pictures: Pictures
+): Read {
   const root = plist(bytes)
   const main = root instanceof Map ? root.get("WebMainResource") : null
   const data = main instanceof Map ? main.get("WebResourceData") : null
@@ -86,10 +91,32 @@ export function readWebArchive(bytes: Uint8Array, host: Host): Read {
     throw new ImportError("broken")
   }
   const encoding = main.get("WebResourceTextEncodingName")
+  // What the page loaded is kept beside it, each under its address.
+  const loaded = root instanceof Map ? root.get("WebSubresources") : null
   const page = readHtml(
     decode(data, host, typeof encoding === "string" ? encoding : null),
     "html",
-    true
+    true,
+    (src) => {
+      if (src.startsWith("data:")) {
+        return written(pictures)(src)
+      }
+      // The page may name a picture from where it is; the archive names it
+      // in full.
+      const name = src.replace(/^(?:\.\.?\/)+/, "")
+      for (const each of Array.isArray(loaded) ? loaded : []) {
+        const url = each instanceof Map ? each.get("WebResourceURL") : null
+        const held = each instanceof Map ? each.get("WebResourceData") : null
+        if (
+          typeof url === "string" &&
+          held instanceof Uint8Array &&
+          (url === src || url.endsWith(`/${name}`))
+        ) {
+          return pictures.add(url, () => held)
+        }
+      }
+      return null
+    }
   )
   return {
     title: page.title,

@@ -14,10 +14,35 @@ public struct Inline: Sendable, Equatable {
     public var muted = false
     public var raised = false
     public var link: URL?
+    /// Set for a picture that came with the text: the run is its place, and
+    /// is not read.
+    public var picture: Picture?
 
     public init(_ text: String, at: Int? = nil) {
         self.text = text
         self.at = at
+    }
+}
+
+/// A picture of a book or a document, as Markdown names it: the file it is
+/// kept as, and its size in pixels.
+public struct Picture: Sendable, Equatable {
+    public let name: String
+    public let width: Int
+    public let height: Int
+
+    private static let address = Pattern(#"^picture:([\w.]+)#(\d+)x(\d+)$"#)
+
+    /// The picture an address names, or nil for any other address.
+    public init?(_ address: String) {
+        let whole = address as NSString
+        guard let found = Self.address.first(in: address), found.numberOfRanges == 4,
+            let width = Int(whole.substring(with: found.range(at: 2))),
+            let height = Int(whole.substring(with: found.range(at: 3))), width > 0, height > 0
+        else { return nil }
+        name = whole.substring(with: found.range(at: 1))
+        self.width = width
+        self.height = height
     }
 }
 
@@ -305,10 +330,18 @@ private struct Builder {
             style.link = safe(link.destination) ?? style.link
             return inlines(node, style)
         // Pictures are not fetched: the app asks nothing of other servers.
+        // One that came with a book or a document is kept on the device,
+        // and shown from there, before the words that describe it.
         case let image as Markdown.Image:
             style.muted = true
             style.italic = true
-            return [run(image.plainText, style)].compactMap { $0 }
+            var place: [Inline] = []
+            if let picture = image.source.flatMap(Picture.init) {
+                var shown = Inline("\u{FFFC}")
+                shown.picture = picture
+                place = [shown]
+            }
+            return place + [run(image.plainText, style)].compactMap { $0 }
         case let html as InlineHTML:
             return [run(html.rawHTML, style)].compactMap { $0 }
         default:

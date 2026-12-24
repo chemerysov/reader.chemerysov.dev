@@ -4,7 +4,7 @@ Reads text aloud in the browser, at https://reader.chemerysov.dev.
 
 Reader is a wrapper for local text-to-speech models. Kokoro, Kitten TTS 2 and Supertonic 3 run in the browser on ONNX Runtime Web, so the text never leaves the device. The first reading downloads the chosen model from Hugging Face (23 MB to 399 MB), and the browser keeps it, along with the texts read and the settings.
 
-Books and documents are made into Markdown in the browser by `src/import/`: EPUB, Kindle (MOBI, AZW3), FictionBook, Word (DOCX, DOC), OpenDocument, RTF, PowerPoint, HTML and saved web pages, email, subtitles, and plain text in any encoding. A long one is kept as a book and shown a section at a time. A picture of a page is read as a scanned page of a PDF is.
+Books and documents are made into Markdown in the browser by `src/import/`: EPUB, Kindle (MOBI, AZW3), FictionBook, Word (DOCX, DOC), OpenDocument, RTF, PowerPoint, HTML and saved web pages, email, subtitles, and plain text in any encoding. A long one is kept as a book and shown a section at a time. Their pictures are kept with them and drawn where they stand. A picture of a page is read as a scanned page of a PDF is.
 
 PDFs are opened with PDF.js and shown as their pages. PP-DocLayoutV4 tells the parts of a page and their reading order, and PP-OCR recognises the text of scanned pages; both run in the browser too, downloaded from Hugging Face when a PDF first needs them (137 MB and 31 MB).
 

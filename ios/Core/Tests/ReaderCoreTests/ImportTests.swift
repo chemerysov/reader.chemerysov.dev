@@ -21,7 +21,7 @@ private func expected(_ name: String) throws -> String {
 @Suite struct ImportTests {
     @Test func everyKindOpensAsTheWebAppOpensIt() throws {
         let names = try FileManager.default.contentsOfDirectory(atPath: fixtures.path(percentEncoded: false))
-            .filter { $0.contains(".") && $0 != "locked.epub" }.sorted()
+            .filter { $0.contains(".") && $0 != "locked.epub" && $0 != "lamp.png" }.sorted()
         #expect(names.count > 20)
         for name in names {
             let opened = try Importer.open(try read(name), name: name)
@@ -49,6 +49,45 @@ private func expected(_ name: String) throws -> String {
                         title: wanted.title, author: wanted.author, language: wanted.language,
                         sections: wanted.sections), "\(name)")
         }
+    }
+
+    @Test func picturesAreWrittenOutAsTheyAreInTheFile() throws {
+        let picture = try read("lamp.png")
+        for name in ["lamp.epub", "lamp.fb2", "lamp.pptx", "lamp.mhtml", "source.html", "lamp.docx", "lamp.mobi"] {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "reader-pictures-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let opened = try Importer.open(try read(name), name: name, pictures: folder)
+            guard case let .text(text) = opened else {
+                Issue.record("\(name) did not open as a text")
+                continue
+            }
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).sorted()
+            // Every picture the text names is there, and nothing else.
+            let named = Set(Pattern(#"\]\(picture:([\w.]+)#"#).matches(in: text).map {
+                (text as NSString).substring(with: $0.range(at: 1))
+            })
+            #expect(Set(files) == named, "\(name)")
+            #expect(!files.isEmpty, "\(name)")
+            // The same bytes, where no program wrote the picture out anew.
+            if !["lamp.docx", "lamp.mobi"].contains(name) {
+                #expect(try Data(contentsOf: folder.appending(path: "1.png")) == picture, "\(name)")
+            }
+        }
+        // A file with no pictures makes no folder.
+        let none = FileManager.default.temporaryDirectory.appending(path: "reader-pictures-\(UUID().uuidString)")
+        _ = try Importer.open(try read("lamp.srt"), name: "lamp.srt", pictures: none)
+        #expect(!FileManager.default.fileExists(atPath: none.path(percentEncoded: false)))
+    }
+
+    @Test func aPictureInATextIsItsPlaceAndItsDescription() {
+        let document = TextDocument(
+            "![](picture:1.jpg#600x400)\n\n# A book\n\nWords, ![a sign](picture:2.png#20x20) and more.")
+        #expect(document.spoken == "A book\nWords, a sign and more.")
+        let pictures = document.blocks.flatMap(\.inlines).compactMap(\.picture)
+        #expect(pictures.map(\.name) == ["1.jpg", "2.png"])
+        #expect(pictures.map(\.width) == [600, 20])
+        #expect(Picture("cat.png") == nil)
+        #expect(Picture("picture:../x#1x1") == nil)
     }
 
     @Test func whatCannotBeOpenedSaysWhy() throws {

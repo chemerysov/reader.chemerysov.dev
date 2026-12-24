@@ -2,6 +2,10 @@
 
 Every evening the keeper climbed **ninety-four steps** to the lamp room. She said it was *the quietest place* on the coast, and she was right.
 
+![The lighthouse, seen from the shore](picture:1.gif#96x64)
+
+A missing picture is passed over.![](picture:2.jpg#48x48)
+
 The glass was cleaned before dusk.
 
 ## What she carried

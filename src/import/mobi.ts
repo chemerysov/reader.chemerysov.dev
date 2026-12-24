@@ -6,6 +6,7 @@ import { sorted } from "../lib/sorted"
 import { convert } from "./html"
 import type { Block } from "./markdown"
 import { parse } from "./markup"
+import type { Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read, Unit } from "./sections"
 import { ascii, decode, type Host } from "./text"
@@ -344,7 +345,13 @@ type Book = {
   version: number
 }
 
-export function readMobi(bytes: Uint8Array, host: Host): Read {
+const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUV"
+
+export function readMobi(
+  bytes: Uint8Array,
+  host: Host,
+  pictures: Pictures
+): Read {
   const file = new Bytes(bytes)
   const count = file.u16(76)
   const record = (index: number): Uint8Array => {
@@ -510,6 +517,25 @@ export function readMobi(bytes: Uint8Array, host: Host): Read {
       starts.set(cut, entry)
     }
   }
+  // Pictures are records of their own after the text, named by their place
+  // among them from one: in decimal in the older kind, in the newer in
+  // digits up to V.
+  // A file of both kinds keeps its pictures once, before the newer part,
+  // where the older part's header says.
+  const resources = (first > 0 ? book(0).header : header).u32(108)
+  const pictured = (src: string): string | null => {
+    const newer = /^kindle:embed:([0-9A-V]+)/.exec(src)?.[1]
+    const older = /^recindex:(\d+)/.exec(src)?.[1]
+    let number = older === undefined ? 0 : Number(older)
+    for (const digit of newer ?? "") {
+      number = number * 32 + DIGITS.indexOf(digit)
+    }
+    if (number < 1 || resources === 0xffffffff) {
+      return null
+    }
+    const held = resources + number - 1
+    return pictures.add(`record ${held}`, () => record(held))
+  }
   const places = sorted(starts.keys(), (a, b) => a - b)
   const units: Unit[] = []
   places.forEach((place, index) => {
@@ -522,7 +548,7 @@ export function readMobi(bytes: Uint8Array, host: Host): Read {
     )
       .replace(/<\?xml[^>]*\?>/g, "")
       .replace(/<\/(?:body|html)\s*>/gi, "")
-    const { blocks } = convert(parse(source, "xhtml"))
+    const { blocks } = convert(parse(source, "xhtml"), false, pictured)
     if (blocks.length === 0) {
       return
     }

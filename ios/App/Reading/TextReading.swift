@@ -1,3 +1,4 @@
+import ImageIO
 import ReaderCore
 import SwiftUI
 import UIKit
@@ -60,13 +61,37 @@ struct ShownText {
     let runs: [ShownRun]
     let spokenLength: Int
 
-    init(_ document: TextDocument, look: TextLook) {
+    init(_ document: TextDocument, look: TextLook, pictures: URL? = nil) {
         let result = NSMutableAttributedString()
         var runs: [ShownRun] = []
         let primary = UIColor.label
         let muted = UIColor.secondaryLabel
 
-        func add(_ inline: Inline, _ base: [NSAttributedString.Key: Any], scale: Double, weight: UIFont.Weight) {
+        // A picture stands by itself when its block holds nothing else but
+        // the words that describe it, which then go under it.
+        func alone(_ block: Block) -> Bool {
+            block.inlines.first?.picture != nil && block.inlines.dropFirst().allSatisfy { $0.muted && $0.picture == nil }
+                && block.cells.count == 1
+        }
+
+        func add(
+            _ inline: Inline, _ base: [NSAttributedString.Key: Any], scale: Double, weight: UIFont.Weight,
+            alone: Bool = false, described: Bool = true
+        ) {
+            if let picture = inline.picture {
+                let attachment = PictureAttachment(
+                    picture, file: pictures?.appending(path: picture.name), among: !alone)
+                var attributes = base
+                attributes[.font] = look.font()
+                let shown = NSMutableAttributedString(attachment: attachment)
+                shown.addAttributes(attributes, range: NSRange(location: 0, length: shown.length))
+                result.append(shown)
+                // Its description under it, or after it in the line.
+                if described {
+                    result.append(NSAttributedString(string: alone ? "\n" : " ", attributes: attributes))
+                }
+                return
+            }
             var attributes = base
             attributes[.font] = look.font(
                 scale: inline.code ? scale * 0.9 : scale, weight: inline.bold ? .semibold : weight,
@@ -140,8 +165,11 @@ struct ShownText {
                     gap[.foregroundColor] = UIColor.tertiaryLabel
                     result.append(NSAttributedString(string: "  │  ", attributes: gap))
                 }
+                let single = alone(block)
                 for inline in cell {
-                    add(inline, base, scale: scale, weight: weight)
+                    add(
+                        inline, base, scale: single && inline.picture == nil ? 0.9 : scale, weight: weight,
+                        alone: single, described: !single || cell.count > 1)
                 }
             }
         }
@@ -210,6 +238,79 @@ struct ShownText {
     }
 }
 
+/// A picture of a book or a document in the text: as wide as it is, or as
+/// the column where that is narrower. It is read from its file when it is
+/// first drawn, at the size it is shown, and a few are held at a time.
+final class PictureAttachment: NSTextAttachment {
+    private let picture: Picture
+    let file: URL?
+    private let among: Bool
+    // A picture no taller than this sits in its line, as a sign does.
+    private static let inLine = 48.0
+    // The cache is safe to use from any thread, which the compiler cannot
+    // know.
+    private nonisolated(unsafe) static let held: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 96 * 1024 * 1024
+        return cache
+    }()
+
+    init(_ picture: Picture, file: URL?, among: Bool) {
+        self.picture = picture
+        self.file = file
+        self.among = among
+        super.init(data: nil, ofType: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Not made from a file.") }
+
+    override func attachmentBounds(
+        for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect, glyphPosition position: CGPoint,
+        characterIndex charIndex: Int
+    ) -> CGRect {
+        let natural = CGSize(width: picture.width, height: picture.height)
+        // The whole column, whatever the line has left, unless it is small
+        // enough to sit among the words.
+        // As wide as the line has room for, unless it is small enough to
+        // sit among the words at its own size.
+        let small = among && Double(picture.height) <= Self.inLine
+        let scale = small ? 1 : min(1, max(1, lineFrag.width - position.x) / natural.width)
+        return CGRect(x: 0, y: 0, width: natural.width * scale, height: natural.height * scale)
+    }
+
+    override func image(forBounds imageBounds: CGRect, textContainer: NSTextContainer?, characterIndex charIndex: Int)
+        -> UIImage?
+    {
+        guard let file else { return nil }
+        let pixels = max(imageBounds.width, imageBounds.height) * 3
+        let key = "\(file.path(percentEncoded: false)) \(Int(pixels))" as NSString
+        if let kept = Self.held.object(forKey: key) { return kept }
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+            let made = CGImageSourceCreateThumbnailAtIndex(
+                source, 0,
+                [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: max(1, pixels),
+                ] as CFDictionary)
+        else { return nil }
+        // On white, as the page it was made for is: a picture may be clear
+        // in places.
+        let size = CGSize(width: made.width, height: made.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIImage(cgImage: made).draw(in: CGRect(origin: .zero, size: size))
+        }
+        Self.held.setObject(image, forKey: key, cost: made.width * made.height * 4)
+        return image
+    }
+}
+
 /// The text as it is read: a tap reads from its sentence, a selection can be
 /// read on its own, and the sentence and the word being heard are lit.
 struct ReadingTextView: UIViewRepresentable {
@@ -223,6 +324,8 @@ struct ReadingTextView: UIViewRepresentable {
     var end: Int?
     /// The sections before and after the one shown, by their titles.
     var links: SectionLinks?
+    /// The folder the text's pictures are in.
+    var pictures: URL?
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
@@ -252,8 +355,10 @@ struct ReadingTextView: UIViewRepresentable {
         // Room under the text for the links to the sections around it.
         coordinator.bottom = bottom + (links == nil ? 0 : SectionFooter.height)
         let insets = look.insets(in: view.bounds.width, bottom: coordinator.bottom)
-        if coordinator.document != document || coordinator.look != look || coordinator.base != base {
-            let shown = ShownText(document, look: look)
+        if coordinator.document != document || coordinator.look != look || coordinator.base != base
+            || coordinator.pictures != pictures
+        {
+            let shown = ShownText(document, look: look, pictures: pictures)
             // The same share of the way down, as the text is set anew;
             // another section opens at its top.
             let room = view.contentSize.height - view.bounds.height
@@ -265,6 +370,7 @@ struct ReadingTextView: UIViewRepresentable {
             coordinator.look = look
             coordinator.shown = shown
             coordinator.base = base
+            coordinator.pictures = pictures
             coordinator.lit = nil
             coordinator.line = nil
             view.attributedText = shown.attributed
@@ -302,6 +408,7 @@ struct ReadingTextView: UIViewRepresentable {
         var asked = 0
         var base = 0
         var end: Int?
+        var pictures: URL?
         var bottom = 0.0
         /// Just set, and not scrolled since.
         var fresh = false
@@ -451,6 +558,14 @@ struct ReadingTextView: UIViewRepresentable {
             let glyph = view.layoutManager.glyphIndexForCharacter(at: index)
             let box = view.layoutManager.boundingRect(
                 forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer)
+            // A picture is shown large, to be looked at closely.
+            if box.contains(point),
+                let picture = view.textStorage.attribute(.attachment, at: index, effectiveRange: nil)
+                    as? PictureAttachment
+            {
+                model.viewing = picture.file
+                return
+            }
             guard box.insetBy(dx: -12, dy: -8).contains(point), shown.isRead(at: index),
                 view.textStorage.attribute(.link, at: index, effectiveRange: nil) == nil,
                 let sentence = Segments.sentence(of: document.spoken, at: shown.spoken(at: index))

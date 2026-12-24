@@ -24,6 +24,9 @@ const OUT = resolve("./test/fixtures/import")
 const SOURCE = join(OUT, "source.html")
 const work = mkdtempSync(join(tmpdir(), "reader-import-"))
 const write = (name, data) => writeFileSync(join(OUT, name), data)
+// The picture every fixture shows, which `source.html` holds in itself.
+const PICTURE = readFileSync(join(OUT, "lamp.png"))
+const SEEN = "The lighthouse, seen from the shore"
 const run = (command, args) =>
   execFileSync(command, args, { stdio: ["ignore", "ignore", "inherit"] })
 
@@ -61,9 +64,10 @@ ${body}
 </body>
 </html>`
 const chapters = {
+  // The cover as books often set it: a picture inside a drawing.
   "cover.xhtml": xhtml(
     "Cover",
-    `<div><img src="cover.jpg" alt="Cover"/></div>`
+    `<div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 96 64"><image width="96" height="64" xlink:href="images/lamp.png"/></svg></div>`
   ),
   "nav.xhtml": xhtml(
     "Contents",
@@ -79,6 +83,8 @@ const chapters = {
     `<h1>The Lamp Room</h1>
 <p>Every evening the keeper climbed <b>ninety-four steps</b> to the lamp room.<a epub:type="noteref" href="#n1">1</a> She said it was <i>the quietest place</i> on the coast, and she was right.</p>
 <aside epub:type="footnote" id="n1"><p>The stair was rebuilt in 1911.</p></aside>
+<p><img src="images/lamp.png" alt="${SEEN}"/></p>
+<p>A missing picture is passed over.<img src="images/none.png" alt="image"/></p>
 <p>The glass was cleaned<span epub:type="pagebreak" id="p2" title="2">2</span> before dusk.<sup><a href="#n2">2</a></sup></p>
 <p style="display:none">Hidden from readers.</p>`
   ),
@@ -124,6 +130,7 @@ const opf = (version, extra) => `<?xml version="1.0" encoding="utf-8"?>
 ${manifest}
 <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
 <item id="css" href="style.css" media-type="text/css"/>
+<item id="lamp" href="images/lamp.png" media-type="image/png"/>
 </manifest>
 <spine toc="ncx">
 ${spine}
@@ -154,6 +161,7 @@ function epub({ version, nav, more = {} }) {
     ),
     "OEBPS/toc.ncx": strToU8(ncx),
     "OEBPS/style.css": strToU8("body { font-family: serif }"),
+    "OEBPS/images/lamp.png": [new Uint8Array(PICTURE), { level: 0 }],
   }
   for (const [name, text] of Object.entries(chapters)) {
     if (nav || name !== "nav.xhtml") {
@@ -217,6 +225,7 @@ write(
 <title><p>The stair</p></title>
 <p>Every evening the keeper climbed <strong>ninety-four steps</strong> to the lamp room.<a l:href="#n1" type="note">[1]</a> She said it was <emphasis>the quietest place</emphasis> on the coast, and she was right.</p>
 <empty-line/>
+<image l:href="#lamp.png"/>
 <subtitle>A verse from the log</subtitle>
 <poem><stanza><v>The hour is late,</v><v>the weather fair.</v></stanza></poem>
 <section><title><p>Другою мовою</p></title>
@@ -229,6 +238,7 @@ write(
 </section>
 </body>
 <body name="notes"><section id="n1"><title><p>1</p></title><p>The stair was rebuilt in 1911.</p></section></body>
+<binary id="lamp.png" content-type="image/png">${PICTURE.toString("base64")}</binary>
 </FictionBook>`
 )
 write(
@@ -255,7 +265,7 @@ write(
   "lamp.pptx",
   zipSync({
     "[Content_Types].xml": strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slides/slide2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slides/slide2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`
     ),
     "_rels/.rels": strToU8(
       rels(
@@ -300,11 +310,17 @@ write(
           "",
           "<a:p><a:r><a:t>Щовечора вона піднімалася сходами до лампи.</a:t></a:r></a:p>"
         ) +
+          `<p:pic><p:nvPicPr><p:cNvPr id="6" name="Picture" descr="${SEEN}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="609600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>` +
           `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="5" name="t"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="50"/><a:gridCol w="50"/></a:tblGrid><a:tr h="10"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>Month</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>Nights lit</a:t></a:r></a:p></a:txBody></a:tc></a:tr><a:tr h="10"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>March</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>31</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
       )
     ),
     "ppt/slides/_rels/slide1.xml.rels": strToU8(layoutRel),
-    "ppt/slides/_rels/slide2.xml.rels": strToU8(layoutRel),
+    "ppt/slides/_rels/slide2.xml.rels": strToU8(
+      rels(
+        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>`
+      )
+    ),
+    "ppt/media/image1.png": new Uint8Array(PICTURE),
     "ppt/slideLayouts/slideLayout1.xml": strToU8(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${A} ${P} ${R}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sldLayout>`
     ),
@@ -344,8 +360,13 @@ try {
 // A page as Chromium saves it in one file.
 const browser = await chromium.launch()
 const page = await browser.newPage()
+// Its picture comes from an address, as a page's pictures do.
+await page.route("https://fixture.test/lamp.png", (route) =>
+  route.fulfill({ contentType: "image/png", body: PICTURE })
+)
 await page.setContent(
   readFileSync(SOURCE, "utf8")
+    .replace(/src="data:[^"]+"/, 'src="https://fixture.test/lamp.png"')
     .replace(
       "<body>",
       `<body><header><nav><a href="/">Home</a> <a href="/about">About the site</a></nav></header><main><article>`
@@ -353,7 +374,8 @@ await page.setContent(
     .replace(
       "</body>",
       `</article><aside>Related pages</aside></main><footer>Site footer</footer></body>`
-    )
+    ),
+  { waitUntil: "load" }
 )
 const session = await page.context().newCDPSession(page)
 const { data } = await session.send("Page.captureSnapshot", { format: "mhtml" })

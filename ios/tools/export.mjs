@@ -262,6 +262,7 @@ const MARKDOWN = [
   long,
   "# A heading\n\nA paragraph with *emphasis*, **strength**, ~~a deletion~~ and `code`.\nIts second line.\n\n> A quotation\n> of two lines.\n\n- one\n- two\n  - nested\n\n1. first\n2. second\n\n---\n\nThe end.",
   "A [link](https://example.com/page) and an ![image of a cat](cat.png), then a bare https://example.com address.",
+  "![](picture:1.jpg#600x400)\n\n# A book\n\nWords, ![a sign](picture:2.png#20x20) and more.\n\n![The map of the coast](picture:3.jpg#1200x911)\n\nAfter the map.",
   "| Voice | Speed |\n| --- | ---: |\n| Marigold | 2x |\n| Otis | 1.5x |\n\nAfter the table.",
   "```js\nconst a = 1\nconsole.log(a)\n```\n\nText after code.",
   "- [x] done\n- [ ] not done\n\nA line  \nbroken hard.",

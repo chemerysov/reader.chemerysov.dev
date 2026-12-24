@@ -34,7 +34,7 @@ public enum Kept: Sendable {
 /// in one folder: a list of the entries, a text, a PDF or a book for each,
 /// and a folder of pages for a PDF.
 public actor Library {
-    private let folder: URL
+    private nonisolated let folder: URL
     private var entries: [Entry]
     private var nextId: Int
 
@@ -46,7 +46,7 @@ public actor Library {
     public init(folder: URL) {
         self.folder = folder
         let files = FileManager.default
-        for name in ["texts", "files", "pages", "books"] {
+        for name in ["texts", "files", "pages", "books", "pictures"] {
             try? files.createDirectory(
                 at: folder.appending(path: name), withIntermediateDirectories: true)
         }
@@ -79,15 +79,32 @@ public actor Library {
     private func pagesFolder(_ id: Int) -> URL { folder.appending(path: "pages/\(id)") }
     private func bookFile(_ id: Int) -> URL { folder.appending(path: "books/\(id).json") }
 
+    /// The folder the pictures of a kept text or book are in, each under
+    /// the name its Markdown gives.
+    public nonisolated func pictures(of id: Int) -> URL { folder.appending(path: "pictures/\(id)") }
+
+    // Takes a folder of pictures as an entry's own, unless it has one.
+    private func keepPictures(_ id: Int, _ pictures: URL?) {
+        let files = FileManager.default
+        guard let pictures, files.fileExists(atPath: pictures.path(percentEncoded: false)),
+            !files.fileExists(atPath: self.pictures(of: id).path(percentEncoded: false))
+        else { return }
+        try? files.moveItem(at: pictures, to: self.pictures(of: id))
+    }
+
     private static let titleLength = 80
     private static let previewLength = 160
     private static let headingMarks = Pattern(#"^[#>\-*\s]+"#)
     private static let emphasisMarks = Pattern(#"[*_`]"#)
     private static let spaces = Pattern(#"\s+"#)
 
+    // The pictures a text may open with, as a book opens with its cover:
+    // its title and its first words are looked for after them.
+    private static let pictures = Pattern(#"^(?:\s*!\[[^\]]*\]\([^)]*\))+"#)
+
     /// A text's first line, without the marks Markdown puts on a heading.
     public static func title(of text: String) -> String {
-        let line = text.trimmed().components(separatedBy: "\n").first ?? ""
+        let line = pictures.replace(text, with: "").trimmed().components(separatedBy: "\n").first ?? ""
         let title = emphasisMarks.replace(headingMarks.replace(line, with: ""), with: "")
         return title.units > titleLength ? "\(title.slice(0, titleLength).trimmedEnd())…" : title
     }
@@ -102,7 +119,7 @@ public actor Library {
 
     /// A text's first words after its title, without the marks of Markdown.
     public static func preview(of text: String) -> String {
-        let trimmed = text.trimmed()
+        let trimmed = pictures.replace(text, with: "").trimmed()
         guard let end = trimmed.offset(of: "\n") else { return "" }
         let lines = trimmed.slice(end + 1).components(separatedBy: "\n")
             .filter { !rule.test($0) }
@@ -130,8 +147,9 @@ public actor Library {
         save()
     }
 
-    /// Keeps a text, as a new entry or in place of the entry `id`.
-    public func keepText(_ id: Int?, _ text: String, now: Date = .now) -> Int {
+    /// Keeps a text, as a new entry or in place of the entry `id`. A folder
+    /// of the pictures it came with is moved to the library with it.
+    public func keepText(_ id: Int?, _ text: String, pictures: URL? = nil, now: Date = .now) -> Int {
         let described = Self.describe(text)
         guard let id, let before = entry(id) else {
             let created = nextId
@@ -142,9 +160,11 @@ public actor Library {
                     length: described.length, created: now, updated: now, progress: 0, kind: .text,
                     pages: nil, position: 0))
             try? text.write(to: textFile(created), atomically: true, encoding: .utf8)
+            keepPictures(created, pictures)
             save()
             return created
         }
+        keepPictures(id, pictures)
         let body = try? String(contentsOf: textFile(id), encoding: .utf8)
         if body != text {
             // An edit moves what follows it, so the place read to is kept
@@ -178,10 +198,13 @@ public actor Library {
         return id
     }
 
-    /// Keeps a book as a new entry.
-    public func keepBook(title: String, author: String?, sections: [BookSection], now: Date = .now) throws -> Int {
+    /// Keeps a book as a new entry, with the folder of its pictures.
+    public func keepBook(
+        title: String, author: String?, sections: [BookSection], pictures: URL? = nil, now: Date = .now
+    ) throws -> Int {
         let id = nextId
         try JSONEncoder().encode(sections).write(to: bookFile(id), options: [.atomic])
+        keepPictures(id, pictures)
         nextId += 1
         entries.append(
             Entry(
@@ -273,6 +296,7 @@ public actor Library {
         try? files.removeItem(at: pdfFile(id))
         try? files.removeItem(at: pagesFolder(id))
         try? files.removeItem(at: bookFile(id))
+        try? files.removeItem(at: pictures(of: id))
         save()
     }
 

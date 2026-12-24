@@ -13,6 +13,7 @@
 <title><p>The stair</p></title>
 <p>Every evening the keeper climbed <strong>ninety-four steps</strong> to the lamp room.<a l:href="#n1" type="note">[1]</a> She said it was <emphasis>the quietest place</emphasis> on the coast, and she was right.</p>
 <empty-line/>
+<image l:href="#lamp.png"/>
 <subtitle>A verse from the log</subtitle>
 <poem><stanza><v>The hour is late,</v><v>the weather fair.</v></stanza></poem>
 <section><title><p>Другою мовою</p></title>
@@ -25,4 +26,5 @@
 </section>
 </body>
 <body name="notes"><section id="n1"><title><p>1</p></title><p>The stair was rebuilt in 1911.</p></section></body>
+<binary id="lamp.png" content-type="image/png">iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAAlklEQVR42u3WMQ2AMABE0cpBROeKQARykFMbOGBh6cyEAdqGAdKEl3wFb7hcWPOuRgEBIECAAAECBAiQhgKKMT0KEKA60LnNtwECBAiQkQY08lEs5ej26ycNCBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBCgN4GmtKgRIECAAAECBAgQIAECBOj7LvNpGG4Ykn1gAAAAAElFTkSuQmCC</binary>
 </FictionBook>

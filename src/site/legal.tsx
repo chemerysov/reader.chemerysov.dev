@@ -45,10 +45,11 @@ export function Legal() {
         <Part title="What stays on your device">
           <p>
             The text you paste, the files you open, books and PDFs among them,
-            the text Reader makes of them, the library of what you have read and
-            how far you got in each, your settings, and the models you have
-            downloaded. All of it is kept by your browser, for this site only,
-            and none of it is sent to Reader&rsquo;s server or to anyone else.
+            the text Reader makes of them and their pictures, the library of
+            what you have read and how far you got in each, your settings, and
+            the models you have downloaded. All of it is kept by your browser,
+            for this site only, and none of it is sent to Reader&rsquo;s server
+            or to anyone else.
           </p>
           <p>
             You can turn the library off, remove single texts or models, or

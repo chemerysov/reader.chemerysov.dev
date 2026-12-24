@@ -18,6 +18,8 @@ export type Style = {
   code?: boolean
   /** Where a link leads. */
   href?: string | null
+  /** For a picture: its address, as `Pictures` gives it. */
+  picture?: string
 }
 
 const WHITE = /\s/u
@@ -124,7 +126,11 @@ export class Inline {
       return
     }
     const last = this.#runs.at(-1)
-    if (last !== undefined && same(last.style, style)) {
+    if (
+      last !== undefined &&
+      last.style.picture === undefined &&
+      same(last.style, style)
+    ) {
       last.text += text
     } else {
       this.#runs.push({ text, style: { ...style } })
@@ -136,8 +142,18 @@ export class Inline {
     this.add("\n")
   }
 
+  /** Adds a picture, with the words that describe it, if it has any. */
+  picture(address: string, description: string, style: Style = {}) {
+    this.#runs.push({
+      text: description.replace(/\s+/g, " ").trim(),
+      style: { href: style.href ?? null, picture: address },
+    })
+  }
+
   get empty(): boolean {
-    return this.#runs.every((run) => run.text.trim() === "")
+    return this.#runs.every(
+      (run) => run.style.picture === undefined && run.text.trim() === ""
+    )
   }
 
   /** Whether everything said so far is in bold, as a heading may be. */
@@ -152,7 +168,11 @@ export class Inline {
 
   /** The words alone. */
   plain(): string {
-    return tidy(this.#runs.map((run) => run.text).join(""))
+    return tidy(
+      this.#runs
+        .map((run) => (run.style.picture === undefined ? run.text : ""))
+        .join("")
+    )
   }
 
   /** As Markdown. `only` leaves out styles a heading has no use for. */
@@ -169,7 +189,15 @@ export class Inline {
         lead,
         core,
         trail,
-        style: only === "plain" ? { href: run.style.href ?? null } : run.style,
+        style:
+          only === "plain"
+            ? {
+                href: run.style.href ?? null,
+                ...(run.style.picture !== undefined && {
+                  picture: run.style.picture,
+                }),
+              }
+            : run.style,
       })
     }
     let out = ""
@@ -219,7 +247,9 @@ export class Inline {
     for (let index = 0; index < group.length; index++) {
       const part = group[index]!
       out += part.lead
-      if (part.core !== "") {
+      if (part.style.picture !== undefined) {
+        out += `![${escaped(part.core.replace(/[[\]]/g, ""))}](${part.style.picture})`
+      } else if (part.core !== "") {
         if (part.style.code === true) {
           out += code(part.core)
         } else {

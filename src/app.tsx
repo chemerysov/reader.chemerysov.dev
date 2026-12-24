@@ -55,16 +55,20 @@ import {
   shortcuts,
 } from "@/lib/keyboard"
 import type { Section } from "@/import"
-import { OpeningError, openDocument } from "@/import/opening"
+import { OpeningError, openDocument, picturesOf } from "@/import/opening"
 import {
   keepBook,
   keepPdf,
+  keepPictures,
   keepPosition,
   keepText,
+  keptPicture,
+  type PictureFiles,
   openText,
   titleOf,
   touch,
 } from "@/lib/library"
+import { Pictures, type PictureSource } from "@/lib/pictures"
 import { partedText } from "@/lib/read-text"
 import { hrefOf, navigate, type Route, useRoute } from "@/lib/router"
 import type { Span } from "@/lib/segments"
@@ -146,6 +150,18 @@ export function App() {
     kept.current = id
     setEntryState(id)
   }
+  // The pictures of what was just opened from a file, at hand until, and
+  // whether or not, they are kept in the library.
+  const pictures = useRef<{ files: PictureFiles; kept: boolean }>({
+    files: new Map(),
+    kept: false,
+  })
+  const picture = useMemo<PictureSource>(
+    () => async (name) =>
+      pictures.current.files.get(name) ??
+      (entry === null ? null : keptPicture(entry, name).catch(() => null)),
+    [entry]
+  )
   // Where in the spoken text the last reading stopped; the next goes on
   // from there.
   const [position, setPosition] = useState(0)
@@ -242,6 +258,7 @@ export function App() {
     openDoc.current = null
     setPdf(null)
     setBook(null)
+    pictures.current = { files: new Map(), kept: false }
     scrolled.current = { top: 0, share: 0 }
     setText(next)
     setEntry(id)
@@ -344,10 +361,15 @@ export function App() {
     const during = puts.current
     keeping.current = keeping.current
       .then(() => keepText(kept.current, typed))
-      .then((id) => {
+      .then(async (id) => {
         // Not if another text was opened meanwhile.
         if (puts.current !== during) {
           return
+        }
+        // The pictures the text came with are kept with it, once.
+        if (!pictures.current.kept) {
+          pictures.current.kept = true
+          await keepPictures(id, pictures.current.files)
         }
         // Known before its address is, so that the address is never that
         // of a text still to be fetched.
@@ -630,15 +652,21 @@ export function App() {
         (await isPdf(file)) || isPicture(file) ? null : await openDocument(file)
       if (opened?.kind === "text") {
         show(opened.text, null, 0)
+        pictures.current = { files: picturesOf(opened), kept: false }
         return
       }
       if (opened?.kind === "book") {
+        const files = picturesOf(opened)
         const id = chosen.keepTexts
-          ? await keepBook(opened.title, opened.author, opened.sections).catch(
-              () => null
-            )
+          ? await keepBook(
+              opened.title,
+              opened.author,
+              opened.sections,
+              files
+            ).catch(() => null)
           : null
         putBook(opened.sections, opened.title, id, 0)
+        pictures.current = { files, kept: true }
         navigate({ view: "text", id })
         return
       }
@@ -1102,33 +1130,35 @@ export function App() {
               "resize-none bg-transparent placeholder:text-muted-foreground/70"
             )}
           />
-          <TextView
-            ref={view}
-            handle={textView}
-            bar={bar}
-            following={followed}
-            lit={{
-              word: chosen.highlightWord,
-              sentence: chosen.highlightSentence,
-            }}
-            onScrollAway={() => setFollowing(false)}
-            shown={showView && here}
-            reading={reading}
-            textDocument={textDocument}
-            whole={wholeBook}
-            after={
-              book !== null && (
-                <SectionLinks doc={book.doc} section={section} onGo={goTo} />
-              )
-            }
-            player={player}
-            onScroll={keepScroll}
-            onRead={read}
-            className={cn(
-              TEXT,
-              "cursor-pointer overflow-y-auto wrap-break-word"
-            )}
-          />
+          <Pictures value={picture}>
+            <TextView
+              ref={view}
+              handle={textView}
+              bar={bar}
+              following={followed}
+              lit={{
+                word: chosen.highlightWord,
+                sentence: chosen.highlightSentence,
+              }}
+              onScrollAway={() => setFollowing(false)}
+              shown={showView && here}
+              reading={reading}
+              textDocument={textDocument}
+              whole={wholeBook}
+              after={
+                book !== null && (
+                  <SectionLinks doc={book.doc} section={section} onGo={goTo} />
+                )
+              }
+              player={player}
+              onScroll={keepScroll}
+              onRead={read}
+              className={cn(
+                TEXT,
+                "cursor-pointer overflow-y-auto wrap-break-word"
+              )}
+            />
+          </Pictures>
           {pdf !== null && (
             <PdfView
               key={pdf.doc.id ?? "new"}

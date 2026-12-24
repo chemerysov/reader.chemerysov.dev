@@ -53,6 +53,7 @@ public enum Importer {
             let author: String?
             let language: String?
             let sections: [BookSection]?
+            let pictures: [String]?
         }
         let opened: Opened?
         let problem: String?
@@ -97,7 +98,12 @@ public enum Importer {
 
     /// Opens a file. `longest` is how many characters a document may have
     /// before it is opened as a book; the importers' own when it is nil.
-    public static func open(_ data: Data, name: String, longest: Int? = nil) throws(ImportError) -> Opened {
+    /// The pictures of a text or a book are written into the folder
+    /// `pictures`, which is made if there are any, each under the name the
+    /// Markdown gives it.
+    public static func open(
+        _ data: Data, name: String, longest: Int? = nil, pictures: URL? = nil
+    ) throws(ImportError) -> Opened {
         guard let script, let context = JSContext() else { throw .unreadable }
         let decode: @convention(block) (JSValue, String, Bool) -> Any = { bytes, label, fatal in
             let ref = context.jsGlobalContextRef
@@ -132,6 +138,22 @@ public enum Importer {
         else { throw .unreadable }
         guard let opened = answer.opened else {
             throw answer.problem.map { ImportError(message: $0) } ?? .unreadable
+        }
+        if let pictures, let names = opened.pictures, !names.isEmpty {
+            try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+            let ref = context.jsGlobalContextRef
+            for name in names where !name.contains("/") {
+                // Straight from the script's own bytes to the file.
+                guard
+                    let picture = context.objectForKeyedSubscript("readerPicture")?.call(withArguments: [name]),
+                    !picture.isNull, let object = picture.jsValueRef,
+                    let pointer = JSObjectGetTypedArrayBytesPtr(ref, object, nil)
+                else { continue }
+                let bytes = Data(
+                    bytesNoCopy: pointer.advanced(by: JSObjectGetTypedArrayByteOffset(ref, object, nil)),
+                    count: JSObjectGetTypedArrayByteLength(ref, object, nil), deallocator: .none)
+                try? bytes.write(to: pictures.appending(path: name))
+            }
         }
         switch opened.kind {
         case "text": return .text(opened.text ?? "")

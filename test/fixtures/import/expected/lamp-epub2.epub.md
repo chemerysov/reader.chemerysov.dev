@@ -1,6 +1,12 @@
+![](picture:1.png#96x64)
+
 # The Lamp Room
 
 Every evening the keeper climbed **ninety-four steps** to the lamp room. She said it was *the quietest place* on the coast, and she was right.
+
+![The lighthouse, seen from the shore](picture:1.png#96x64)
+
+A missing picture is passed over.
 
 The glass was cleaned before dusk.
 

@@ -7,7 +7,7 @@
 // a page, and the files of `test/fixtures/import/`. They are made once, with
 // Chromium, and kept in node_modules/.cache/reader-fixtures/.
 //   node test/fixtures.mjs
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { cp, mkdir, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -17,7 +17,7 @@ import { chromium } from "playwright"
 
 const KEPT = resolve("node_modules/.cache/reader-fixtures")
 // Raised when the fixtures change, so that old ones are made again.
-const VERSION = 5
+const VERSION = 7
 
 /** What the paper says, for the checks to look for. */
 export const PAPER = {
@@ -194,6 +194,9 @@ export const NOVEL = {
   title: "The Long Novel",
   chapters: 12,
   opening: (chapter) => `This is chapter ${chapter} of the long novel.`,
+  /** The chapter that has a picture, and the words that describe it. */
+  pictured: 2,
+  picture: "The lighthouse, seen from the shore",
 }
 
 // An EPUB of chapters in files of their own, named by a table of contents;
@@ -202,6 +205,7 @@ function novel() {
   const body = (chapter) =>
     `<h2 id="c${chapter}">Chapter ${chapter}</h2>
 <p>${NOVEL.opening(chapter)} ${fill(4, chapter)}</p>
+${chapter === NOVEL.pictured ? `<p><img src="images/lamp.png" alt="${NOVEL.picture}"/></p>` : ""}
 ${Array.from({ length: 28 }, (_, at) => `<p>${fill(5, chapter * 7 + at)}</p>`).join("\n")}`
   const page = (inner) => `<?xml version="1.0" encoding="utf-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>${NOVEL.title}</title></head><body>
@@ -233,6 +237,10 @@ ${files.map((file, at) => `<item id="f${at}" href="${file.name}" media-type="app
 </manifest>
 <spine toc="ncx">${files.map((_, at) => `<itemref idref="f${at}"/>`).join("")}</spine>
 </package>`),
+    "images/lamp.png": [
+      new Uint8Array(readFileSync("./test/fixtures/import/lamp.png")),
+      { level: 0 },
+    ],
     "toc.ncx": strToU8(`<?xml version="1.0" encoding="utf-8"?>
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>${NOVEL.title}</text></docTitle>
 <navMap>
@@ -319,8 +327,7 @@ async function make() {
 export async function fixtures() {
   const version = join(KEPT, "version")
   const made =
-    existsSync(version) &&
-    (await import("node:fs")).readFileSync(version, "utf8") === String(VERSION)
+    existsSync(version) && readFileSync(version, "utf8") === String(VERSION)
   if (!made) {
     await make()
   }

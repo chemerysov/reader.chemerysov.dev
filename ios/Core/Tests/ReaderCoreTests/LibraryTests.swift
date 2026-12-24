@@ -16,7 +16,14 @@ private func folder() -> URL {
             BookSection(title: "One", depth: 0, text: "It goes on.", continued: true),
             BookSection(title: "Two", depth: 0, text: "# Two\n\nThe second.", continued: false),
         ]
-        let id = try await library.keepBook(title: "A book", author: "Its writer", sections: sections)
+        // Its pictures come in a folder, which becomes the library's.
+        let pictures = folder()
+        try FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: pictures.appending(path: "1.png"))
+        let id = try await library.keepBook(
+            title: "A book", author: "Its writer", sections: sections, pictures: pictures)
+        #expect(try Data(contentsOf: library.pictures(of: id).appending(path: "1.png")) == Data([1, 2, 3]))
+        #expect(!FileManager.default.fileExists(atPath: pictures.path(percentEncoded: false)))
         let entry = await library.entry(id)
         #expect(entry?.kind == .book)
         // Its parts are the sections its contents list.
@@ -37,6 +44,7 @@ private func folder() -> URL {
 
         await again.remove(id)
         #expect(await again.open(id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: again.pictures(of: id).path(percentEncoded: false)))
         #expect(!FileManager.default.fileExists(atPath: place.appending(path: "books/\(id).json").path(percentEncoded: false)))
     }
 

@@ -1,16 +1,16 @@
 From: <Saved by Blink>
 Snapshot-Content-Location: about:blank
 Subject: The Lamp Room
-Date: Thu, 24 Dec 2026 14:04:46 GMT
+Date: Thu, 24 Dec 2026 15:37:58 GMT
 MIME-Version: 1.0
 Content-Type: multipart/related;
 	type="text/html";
-	boundary="----MultipartBoundary--iQHlo7DSu6Q8EcVnrDPUzst7TPRSAKb5YlnZM1d3Lj----"
+	boundary="----MultipartBoundary--r4ec1kOzeygcXmJNsp1VtaL38iLpqasZxNxoMM3czY----"
 
 
-------MultipartBoundary--iQHlo7DSu6Q8EcVnrDPUzst7TPRSAKb5YlnZM1d3Lj----
+------MultipartBoundary--r4ec1kOzeygcXmJNsp1VtaL38iLpqasZxNxoMM3czY----
 Content-Type: text/html
-Content-ID: <frame-2642E864317B7853E20F2C784E565356@mhtml.blink>
+Content-ID: <frame-61C1E676038A36C55D3A4E0AF0AB1940@mhtml.blink>
 Content-Transfer-Encoding: quoted-printable
 
 <!DOCTYPE html><html lang=3D"en"><head><meta http-equiv=3D"Content-Type" co=
@@ -25,6 +25,8 @@ av></header><main><article>
 <p>Every evening the keeper climbed <b>ninety-four steps</b> to the lamp ro=
 om. She said it was <i>the quietest place</i> on the coast, and she was rig=
 ht.</p>
+<p><img src=3D"https://fixture.test/lamp.png" alt=3D"The lighthouse, seen f=
+rom the shore" width=3D"96" height=3D"64"></p>
 <h2>What she carried</h2>
 <ul>
 <li>A tin of oil</li>
@@ -61,4 +63,14 @@ example.com/harbour">the harbour archive</a>.</p>
 </article><aside>Related pages</aside></main><footer>Site footer</footer>
 
 </body></html>
-------MultipartBoundary--iQHlo7DSu6Q8EcVnrDPUzst7TPRSAKb5YlnZM1d3Lj------
+------MultipartBoundary--r4ec1kOzeygcXmJNsp1VtaL38iLpqasZxNxoMM3czY----
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-Location: https://fixture.test/lamp.png
+
+iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAAlklEQVR42u3WMQ2AMABE0cpBROeK
+QARykFMbOGBh6cyEAdqGAdKEl3wFb7hcWPOuRgEBIECAAAECBAiQhgKKMT0KEKA60LnNtwECBAiQ
+kQY08lEs5ej26ycNCBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBCgN4GmtKgR
+IECAAAECBAgQIAECBOj7LvNpGG4Ykn1gAAAAAElFTkSuQmCC
+
+------MultipartBoundary--r4ec1kOzeygcXmJNsp1VtaL38iLpqasZxNxoMM3czY------

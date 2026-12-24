@@ -89,6 +89,34 @@ describe("toDocument", () => {
     ).toBe(false)
   })
 
+  test("shows a picture that came with the text, and reads what describes it", () => {
+    const document = spoken(
+      "![](picture:1.jpg#600x400)\n\n# A book\n\nWords, ![a sign](picture:2.png#20x20) and more.\n\n![The map of the coast](picture:3.jpg#1200x911)"
+    )
+    expect(document.spoken).toBe(
+      "A book\nWords, a sign and more.\nThe map of the coast"
+    )
+    const pictures = elements(document.content)
+      .map((element) => element.props)
+      .filter((props) => typeof props["name"] === "string")
+    expect(
+      pictures.map(({ name, width, height, among }) => [
+        name,
+        width,
+        height,
+        among,
+      ])
+    ).toEqual([
+      ["1.jpg", 600, 400, false],
+      ["2.png", 20, 20, true],
+      ["3.jpg", 1200, 911, false],
+    ])
+    // Never an element that would ask a server for a picture.
+    expect(
+      elements(document.content).some((element) => element.type === "img")
+    ).toBe(false)
+  })
+
   test("follows links defined elsewhere", () => {
     const document = spoken("See [the docs][d].\n\n[d]: https://example.com")
     expect(document.spoken).toBe("See the docs.")

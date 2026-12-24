@@ -5,10 +5,11 @@ import { Compound, readDoc } from "./doc"
 import { readDocx } from "./docx"
 import { readEpub } from "./epub"
 import { readFb2 } from "./fb2"
-import { readHtml } from "./html"
+import { readHtml, written } from "./html"
 import { isMessage, readMessage } from "./mime"
 import { readMobi } from "./mobi"
 import { readOdf } from "./odf"
+import { Pictures } from "./pictures"
 import { readPptx } from "./pptx"
 import { ImportError } from "./problems"
 import { readRtf } from "./rtf"
@@ -25,7 +26,8 @@ import { readWebArchive } from "./webarchive"
 import { Archive } from "./zip"
 
 export { ImportError, PROBLEMS, type Problem } from "./problems"
-export type { Imported, Section } from "./sections"
+export type { Picture } from "./pictures"
+export type { Imported, Section, Shown } from "./sections"
 export type { Host } from "./text"
 
 /** What a file is opened as; a PDF and a picture are read elsewhere. */
@@ -55,7 +57,8 @@ function zipped(
   bytes: Uint8Array,
   name: string,
   host: Host,
-  longest: number
+  longest: number,
+  pictures: Pictures
 ): Opened {
   const archive = new Archive(bytes)
   const type = archive.read("mimetype")
@@ -65,19 +68,19 @@ function zipped(
     said === "application/epub+zip" ||
     archive.has("META-INF/container.xml")
   ) {
-    read = readEpub(archive, host)
+    read = readEpub(archive, host, pictures)
   } else if (
     archive.names.some((each) => /^word\/document\d*\.xml$/.test(each))
   ) {
-    read = readDocx(archive, host)
+    read = readDocx(archive, host, pictures)
   } else if (archive.has("ppt/presentation.xml")) {
-    read = readPptx(archive, host)
+    read = readPptx(archive, host, pictures)
   } else if (said.startsWith("application/vnd.oasis.opendocument.text")) {
-    read = readOdf(archive, host, false)
+    read = readOdf(archive, host, false, pictures)
   } else if (
     said.startsWith("application/vnd.oasis.opendocument.presentation")
   ) {
-    read = readOdf(archive, host, true)
+    read = readOdf(archive, host, true, pictures)
   } else if (
     archive.has("xl/workbook.xml") ||
     said.startsWith("application/vnd.oasis.opendocument.spreadsheet")
@@ -104,7 +107,7 @@ function zipped(
         : "unknown"
     )
   }
-  return assemble(read, name, longest)
+  return assemble(read, name, longest, pictures)
 }
 
 /**
@@ -118,6 +121,7 @@ export function open(
   host: Host,
   longest = LONGEST_TEXT
 ): Opened {
+  const pictures = new Pictures()
   // A PDF may have a little of something else before its first line.
   if (
     ascii(bytes, 0, 5) === "%PDF-" ||
@@ -130,10 +134,10 @@ export function open(
     return { kind: "picture" }
   }
   if (starts(bytes, 0x50, 0x4b, 0x03, 0x04)) {
-    return zipped(bytes, name, host, longest)
+    return zipped(bytes, name, host, longest, pictures)
   }
   if (ascii(bytes, 0, 5) === "{\\rtf") {
-    return assemble(readRtf(bytes, host), name, longest)
+    return assemble(readRtf(bytes, host, pictures), name, longest, pictures)
   }
   if (starts(bytes, 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)) {
     const compound = new Compound(bytes)
@@ -143,11 +147,16 @@ export function open(
     return assemble(readDoc(compound, host), name, longest)
   }
   if (ascii(bytes, 0, 8) === "bplist00") {
-    return assemble(readWebArchive(bytes, host), name, longest)
+    return assemble(
+      readWebArchive(bytes, host, pictures),
+      name,
+      longest,
+      pictures
+    )
   }
   const palm = ascii(bytes, 60, 68)
   if (palm === "BOOKMOBI" || palm === "TEXtREAd") {
-    return assemble(readMobi(bytes, host), name, longest)
+    return assemble(readMobi(bytes, host, pictures), name, longest, pictures)
   }
   if (!isText(bytes)) {
     throw new ImportError("unknown")
@@ -155,13 +164,18 @@ export function open(
   const extension = extensionOf(name)
   const start = ascii(bytes, 0, 4096)
   if (extension === "fb2" || /<FictionBook[\s>]/.test(start)) {
-    return assemble(readFb2(decode(bytes, host)), name, longest)
+    return assemble(
+      readFb2(decode(bytes, host), pictures),
+      name,
+      longest,
+      pictures
+    )
   }
   if (
     ["mhtml", "mht", "eml"].includes(extension) ||
     (!["md", "markdown", "txt"].includes(extension) && isMessage(start))
   ) {
-    return assemble(readMessage(bytes, host), name, longest)
+    return assemble(readMessage(bytes, host, pictures), name, longest, pictures)
   }
   if (
     ["html", "htm", "xhtml", "xht"].includes(extension) ||
@@ -172,7 +186,10 @@ export function open(
     const page = readHtml(
       decode(bytes, host),
       extension.startsWith("x") ? "xhtml" : "html",
-      true
+      true,
+      // Only the pictures written into the page itself: the others are
+      // files beside it, or on a server, and are not asked for.
+      written(pictures)
     )
     return assemble(
       {
@@ -182,7 +199,8 @@ export function open(
         units: [{ title: null, depth: 0, blocks: page.blocks }],
       },
       name,
-      longest
+      longest,
+      pictures
     )
   }
   const text = decode(bytes, host)

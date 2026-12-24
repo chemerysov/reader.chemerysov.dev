@@ -4,8 +4,18 @@
 import { tabled } from "./html"
 import { type Item, nested } from "./lists"
 import { type Block, Inline } from "./markdown"
+import type { Pictures } from "./pictures"
 import type { Read } from "./sections"
 import { ascii, type Host } from "./text"
+
+function fromHex(hex: string): Uint8Array {
+  const digits = hex.replace(/[^0-9a-fA-F]/g, "")
+  const out = new Uint8Array(digits.length >> 1)
+  for (let at = 0; at < out.length; at++) {
+    out[at] = Number.parseInt(digits.slice(at * 2, at * 2 + 2), 16)
+  }
+  return out
+}
 
 // The Windows code page of each character set a font may name.
 const CHARSETS: Record<number, number> = {
@@ -60,7 +70,6 @@ const APART = new Set([
   "listtable",
   "nonshppict",
   "object",
-  "pict",
   "pn",
   "revtbl",
   "rsidtbl",
@@ -78,6 +87,7 @@ type Into =
   | "author"
   | "instruction"
   | "marker"
+  | "picture"
 
 type State = {
   into: Into
@@ -110,7 +120,11 @@ function encodingOf(page: number): string {
   return `windows-${page}`
 }
 
-export function readRtf(bytes: Uint8Array, host: Host): Read {
+export function readRtf(
+  bytes: Uint8Array,
+  host: Host,
+  pictures: Pictures
+): Read {
   const source = ascii(bytes)
   const out: Block[] = []
   let items: Item[] = []
@@ -126,6 +140,10 @@ export function readRtf(bytes: Uint8Array, host: Host): Read {
   let instruction = ""
   let link: string | null = null
   let marker = ""
+  // A picture being read: its bytes in hexadecimal, when it is of a kind
+  // that can be shown.
+  let picture = { hex: "", shown: false }
+  let drawn = 0
   // What the paragraph being read is.
   let paragraph = {
     style: null as number | null,
@@ -190,6 +208,9 @@ export function readRtf(bytes: Uint8Array, host: Host): Read {
         break
       case "marker":
         marker += text
+        break
+      case "picture":
+        picture.hex += text
         break
       case "skip":
         break
@@ -279,6 +300,15 @@ export function readRtf(bytes: Uint8Array, host: Host): Read {
         } else if (closed === "marker") {
           paragraph.marker = marker
           marker = ""
+        } else if (closed === "picture") {
+          const { hex, shown } = picture
+          picture = { hex: "", shown: false }
+          const address = shown
+            ? pictures.add(`picture ${++drawn}`, () => fromHex(hex))
+            : null
+          if (address !== null && state.into === "text") {
+            inline.picture(address, "")
+          }
         }
       }
       // An entry of the table of styles or fonts ends with its group.
@@ -347,7 +377,9 @@ export function readRtf(bytes: Uint8Array, host: Host): Read {
         } else if (next === "*") {
           // Marks a group that may be left out when it is not understood.
           const word = /^\\([a-zA-Z]+)/.exec(source.slice(at, at + 40))?.[1]
-          if (word !== "fldinst") {
+          // A field's instructions are read, and so is the picture that
+          // newer programs are meant to show.
+          if (word !== "fldinst" && word !== "shppict") {
             settle()
             state.into = "skip"
           }
@@ -514,6 +546,22 @@ export function readRtf(bytes: Uint8Array, host: Host): Read {
       case "listtext":
       case "pntext":
         state.into = "marker"
+        break
+      case "pict":
+        if (state.into === "text") {
+          state.into = "picture"
+        }
+        break
+      case "pngblip":
+      case "jpegblip":
+        if (state.into === "picture") {
+          picture.shown = true
+        }
+        break
+      // What a picture says of itself is not part of it.
+      case "picprop":
+      case "blipuid":
+        state.into = "skip"
         break
       default:
         if (APART.has(name)) {

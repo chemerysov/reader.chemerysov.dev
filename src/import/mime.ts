@@ -2,9 +2,10 @@
 // one file (MHTML), which is the page and its pictures as the parts of a
 // message.
 
-import { readHtml } from "./html"
+import { readHtml, written } from "./html"
 import type { Block } from "./markdown"
 import { Inline } from "./markdown"
+import { fromBase64, type Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read } from "./sections"
 import { ascii, decode, type Host } from "./text"
@@ -12,29 +13,10 @@ import { ascii, decode, type Host } from "./text"
 type Part = {
   type: string
   charset: string | null
+  /** The address it was saved from, and the name the page calls it by. */
+  location: string | null
+  id: string | null
   body: Uint8Array
-}
-
-const BASE64 =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-
-function fromBase64(text: string): Uint8Array {
-  const out: number[] = []
-  let bits = 0
-  let held = 0
-  for (const mark of text) {
-    const value = BASE64.indexOf(mark)
-    if (value === -1) {
-      continue
-    }
-    held = (held << 6) | value
-    bits += 6
-    if (bits >= 8) {
-      bits -= 8
-      out.push((held >> bits) & 0xff)
-    }
-  }
-  return new Uint8Array(out)
 }
 
 function fromQuoted(text: string, underscores = false): Uint8Array {
@@ -107,6 +89,8 @@ function partsOf(text: string, into: Part[]): Map<string, string> {
   into.push({
     type: type.split(";", 1)[0]!.trim().toLowerCase(),
     charset: parameter(type, "charset"),
+    location: headers.get("content-location") ?? null,
+    id: headers.get("content-id")?.replace(/^<|>$/g, "") ?? null,
     body:
       encoding === "base64"
         ? fromBase64(body)
@@ -144,7 +128,11 @@ export function isMessage(start: string): boolean {
   )
 }
 
-export function readMessage(bytes: Uint8Array, host: Host): Read {
+export function readMessage(
+  bytes: Uint8Array,
+  host: Host,
+  pictures: Pictures
+): Read {
   const parts: Part[] = []
   const headers = partsOf(ascii(bytes), parts)
   const html = parts.find((part) => part.type === "text/html")
@@ -157,7 +145,24 @@ export function readMessage(bytes: Uint8Array, host: Host): Read {
   let blocks: Block[]
   let title: string | null = subject || null
   if (html !== undefined) {
-    const page = readHtml(decode(html.body, host, html.charset), "html", saved)
+    // The pictures of a saved page are parts of the message, each under the
+    // address the page names.
+    const page = readHtml(
+      decode(html.body, host, html.charset),
+      "html",
+      saved,
+      (src) => {
+        if (src.startsWith("data:")) {
+          return written(pictures)(src)
+        }
+        const part = parts.find(
+          (each) =>
+            each.type.startsWith("image/") &&
+            (each.location === src || `cid:${each.id}` === src)
+        )
+        return part === undefined ? null : pictures.add(src, () => part.body)
+      }
+    )
     blocks = page.blocks
     title = saved ? (page.title ?? title) : title
   } else if (plain !== undefined) {

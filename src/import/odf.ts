@@ -13,6 +13,7 @@ import {
   parse,
   textOf,
 } from "./markup"
+import type { Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read, Unit } from "./sections"
 import { decode, type Host } from "./text"
@@ -25,8 +26,10 @@ class Reading {
   #styles = new Map<string, Style>()
   // The lists whose first level is numbered.
   #ordered = new Set<string>()
+  #pictured: (href: string) => string | null
 
-  constructor(roots: Element[]) {
+  constructor(roots: Element[], pictured: (href: string) => string | null) {
+    this.#pictured = pictured
     for (const root of roots) {
       for (const style of findAll(root, named("style:style"))) {
         const text = childrenOf(style, "style:text-properties")[0]?.attributes
@@ -81,11 +84,13 @@ class Reading {
         case "text:line-break":
           into.break()
           break
+        case "draw:frame":
+          this.picture(node, style, into)
+          break
         // Notes, and what was changed or commented on.
         case "text:note":
         case "office:annotation":
         case "text:tracked-changes":
-        case "draw:frame":
           break
         default:
           this.inline(node.children, style, into)
@@ -93,10 +98,35 @@ class Reading {
     }
   }
 
+  // The picture a frame holds, if it holds one.
+  picture(frame: Element, style: Style, into: Inline) {
+    const href = childrenOf(frame, "draw:image")[0]?.attributes["xlink:href"]
+    const address = href === undefined ? null : this.#pictured(href)
+    if (address !== null) {
+      const described =
+        childrenOf(frame, "svg:desc")[0] ?? childrenOf(frame, "svg:title")[0]
+      into.picture(
+        address,
+        described === undefined ? "" : textOf(described),
+        style
+      )
+    }
+  }
+
   blocks(container: Element, ordered = false): Block[] {
     const out: Block[] = []
     for (const child of childrenOf(container)) {
       switch (child.name) {
+        // A frame that stands by itself, as on a slide.
+        case "draw:frame": {
+          const inline = new Inline()
+          this.picture(child, {}, inline)
+          if (!inline.empty) {
+            out.push({ kind: "paragraph", text: inline.write() })
+          }
+          out.push(...this.blocks(child, ordered))
+          break
+        }
         case "text:h":
         case "text:p": {
           const inline = new Inline()
@@ -171,7 +201,12 @@ class Reading {
   }
 }
 
-export function readOdf(archive: Archive, host: Host, slides: boolean): Read {
+export function readOdf(
+  archive: Archive,
+  host: Host,
+  slides: boolean,
+  pictures: Pictures
+): Read {
   const xml = (path: string) => {
     const bytes = archive.read(path)
     return bytes === null ? null : parse(decode(bytes, host), "xml")
@@ -183,7 +218,10 @@ export function readOdf(archive: Archive, host: Host, slides: boolean): Read {
     throw new ImportError("broken")
   }
   const styles = xml("styles.xml")
-  const reading = new Reading(styles === null ? [content] : [content, styles])
+  const reading = new Reading(
+    styles === null ? [content] : [content, styles],
+    (href) => pictures.add(href, () => archive.read(href.replace(/^\.\//, "")))
+  )
   const meta = xml("meta.xml")
   const said = (name: string) => {
     const found = meta === null ? undefined : find(meta, named(name))
@@ -194,7 +232,8 @@ export function readOdf(archive: Archive, host: Host, slides: boolean): Read {
     units = findAll(body, named("draw:page")).map((page, index) => {
       const blocks: Block[] = []
       for (const frame of childrenOf(page)) {
-        const inner = reading.blocks(frame)
+        // The frame itself may be a picture.
+        const inner = reading.blocks({ ...page, children: [frame] })
         const [first] = inner
         // The title of a slide is its heading.
         if (

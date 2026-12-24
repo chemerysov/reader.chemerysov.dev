@@ -1,6 +1,8 @@
 // The texts kept in this browser, in IndexedDB: what the reader pasted or
 // opened, and how far each was read. A PDF is kept as its file, with what
-// Reader has made of each of its pages so far; a book as its sections.
+// Reader has made of each of its pages so far; a book as its sections. The
+// pictures of a text or a book are kept beside it, each under the name its
+// Markdown gives.
 
 import { Dexie, liveQuery, type Table } from "dexie"
 import { useEffect, useState } from "react"
@@ -42,18 +44,26 @@ type KeptPage = { id: number; page: number; analysis: PageAnalysis }
 /** A long document, as the sections it was cut into when it was opened. */
 type KeptBook = { id: number; sections: Section[] }
 
+/** A picture of a text or a book. */
+type KeptPicture = { id: number; name: string; picture: Blob }
+
+/** The pictures of a text or a book, by the names its Markdown gives. */
+export type PictureFiles = Map<string, Blob>
+
 class Library extends Dexie {
   entries!: Table<Entry, number, Omit<Entry, "id">>
   bodies!: Table<Body, number>
   files!: Table<KeptFile, number>
   pages!: Table<KeptPage, [number, number]>
   books!: Table<KeptBook, number>
+  pictures!: Table<KeptPicture, [number, string]>
 
   constructor() {
     super("reader")
     this.version(1).stores({ entries: "++id, updated", bodies: "id" })
     this.version(2).stores({ files: "id", pages: "[id+page], id" })
     this.version(3).stores({ books: "id" })
+    this.version(4).stores({ pictures: "[id+name], id" })
   }
 }
 
@@ -62,9 +72,13 @@ const library = new Library()
 const TITLE_LENGTH = 80
 const PREVIEW_LENGTH = 160
 
+// The pictures a text may open with, as a book opens with its cover: its
+// title and its first words are looked for after them.
+const PICTURES = /^(?:\s*!\[[^\]]*\]\([^)]*\))+/
+
 /** A text's first line, without the marks Markdown puts on a heading. */
 export function titleOf(text: string): string {
-  const line = text.trim().split("\n", 1)[0] ?? ""
+  const line = text.replace(PICTURES, "").trim().split("\n", 1)[0] ?? ""
   const title = line.replace(/^[#>\-*\s]+/, "").replace(/[*_`]/g, "")
   return title.length > TITLE_LENGTH
     ? `${title.slice(0, TITLE_LENGTH).trimEnd()}…`
@@ -80,7 +94,7 @@ const WORD_MARKS = /[*_`~|]/g
 
 /** A text's first words after its title, without the marks of Markdown. */
 export function previewOf(text: string): string {
-  const trimmed = text.trim()
+  const trimmed = text.replace(PICTURES, "").trim()
   const end = trimmed.indexOf("\n")
   if (end === -1) {
     return ""
@@ -175,11 +189,30 @@ export async function keepPdf(
   )
 }
 
-/** Keeps a book as a new entry. */
+/** Keeps the pictures of a kept text or book. */
+export async function keepPictures(id: number, pictures: PictureFiles) {
+  // Not for an entry removed meanwhile.
+  if (pictures.size > 0 && (await library.entries.get(id)) !== undefined) {
+    await library.pictures.bulkPut(
+      [...pictures].map(([name, picture]) => ({ id, name, picture }))
+    )
+  }
+}
+
+/** A picture of a kept text or book, or null if it is not there. */
+export async function keptPicture(
+  id: number,
+  name: string
+): Promise<Blob | null> {
+  return (await library.pictures.get([id, name]))?.picture ?? null
+}
+
+/** Keeps a book as a new entry, with its pictures. */
 export async function keepBook(
   title: string,
   author: string | null,
-  sections: Section[]
+  sections: Section[],
+  pictures: PictureFiles
 ): Promise<number> {
   const now = Date.now()
   return library.transaction(
@@ -187,6 +220,7 @@ export async function keepBook(
     library.entries,
     library.bodies,
     library.books,
+    library.pictures,
     async () => {
       const id = await library.entries.add({
         title: title.slice(0, TITLE_LENGTH),
@@ -200,6 +234,9 @@ export async function keepBook(
       })
       await library.bodies.put({ id, text: "", position: 0 })
       await library.books.put({ id, sections })
+      await library.pictures.bulkPut(
+        [...pictures].map(([name, picture]) => ({ id, name, picture }))
+      )
       return id
     }
   )
@@ -290,7 +327,14 @@ export async function keepPosition(
   })
 }
 
-const ALL = ["entries", "bodies", "files", "pages", "books"] as const
+const ALL = [
+  "entries",
+  "bodies",
+  "files",
+  "pages",
+  "books",
+  "pictures",
+] as const
 
 export async function removeText(id: number) {
   await library.transaction("rw", [...ALL], async () => {
@@ -299,6 +343,7 @@ export async function removeText(id: number) {
     await library.files.delete(id)
     await library.pages.where("id").equals(id).delete()
     await library.books.delete(id)
+    await library.pictures.where("id").equals(id).delete()
   })
 }
 

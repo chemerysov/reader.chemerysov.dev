@@ -2,7 +2,7 @@
 // lists them in order and a table of contents.
 
 import { sorted } from "../lib/sorted"
-import { convert } from "./html"
+import { convert, written } from "./html"
 import {
   childOf,
   childrenOf,
@@ -14,6 +14,7 @@ import {
   parse,
   textOf,
 } from "./markup"
+import type { Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read, Unit } from "./sections"
 import { decode, type Host } from "./text"
@@ -104,7 +105,11 @@ function fromNcx(root: Element, path: string): Entry[] {
   return entries
 }
 
-export function readEpub(archive: Archive, host: Host): Read {
+export function readEpub(
+  archive: Archive,
+  host: Host,
+  pictures: Pictures
+): Read {
   if (locked(archive, host)) {
     throw new ImportError("locked")
   }
@@ -177,7 +182,18 @@ export function readEpub(archive: Archive, host: Host): Read {
     if (bytes === null) {
       continue
     }
-    const { blocks, anchors } = convert(parse(decode(bytes, host), "xhtml"))
+    // A page's pictures are files of the book, named from the page.
+    const { blocks, anchors } = convert(
+      parse(decode(bytes, host), "xhtml"),
+      false,
+      (src) => {
+        if (src.startsWith("data:")) {
+          return written(pictures)(src)
+        }
+        const path = resolve(item.path, src)
+        return pictures.add(path, () => archive.read(path))
+      }
+    )
     // Where in the page each entry of the contents starts.
     const starts = sorted(
       contents
