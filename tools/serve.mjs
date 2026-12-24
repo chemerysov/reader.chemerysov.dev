@@ -21,7 +21,7 @@ const SILENCE = "/__silence.js"
 const silence = `(${muteWebAudio.toString()})()\n`
 
 // A file cannot be picked in a simulator by a script, so a page served here
-// with ?fixture=<name> in its address is given that one of the checks' PDFs
+// with ?fixture=<name> in its address is given that one of the checks' files
 // (`test/fixtures.mjs`) as if it had been pasted over the library.
 const FIXTURE = "/__fixture.js"
 const FIXTURES = "/__fixtures/"
@@ -64,9 +64,7 @@ const fixture = `(${(() => {
   addEventListener("load", () => {
     void fetch(`/__fixtures/${name}`)
       .then((response) => response.blob())
-      .then((blob) =>
-        paste(new File([blob], name, { type: "application/pdf" }))
-      )
+      .then((blob) => paste(new File([blob], name)))
   })
 }).toString()})()\n`
 
@@ -148,7 +146,7 @@ export function serve(dir = "dist", host = "127.0.0.1") {
         normalize(path.slice(FIXTURES.length)).replaceAll("..", "")
       )
       if (existsSync(file)) {
-        res.writeHead(200, headers("application/pdf"))
+        res.writeHead(200, headers("application/octet-stream"))
         createReadStream(file).pipe(res)
       } else {
         res.writeHead(404).end()

@@ -2,8 +2,9 @@
 // never differ: the catalog of models, voices and languages, franc's tables
 // for telling languages apart, and, for the Swift tests, what the web app's
 // own code makes of a set of texts (`Core/Tests/ReaderCoreTests/Fixtures/`).
-// Run from the repository's root after a change to `src/speech/` or
-// `src/lib/segments.ts`:
+// It also builds the web app's importers into one script that the app runs.
+// Run from the repository's root after a change to `src/speech/`,
+// `src/lib/segments.ts` or `src/import/`:
 //
 //   node ./ios/tools/export.mjs
 
@@ -11,7 +12,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
-import { runnerImport } from "vite"
+import { build, runnerImport } from "vite"
 
 const {
   module: {
@@ -40,6 +41,24 @@ const FIXTURES = "./ios/Core/Tests/ReaderCoreTests/Fixtures"
 await mkdir(RESOURCES, { recursive: true })
 await mkdir(FIXTURES, { recursive: true })
 const write = (path, value) => writeFile(path, `${JSON.stringify(value)}\n`)
+
+// The importers, which the app runs as they are (`Importer.swift`).
+await build({
+  configFile: false,
+  logLevel: "error",
+  build: {
+    lib: {
+      entry: "./ios/tools/importers.ts",
+      formats: ["iife"],
+      name: "ReaderImporters",
+      fileName: () => "importers.js",
+    },
+    outDir: RESOURCES,
+    emptyOutDir: false,
+    copyPublicDir: false,
+    target: "es2022",
+  },
+})
 
 // The catalog. The sounds' numbers are read back through `encode`, which is
 // all the web app shows of its list.

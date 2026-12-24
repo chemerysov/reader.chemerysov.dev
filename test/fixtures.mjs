@@ -2,19 +2,22 @@
 // two columns with a chart, a table, a footnote and running heads; the same
 // paper as pictures of its pages, slightly askew, as a scan is, and that scan
 // with a line of text stamped on it; and a long
-// book with a table of contents. They are made once, with Chromium, and kept
-// in node_modules/.cache/reader-fixtures/.
+// book with a table of contents. With them, for the checks of other kinds of
+// file: a novel as an EPUB, long enough to be opened as a book, a picture of
+// a page, and the files of `test/fixtures/import/`. They are made once, with
+// Chromium, and kept in node_modules/.cache/reader-fixtures/.
 //   node test/fixtures.mjs
 import { existsSync } from "node:fs"
-import { mkdir, writeFile } from "node:fs/promises"
+import { cp, mkdir, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { strToU8, zipSync } from "fflate"
 import { chromium } from "playwright"
 
 const KEPT = resolve("node_modules/.cache/reader-fixtures")
 // Raised when the fixtures change, so that old ones are made again.
-const VERSION = 4
+const VERSION = 5
 
 /** What the paper says, for the checks to look for. */
 export const PAPER = {
@@ -186,6 +189,64 @@ const book = () => {
 </style><body>${pages.join("")}</body></html>`
 }
 
+/** How many chapters the novel has, and how each opens. */
+export const NOVEL = {
+  title: "The Long Novel",
+  chapters: 12,
+  opening: (chapter) => `This is chapter ${chapter} of the long novel.`,
+}
+
+// An EPUB of chapters in files of their own, named by a table of contents;
+// the last two chapters share a file.
+function novel() {
+  const body = (chapter) =>
+    `<h2 id="c${chapter}">Chapter ${chapter}</h2>
+<p>${NOVEL.opening(chapter)} ${fill(4, chapter)}</p>
+${Array.from({ length: 28 }, (_, at) => `<p>${fill(5, chapter * 7 + at)}</p>`).join("\n")}`
+  const page = (inner) => `<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${NOVEL.title}</title></head><body>
+${inner}
+</body></html>`
+  const files = Array.from({ length: NOVEL.chapters - 1 }, (_, at) => ({
+    name: `chapter${at + 1}.xhtml`,
+    chapters: at + 1 === NOVEL.chapters - 1 ? [at + 1, at + 2] : [at + 1],
+  }))
+  const points = files
+    .flatMap((file) =>
+      file.chapters.map(
+        (chapter) =>
+          `<navPoint id="n${chapter}" playOrder="${chapter}"><navLabel><text>Chapter ${chapter}</text></navLabel><content src="${file.name}#c${chapter}"/></navPoint>`
+      )
+    )
+    .join("\n")
+  return zipSync({
+    mimetype: [strToU8("application/epub+zip"), { level: 0 }],
+    "META-INF/container.xml": strToU8(
+      `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+    ),
+    "content.opf": strToU8(`<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">reader-novel</dc:identifier><dc:title>${NOVEL.title}</dc:title><dc:creator>Reader Fixtures</dc:creator><dc:language>en</dc:language></metadata>
+<manifest>
+<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+${files.map((file, at) => `<item id="f${at}" href="${file.name}" media-type="application/xhtml+xml"/>`).join("\n")}
+</manifest>
+<spine toc="ncx">${files.map((_, at) => `<itemref idref="f${at}"/>`).join("")}</spine>
+</package>`),
+    "toc.ncx": strToU8(`<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>${NOVEL.title}</text></docTitle>
+<navMap>
+${points}
+</navMap></ncx>`),
+    ...Object.fromEntries(
+      files.map((file) => [
+        file.name,
+        strToU8(page(file.chapters.map(body).join("\n"))),
+      ])
+    ),
+  })
+}
+
 async function make() {
   await mkdir(KEPT, { recursive: true })
   const browser = await chromium.launch()
@@ -198,6 +259,11 @@ async function make() {
 
     await page.setContent(paper, { waitUntil: "load" })
     await page.pdf({ ...pdf, path: join(KEPT, "paper.pdf") })
+    // Its first page as a picture, as a photograph of a page is opened.
+    await page
+      .locator(".page")
+      .first()
+      .screenshot({ type: "png", path: join(KEPT, "page.png") })
 
     // The same pages as pictures, a little askew and grey, with no text in
     // the file at all.
@@ -241,6 +307,8 @@ async function make() {
     })
     // What is not a PDF at all, though it is named as one.
     await writeFile(join(KEPT, "broken.pdf"), "%PDF-1.7\nThis is not a PDF.\n")
+    await writeFile(join(KEPT, "novel.epub"), novel())
+    await cp("./test/fixtures/import/", KEPT, { recursive: true })
     await writeFile(join(KEPT, "version"), String(VERSION))
   } finally {
     await browser.close()

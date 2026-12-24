@@ -17,8 +17,7 @@ import {
 
 import { type ReadingHandle, ReadingLayer } from "@/components/reading-layer"
 import { handheld } from "@/lib/device"
-import type { ReadText } from "@/lib/read-text"
-import { sentenceAt, wholeWords } from "@/lib/segments"
+import { partedText, type ReadText } from "@/lib/read-text"
 import { sorted } from "@/lib/sorted"
 import type { PdfDocument } from "@/pdf/document"
 import type { PageText, Placed } from "@/pdf/text"
@@ -320,54 +319,13 @@ export function PdfView({
     },
   }))
 
-  const text = useMemo<ReadText>(() => {
-    const shifted = (page: number, span: { start: number; end: number }) => ({
-      start: span.start + baseOf(page),
-      end: span.end + baseOf(page),
-    })
-    return {
-      end: doc.end,
-      sentenceAt(offset) {
-        const page = pageOf(offset)
-        const spoken = doc.text(page)?.spoken
-        const found =
-          spoken === undefined
-            ? null
-            : sentenceAt(spoken, offset - baseOf(page))
-        return found === null ? null : shifted(page, found)
-      },
-      wholeWords(from, to) {
-        const first = pageOf(from)
-        // A selection that ends at the very top of a page ends on the one
-        // before it.
-        const last = pageOf(Math.max(from, to - 1))
-        const start = doc.text(first)?.spoken
-        const end = doc.text(last)?.spoken
-        if (start === undefined || end === undefined) {
-          return null
-        }
-        if (first === last) {
-          const found = wholeWords(
-            start,
-            from - baseOf(first),
-            to - baseOf(first)
-          )
-          return found === null ? null : shifted(first, found)
-        }
-        const opening = wholeWords(start, from - baseOf(first), start.length)
-        const closing = wholeWords(end, 0, to - baseOf(last))
-        return opening === null || closing === null
-          ? null
-          : {
-              start: opening.start + baseOf(first),
-              end: closing.end + baseOf(last),
-            }
-      },
-    }
+  const text = useMemo<ReadText>(
+    () => partedText(doc.end, (page) => doc.text(page)?.spoken),
     // Made anew when a page's words are laid over it or its text changes,
     // which is when they are to be found again.
     // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps
-  }, [doc, laid, version])
+    [doc, laid, version]
+  )
 
   const locate = (x: number, y: number): number | null => {
     const element = document

@@ -2,8 +2,10 @@ import ReaderCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The files Reader opens: PDFs, and text plain or in Markdown.
-let opens: [UTType] = [.pdf, .plainText, UTType("net.daringfireball.markdown") ?? .plainText, .text]
+/// The files Reader opens. Any file may be picked: some kinds, such as
+/// Kindle's and FictionBook's, have no name the system knows them by, and
+/// what a file is is told from the file itself.
+let opens: [UTType] = [.item]
 
 /// The library, with the text, the settings and the rest on top of it.
 struct RootView: View {

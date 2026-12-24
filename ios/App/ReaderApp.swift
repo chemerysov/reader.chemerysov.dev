@@ -50,9 +50,14 @@ enum Inbox {
 
     static func take(into model: AppModel) {
         guard let folder,
-            let files = try? FileManager.default.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: [.creationDateKey])
+            let found = try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.creationDateKey, .isDirectoryKey])
         else { return }
+        // A file shared under its own name is in a folder of its own.
+        let files = found.compactMap { each -> URL? in
+            guard (try? each.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return each }
+            return (try? FileManager.default.contentsOfDirectory(at: each, includingPropertiesForKeys: nil))?.first
+        }
         // The latest is opened; the rest are kept in the library.
         let inOrder = files.sorted {
             let first = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
@@ -61,15 +66,22 @@ enum Inbox {
         }
         guard let latest = inOrder.last else { return }
         Task {
-            for file in inOrder.dropLast() where file.pathExtension.lowercased() != "pdf" {
+            // Texts shared earlier are kept; other files wait their turn.
+            for file in inOrder.dropLast() where ["txt", "md"].contains(file.pathExtension.lowercased()) {
                 if let text = try? String(contentsOf: file, encoding: .utf8) {
                     _ = await model.library.keepText(nil, text)
                 }
                 try? FileManager.default.removeItem(at: file)
             }
-            let copy = URL.temporaryDirectory.appending(path: latest.lastPathComponent)
-            try? FileManager.default.removeItem(at: copy)
+            let copy = URL.temporaryDirectory.appending(path: UUID().uuidString)
+                .appending(path: latest.lastPathComponent)
+            try? FileManager.default.createDirectory(
+                at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? FileManager.default.moveItem(at: latest, to: copy)
+            // The folder a file came in, now empty.
+            if latest.deletingLastPathComponent() != folder {
+                try? FileManager.default.removeItem(at: latest.deletingLastPathComponent())
+            }
             model.openFile(copy)
         }
     }

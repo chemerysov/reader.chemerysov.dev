@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+<description><title-info>
+<genre>prose</genre>
+<author><first-name>Reader</first-name><last-name>Fixtures</last-name></author>
+<book-title>The Lamp Room</book-title>
+<lang>en</lang>
+</title-info></description>
+<body>
+<title><p>The Lamp Room</p></title>
+<epigraph><p>A light that is seen from the sea is never seen from the shore.</p><text-author>The keeper</text-author></epigraph>
+<section>
+<title><p>The stair</p></title>
+<p>Every evening the keeper climbed <strong>ninety-four steps</strong> to the lamp room.<a l:href="#n1" type="note">[1]</a> She said it was <emphasis>the quietest place</emphasis> on the coast, and she was right.</p>
+<empty-line/>
+<subtitle>A verse from the log</subtitle>
+<poem><stanza><v>The hour is late,</v><v>the weather fair.</v></stanza></poem>
+<section><title><p>Другою мовою</p></title>
+<p>Щовечора вона піднімалася сходами до лампи.</p></section>
+</section>
+<section>
+<title><p>The table by the stair</p></title>
+<table><tr><th>Month</th><th>Nights lit</th></tr><tr><td>March</td><td>31</td></tr></table>
+<p>The harbour office kept its records at <a l:href="https://example.com/harbour">the harbour archive</a>.</p>
+</section>
+</body>
+<body name="notes"><section id="n1"><title><p>1</p></title><p>The stair was rebuilt in 1911.</p></section></body>
+</FictionBook>

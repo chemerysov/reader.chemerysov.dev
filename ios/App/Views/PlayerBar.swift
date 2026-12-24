@@ -103,25 +103,34 @@ struct PlayerBar: View {
         return model.resumes ? "Continue" : "Read aloud"
     }
 
-    /// The page being read of a PDF, counted from 0.
+    /// The page being read of a PDF, or the part of a book, counted from 0.
     private var pageRead: Int? {
-        guard model.pdf != nil, model.reading, let place = model.player.place() else { return nil }
+        guard model.pdf != nil || model.book != nil, model.reading, let place = model.player.place()
+        else { return nil }
         return Pages.page(of: place)
     }
 
+    /// How many pages the PDF has, or parts the book, and what they are
+    /// called.
+    private var parts: (count: Int, name: String)? {
+        if let pdf = model.pdf { return (pdf.document.pages, "Page") }
+        if let book = model.book { return (book.document.sections.count, "Part") }
+        return nil
+    }
+
     private func share(_ state: PlayerState) -> Double? {
-        if let pdf = model.pdf, let page = pageRead {
-            return Double(page + 1) / Double(pdf.document.pages)
+        if let parts, let page = pageRead {
+            return Double(page + 1) / Double(parts.count)
         }
         return state.chunkCount > 0 ? Double(state.chunkIndex + 1) / Double(state.chunkCount) : nil
     }
 
     private func status(_ state: PlayerState, _ reading: Bool) -> Status? {
         if reading {
-            if let pdf = model.pdf, let page = pageRead, !state.buffering {
+            if let parts, let page = pageRead, !state.buffering {
                 return Status(
-                    label: "Page \(page + 1) of \(pdf.document.pages)",
-                    text: "\(page + 1) / \(pdf.document.pages)")
+                    label: "\(parts.name) \(page + 1) of \(parts.count)",
+                    text: "\(page + 1) / \(parts.count)")
             }
             if state.buffering || state.chunkCount == 0 {
                 return Status(label: "Preparing speech", text: "", busy: true)

@@ -34,8 +34,11 @@ type PlayerBarProps = {
   resumes: boolean
   /** What sits above the bar, such as a note on the text's language. */
   notice: ReactNode
-  /** For a document: the page being read, counted from 0, of how many. */
-  page?: { page: number; of: number } | undefined
+  /**
+   * For a document: the page being read, counted from 0, of how many. A
+   * book has parts in place of pages.
+   */
+  page?: { page: number; of: number; part?: boolean } | undefined
   /** What is said while nothing is read, in place of the voice's state. */
   waiting?: { label: string; share: number | null } | null | undefined
   /** What went wrong with the document, said while nothing is read. */
@@ -259,7 +262,7 @@ function describe(
           `${state.chunkIndex + 1} / ${state.chunkCount}`
         )
       : said(
-          `Page ${page.page + 1} of ${page.of}`,
+          `${page.part === true ? "Part" : "Page"} ${page.page + 1} of ${page.of}`,
           `${page.page + 1} / ${page.of}`
         )
   }

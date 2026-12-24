@@ -23,7 +23,7 @@ const KEYS: [string, Shortcut][] = [
   ["Smaller or larger", both(shortcuts.smaller, shortcuts.larger)],
   ["Edit the text", shortcuts.edit],
   ["Done editing", shortcuts.done],
-  ["Pages of a PDF", shortcuts.pages],
+  ["Pages of a PDF, contents of a book", shortcuts.pages],
   ["New text", shortcuts.newText],
   ["Library", shortcuts.library],
   ["Open a file, in the library", shortcuts.openFile],

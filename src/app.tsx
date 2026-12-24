@@ -1,5 +1,7 @@
 import { cn } from "cn"
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   LoaderCircle,
   Pencil,
@@ -12,13 +14,16 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react"
 import { flushSync } from "react-dom"
 
+import { baseOf as sectionBase, BookDocument, sectionOf } from "@/book/document"
 import { AppearanceMenu } from "@/components/appearance-menu"
+import { ContentsMenu } from "@/components/contents-menu"
 import { Keys } from "@/components/keys"
 import { LanguageHint } from "@/components/language-hint"
 import { type LibraryHandle, LibraryPage } from "@/components/library-page"
@@ -49,7 +54,10 @@ import {
   type Shortcut,
   shortcuts,
 } from "@/lib/keyboard"
+import type { Section } from "@/import"
+import { OpeningError, openDocument } from "@/import/opening"
 import {
+  keepBook,
   keepPdf,
   keepPosition,
   keepText,
@@ -57,12 +65,14 @@ import {
   titleOf,
   touch,
 } from "@/lib/library"
+import { partedText } from "@/lib/read-text"
 import { hrefOf, navigate, type Route, useRoute } from "@/lib/router"
 import type { Span } from "@/lib/segments"
 import { type Settings, useSettings } from "@/lib/settings"
 import { pageZooms, textSizes, zoomed } from "@/lib/text-size"
 import { PdfDocument } from "@/pdf/document"
 import { openPdf, type Pdf, PdfError } from "@/pdf/engine"
+import { isPicture, pictureAsPdf } from "@/pdf/picture"
 import { baseOf, pageOf, type Reads } from "@/pdf/types"
 import { usesLayoutModel, useVision, vision } from "@/pdf/vision"
 import type { Language } from "@/speech/languages"
@@ -117,6 +127,12 @@ export function App() {
     null
   )
   const [page, setPage] = useState(0)
+  // A book that is open in place of a text, and the section of it shown.
+  const [book, setBook] = useState<{
+    doc: BookDocument
+    title: string
+  } | null>(null)
+  const [section, setSection] = useState(0)
   const [pageZoom, setPageZoom] = useState(pageZooms.saved)
   const [pagesOpen, setPagesOpen] = useState(false)
   // A file is being opened, or why the last one could not be.
@@ -138,7 +154,7 @@ export function App() {
   // the field.
   const [editing, setEditing] = useState(true)
   const [textSize, setTextSize] = useState(textSizes.saved)
-  const hasText = pdf !== null || text.trim() !== ""
+  const hasText = pdf !== null || book !== null || text.trim() !== ""
   const showView = pdf === null && !editing && hasText
   const here = route.view === "text"
   // The address names a kept text that is still being fetched.
@@ -150,7 +166,21 @@ export function App() {
   )
   const seeing = useVision()
   // Built only while it is shown, so that typing in a long text parses nothing.
-  const textDocument = showView ? toDocument(text) : null
+  const textDocument = !showView
+    ? null
+    : book === null
+      ? toDocument(text)
+      : toDocument(book.doc.sections[section]?.text ?? "", sectionBase(section))
+  // A book's places are places in the whole book. Made anew for each
+  // section shown, which is when its words are to be found on the page again.
+  const wholeBook = useMemo(
+    () =>
+      book === null
+        ? undefined
+        : partedText(book.doc.end, (index) => book.doc.spoken(index)),
+    // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps
+    [book, section]
+  )
   const reading =
     !state.sample && (state.status === "playing" || state.status === "paused")
   const field = useRef<HTMLTextAreaElement>(null)
@@ -211,6 +241,7 @@ export function App() {
     openDoc.current?.close()
     openDoc.current = null
     setPdf(null)
+    setBook(null)
     scrolled.current = { top: 0, share: 0 }
     setText(next)
     setEntry(id)
@@ -242,6 +273,19 @@ export function App() {
     setPdf({ doc, title })
   }
 
+  /** Puts a book in the reader. */
+  function putBook(
+    sections: Section[],
+    title: string,
+    id: number | null,
+    place: number
+  ) {
+    put("", id, place)
+    setEditing(false)
+    setSection(Math.min(sectionOf(place), sections.length - 1))
+    setBook({ doc: new BookDocument(sections, id), title })
+  }
+
   // The address says which text is open: a kept one is fetched when the
   // address comes to name it, and the address of a new one starts empty.
   const openNamed = useEffectEvent((named: Route) => {
@@ -271,6 +315,8 @@ export function App() {
             id,
             found.position
           )
+        } else if (found.kind === "book") {
+          putBook(found.sections, found.title, id, found.position)
         } else {
           put(found.text, id, found.position)
         }
@@ -313,7 +359,7 @@ export function App() {
       })
       .catch(() => undefined)
   })
-  const isText = pdf === null && text.trim() !== ""
+  const isText = pdf === null && book === null && text.trim() !== ""
   useEffect(() => {
     if (!chosen.keepTexts || !isText) {
       return undefined
@@ -353,7 +399,12 @@ export function App() {
 
   // The language of the text, told by the worker from its opening; of a PDF,
   // from the page in sight.
-  const spokenNow = pdf === null ? null : (pdf.doc.text(page)?.spoken ?? "")
+  const spokenNow =
+    pdf !== null
+      ? (pdf.doc.text(page)?.spoken ?? "")
+      : book !== null
+        ? book.doc.spoken(section)
+        : null
   const sample = (spokenNow ?? text).slice(0, SAMPLE)
   useEffect(() => {
     if (sample.trim() === "") {
@@ -395,7 +446,9 @@ export function App() {
       return
     }
     let share: number
-    if (pdf === null) {
+    if (book !== null) {
+      share = book.doc.share(place)
+    } else if (pdf === null) {
       share = place / Math.max(1, toDocument(text).spoken.length)
     } else {
       const at = pageOf(place)
@@ -463,6 +516,19 @@ export function App() {
         .finally(() => setStarting(false))
       return
     }
+    if (book !== null) {
+      // From where the last reading stopped, or else the section shown.
+      const from =
+        span?.start ?? (position > 0 ? position : sectionBase(section))
+      setFollowing(true)
+      setSection(Math.min(sectionOf(from), book.doc.sections.length - 1))
+      book.doc.read(
+        player,
+        from,
+        span !== undefined && span.end < book.doc.end ? span.end : undefined
+      )
+      return
+    }
     const { spoken } = toDocument(text)
     setEditing(false)
     setFollowing(true)
@@ -477,8 +543,50 @@ export function App() {
 
   function follow() {
     setFollowing(true)
+    const place = player.place()
+    if (book !== null && place !== null && sectionOf(place) !== section) {
+      // The section being read is shown first; its words are found once it
+      // is drawn.
+      flushSync(() => setSection(sectionOf(place)))
+    }
     ;(pdf === null ? textView : pdfHandle).current?.showReading()
   }
+
+  // A book shows the section being read, as long as the reading is followed.
+  const followed = following && chosen.follow
+  const turn = useEffectEvent(() => {
+    const place = reading ? player.place() : null
+    if (
+      book !== null &&
+      followed &&
+      place !== null &&
+      sectionOf(place) !== section &&
+      sectionOf(place) < book.doc.sections.length
+    ) {
+      setSection(sectionOf(place))
+    }
+  })
+  useEffect(() => player.subscribe(turn), [player])
+
+  /** Shows another section of the book, from its top. */
+  function goTo(to: number) {
+    if (book === null || to < 0 || to >= book.doc.sections.length) {
+      return
+    }
+    // The reading goes on where it is; the view no longer follows it.
+    if (reading) {
+      setFollowing(false)
+    }
+    scrolled.current = { top: 0, share: 0 }
+    setSection(to)
+  }
+  // Each section opens at its top, but for the one a reading is in, which
+  // the reading itself brings into sight.
+  useLayoutEffect(() => {
+    if (book !== null && view.current !== null) {
+      view.current.scrollTop = 0
+    }
+  }, [book, section])
 
   function toggle() {
     if (reading) {
@@ -511,27 +619,46 @@ export function App() {
     navigate({ view: "text", id })
   }
 
-  /** Opens a file the reader picked or dropped: a PDF, or text. */
+  /** Opens a file the reader picked or dropped, of any kind Reader reads. */
   async function openFile(file: File) {
     setProblem(null)
-    if (!(await isPdf(file))) {
-      show(await file.text(), null, 0)
-      return
-    }
     setOpening(true)
     try {
-      const opened = await openPdf(file)
+      // A PDF and a picture are known by their first bytes or their names;
+      // anything else is made into text.
+      const opened =
+        (await isPdf(file)) || isPicture(file) ? null : await openDocument(file)
+      if (opened?.kind === "text") {
+        show(opened.text, null, 0)
+        return
+      }
+      if (opened?.kind === "book") {
+        const id = chosen.keepTexts
+          ? await keepBook(opened.title, opened.author, opened.sections).catch(
+              () => null
+            )
+          : null
+        putBook(opened.sections, opened.title, id, 0)
+        navigate({ view: "text", id })
+        return
+      }
+      // A picture of a page is read as a scanned page is.
+      const pictured =
+        opened?.kind === "picture" || (opened === null && !(await isPdf(file)))
+      const source = pictured ? await pictureAsPdf(file) : file
+      const pdfFile = await openPdf(source)
       const title =
-        opened.title ?? (file.name.replace(/\.pdf$/i, "") || "Untitled")
+        pdfFile.title ??
+        (file.name.replace(/\.[a-z0-9]{1,5}$/i, "") || "Untitled")
       // Kept first, so that its pages are kept with it as they are read.
       const id = chosen.keepTexts
-        ? await keepPdf(file, title, opened.pages).catch(() => null)
+        ? await keepPdf(source, title, pdfFile.pages).catch(() => null)
         : null
-      await putPdf(opened, title, id, 0)
+      await putPdf(pdfFile, title, id, 0)
       navigate({ view: "text", id })
     } catch (error) {
       setProblem(
-        error instanceof PdfError
+        error instanceof PdfError || error instanceof OpeningError
           ? error.message
           : "This file could not be opened."
       )
@@ -626,7 +753,7 @@ export function App() {
         act(() => setShortcutsOpen(true))
         return
       case "e":
-        if (showView && here) {
+        if (showView && here && book === null) {
           act(edit)
         }
         return
@@ -642,7 +769,7 @@ export function App() {
         }
         return
       case "g":
-        if (pdf !== null && here) {
+        if ((pdf !== null || book !== null) && here) {
           act(() => setPagesOpen(true))
         }
         return
@@ -714,7 +841,13 @@ export function App() {
   }, [pdf, here])
 
   const title =
-    pdf !== null ? pdf.title : hasText ? titleOf(text) || "Untitled" : null
+    pdf !== null
+      ? pdf.title
+      : book !== null
+        ? book.title
+        : hasText
+          ? titleOf(text) || "Untitled"
+          : null
   // The tab is named for the view, or for the text that is open.
   const tab =
     route.view === "library"
@@ -726,9 +859,17 @@ export function App() {
   // pages wait for the models that read them.
   const placeRead = reading ? player.place() : null
   const pageRead =
-    pdf === null || placeRead === null
+    placeRead === null
       ? undefined
-      : { page: pageOf(placeRead), of: pdf.doc.pages }
+      : pdf !== null
+        ? { page: pageOf(placeRead), of: pdf.doc.pages }
+        : book !== null
+          ? {
+              page: sectionOf(placeRead),
+              of: book.doc.sections.length,
+              part: true,
+            }
+          : undefined
   const waiting =
     pdf === null
       ? null
@@ -821,6 +962,17 @@ export function App() {
                   onOpenChange={setPagesOpen}
                   onGo={(to) => pdfHandle.current?.goTo(to)}
                   returnTo={pdfView}
+                />
+              )
+            ) : book !== null ? (
+              here && (
+                <ContentsMenu
+                  doc={book.doc}
+                  section={section}
+                  open={pagesOpen}
+                  onOpenChange={setPagesOpen}
+                  onGo={goTo}
+                  returnTo={view}
                 />
               )
             ) : showView ? (
@@ -954,7 +1106,7 @@ export function App() {
             ref={view}
             handle={textView}
             bar={bar}
-            following={following && chosen.follow}
+            following={followed}
             lit={{
               word: chosen.highlightWord,
               sentence: chosen.highlightSentence,
@@ -963,6 +1115,12 @@ export function App() {
             shown={showView && here}
             reading={reading}
             textDocument={textDocument}
+            whole={wholeBook}
+            after={
+              book !== null && (
+                <SectionLinks doc={book.doc} section={section} onGo={goTo} />
+              )
+            }
             player={player}
             onScroll={keepScroll}
             onRead={read}
@@ -1081,6 +1239,50 @@ export function App() {
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </TooltipProvider>
+  )
+}
+
+// The ways on from the end of a section of a book: to the section before
+// it and to the one after.
+function SectionLinks({
+  doc,
+  section,
+  onGo,
+}: {
+  doc: BookDocument
+  section: number
+  onGo: (section: number) => void
+}) {
+  const before = doc.sections[section - 1]
+  const after = doc.sections[section + 1]
+  return (
+    <nav
+      aria-label="Sections"
+      className="mt-[3em] flex cursor-default items-start justify-between gap-4 border-t pt-[1em] font-sans text-sm"
+    >
+      {before === undefined ? (
+        <span />
+      ) : (
+        <Button
+          variant="ghost"
+          className="h-auto min-w-0 shrink justify-start py-1.5 text-left whitespace-normal text-muted-foreground"
+          onClick={() => onGo(section - 1)}
+        >
+          <ArrowLeft aria-hidden="true" />
+          <span className="line-clamp-2">{before.title}</span>
+        </Button>
+      )}
+      {after !== undefined && (
+        <Button
+          variant="ghost"
+          className="h-auto min-w-0 shrink justify-end py-1.5 text-right whitespace-normal"
+          onClick={() => onGo(section + 1)}
+        >
+          <span className="line-clamp-2">{after.title}</span>
+          <ArrowRight aria-hidden="true" />
+        </Button>
+      )}
+    </nav>
   )
 }
 

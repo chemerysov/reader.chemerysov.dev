@@ -56,7 +56,8 @@ struct LibraryView: View {
         // Asked in words of its own, with the text's name under them: a
         // name put inside the question reads as part of it.
         .alert(
-            removing?.kind == .pdf ? "Remove this PDF?" : "Remove this text?",
+            removing?.kind == .pdf
+                ? "Remove this PDF?" : removing?.kind == .book ? "Remove this book?" : "Remove this text?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             presenting: removing
         ) { entry in
@@ -134,7 +135,8 @@ struct LibraryView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "arrow.up.doc").font(.largeTitle).foregroundStyle(.secondary)
                     Text("Paste text, or open a file")
-                    Text("PDF, Markdown or plain text").font(.footnote).foregroundStyle(.secondary)
+                    Text("Books, documents, web pages, PDFs, pictures of a page")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, minHeight: 220)
                 .overlay {
@@ -157,7 +159,7 @@ enum Dropped: Transferable {
     case text(String)
 
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .pdf) { received in
+        FileRepresentation(importedContentType: .data) { received in
             // The file is the sender's only until this returns.
             let copy = URL.temporaryDirectory.appending(path: received.file.lastPathComponent)
             try? FileManager.default.removeItem(at: copy)
@@ -181,6 +183,13 @@ private struct Row: View {
                     let pages = entry.pages ?? 0
                     Label("PDF, \(pages) \(pages == 1 ? "page" : "pages")", systemImage: "doc.richtext")
                         .labelStyle(.titleAndIcon).font(.footnote).foregroundStyle(.secondary)
+                } else if entry.kind == .book {
+                    let parts = entry.pages ?? 0
+                    Label(
+                        "\(entry.preview.isEmpty ? "" : "\(entry.preview), ")\(parts) \(parts == 1 ? "part" : "parts")",
+                        systemImage: "book"
+                    )
+                    .labelStyle(.titleAndIcon).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 } else if !entry.preview.isEmpty {
                     Text(entry.preview).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }

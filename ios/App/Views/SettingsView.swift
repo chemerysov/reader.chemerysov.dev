@@ -190,7 +190,7 @@ struct ShortcutsView: View {
         ("Read, pause, resume", "Space"), ("The same while writing", "⌘ ↵"), ("Stop", "Esc"),
         ("Previous sentence", "←"), ("Next sentence", "→"), ("Follow reading", "F"),
         ("Slower, faster", ", ."), ("Edit text", "E"), ("New text", "N"), ("Library", "L"),
-        ("Open a file", "O"), ("Pages", "G"), ("Voices", "V"), ("Settings", "S"),
+        ("Open a file", "O"), ("Pages, contents", "G"), ("Voices", "V"), ("Settings", "S"),
         ("Smaller, larger", "- ="), ("Keyboard", "/"),
     ]
 

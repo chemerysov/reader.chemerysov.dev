@@ -7,13 +7,13 @@ import SwiftUI
 struct AboutView: View {
     private let catalog = Catalog.shared
     private static let source = URL(string: "https://github.com/chemerysov/reader.chemerysov.dev")!
-    private static let updated = "23 December 2026"
+    private static let updated = "24 December 2026"
 
     var body: some View {
         List {
             Section {
                 Text(
-                    "Reader reads text and PDFs aloud with open models that run on this device. It is free, open source, and collects nothing about you."
+                    "Reader reads text, books, documents and PDFs aloud with open models that run on this device. It is free, open source, and collects nothing about you."
                 )
                 Link("reader.chemerysov.dev", destination: URL(string: "https://reader.chemerysov.dev")!)
             }
@@ -23,7 +23,7 @@ struct AboutView: View {
             }
             part("What stays on your device") {
                 Text(
-                    "The text you paste, the files you open, PDFs among them, the library of what you have read and how far you got in each, your settings, and the models you have downloaded. All of it is kept by the app on this device, and none of it is sent to Reader's server or to anyone else."
+                    "The text you paste, the files you open, books and PDFs among them, the text Reader makes of them, the library of what you have read and how far you got in each, your settings, and the models you have downloaded. All of it is kept by the app on this device, and none of it is sent to Reader's server or to anyone else."
                 )
                 Text(
                     "You can turn the library off, remove single texts or models, or remove everything, in the library, the voices and the settings. Deleting the app does the same."
@@ -35,7 +35,7 @@ struct AboutView: View {
                 )
                 Link("Hugging Face's privacy policy", destination: URL(string: "https://huggingface.co/privacy")!)
                 Text(
-                    "A page of a PDF that is only a picture is read by the device's own text recognition. The PDF stays on your device."
+                    "A page of a PDF that is only a picture, and a picture of a page, are read by the device's own text recognition. The file stays on your device."
                 )
                 Text("Reader has no accounts and runs no analytics or advertising.")
             }
@@ -54,7 +54,7 @@ struct AboutView: View {
             }
             part("PDFs are read by software too") {
                 Text(
-                    "What is read aloud of a PDF is what Reader makes of its pages. It can put parts of a page in the wrong order, leave something out or, on a scan, mistake a word. The page is shown as it is, so that what is heard can be checked against it."
+                    "What is read aloud of a PDF, or of a picture of a page, is what Reader makes of its pages. It can put parts of a page in the wrong order, leave something out or, on a scan, mistake a word. The page is shown as it is, so that what is heard can be checked against it."
                 )
             }
             part("The models and their licences") {
@@ -73,7 +73,7 @@ struct AboutView: View {
             }
             part("Using Reader") {
                 Text(
-                    "Reader is free to use, for any purpose the licences above allow. What you have it read, and what you do with what you hear, are your responsibility: read only texts you are entitled to use."
+                    "Reader is free to use, for any purpose the licences above allow. What you have it read, and what you do with what you hear, are your responsibility: read only texts you are entitled to use. Reader does not open books that their seller has locked against copying."
                 )
                 Text(
                     "Reader is free software under the GNU General Public License, version 3 or later. As that licence says, it comes as it is, without warranty of any kind."

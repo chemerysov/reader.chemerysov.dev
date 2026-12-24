@@ -34,7 +34,11 @@ let package = Package(
                 "COnnxRuntime",
                 .product(name: "Markdown", package: "swift-markdown"),
             ],
-            resources: [.copy("Resources/catalog.json"), .copy("Resources/franc.json")]
+            resources: [
+                .copy("Resources/catalog.json"), .copy("Resources/franc.json"),
+                // The web app's importers, built by ../tools/export.mjs.
+                .copy("Resources/importers.js"),
+            ]
         ),
         .testTarget(
             name: "ReaderCoreTests",

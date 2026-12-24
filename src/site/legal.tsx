@@ -16,7 +16,7 @@ const PAGE_MODELS = [
 import { Site, TextLink } from "./layout"
 import { SOURCE } from "./links"
 
-const UPDATED = "23 December 2026"
+const UPDATED = "24 December 2026"
 
 export function Legal() {
   return (
@@ -44,11 +44,11 @@ export function Legal() {
 
         <Part title="What stays on your device">
           <p>
-            The text you paste, the files you open, PDFs among them, the library
-            of what you have read and how far you got in each, your settings,
-            and the models you have downloaded. All of it is kept by your
-            browser, for this site only, and none of it is sent to
-            Reader&rsquo;s server or to anyone else.
+            The text you paste, the files you open, books and PDFs among them,
+            the text Reader makes of them, the library of what you have read and
+            how far you got in each, your settings, and the models you have
+            downloaded. All of it is kept by your browser, for this site only,
+            and none of it is sent to Reader&rsquo;s server or to anyone else.
           </p>
           <p>
             You can turn the library off, remove single texts or models, or
@@ -114,10 +114,11 @@ export function Legal() {
 
         <Part title="PDFs are read by models too">
           <p>
-            What is read aloud of a PDF is what those models make of its pages.
-            They can put parts of a page in the wrong order, leave something out
-            or, on a scan, mistake a word. The page is shown as it is, so that
-            what is heard can be checked against it.
+            What is read aloud of a PDF, or of a picture of a page, is what
+            those models make of its pages. They can put parts of a page in the
+            wrong order, leave something out or, on a scan, mistake a word. The
+            page is shown as it is, so that what is heard can be checked against
+            it.
           </p>
         </Part>
 
@@ -158,7 +159,8 @@ export function Legal() {
           <p>
             Reader is free to use, for any purpose the licences above allow.
             What you have it read, and what you do with what you hear, are your
-            responsibility: read only texts you are entitled to use.
+            responsibility: read only texts you are entitled to use. Reader does
+            not open books that their seller has locked against copying.
           </p>
           <p>
             Reader is free software under the{" "}

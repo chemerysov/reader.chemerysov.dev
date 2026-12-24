@@ -1,5 +1,6 @@
 import { cn } from "cn"
 import {
+  BookOpen,
   FileText,
   FileUp,
   FolderOpen,
@@ -20,7 +21,7 @@ type LibraryPageProps = {
   current: number | null
   onOpen: (id: number) => void
   onNew: () => void
-  /** A file the reader picked: a PDF, or text. */
+  /** A file the reader picked, of any kind Reader opens. */
   onFile: (file: File) => void
   /** The open entry was removed from the library. */
   onRemoved: () => void
@@ -30,9 +31,6 @@ type LibraryPageProps = {
 }
 
 export type LibraryHandle = { pickFile: () => void }
-
-/** The files Reader opens: PDFs, and text plain or in Markdown. */
-const OPENS = ".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown"
 
 const day = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
@@ -121,7 +119,8 @@ export function LibraryPage({
             <input
               ref={file}
               type="file"
-              accept={OPENS}
+              // Any file: a list of kinds would keep some systems from
+              // offering the ones they have no name for, such as a book.
               hidden
               onChange={(event) => {
                 const picked = event.target.files?.[0]
@@ -193,7 +192,7 @@ export function LibraryPage({
               <span className="pointer-fine:hidden">open a file</span>
             </span>
             <span className="text-xs text-muted-foreground">
-              PDF, Markdown or plain text
+              Books, documents, web pages, PDFs, pictures of a page
             </span>
           </button>
         )}
@@ -247,6 +246,14 @@ function Row({
             <span className="flex items-center gap-1 text-muted-foreground">
               <FileText className="size-3" aria-hidden="true" />
               PDF, {entry.pages} {entry.pages === 1 ? "page" : "pages"}
+            </span>
+          ) : entry.kind === "book" ? (
+            <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+              <BookOpen className="size-3 shrink-0" aria-hidden="true" />
+              <span className="line-clamp-1">
+                {entry.preview !== "" && `${entry.preview}, `}
+                {entry.pages} {entry.pages === 1 ? "part" : "parts"}
+              </span>
             </span>
           ) : (
             entry.preview !== "" && (

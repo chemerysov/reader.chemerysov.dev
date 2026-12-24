@@ -1,5 +1,6 @@
-// Reads the page open in Safari for the share extension: its title and the
-// text of its article, where it marks one, or else of the whole page.
+// Reads the page open in Safari for the share extension: the page as HTML,
+// which Reader makes into text as it does a saved page, with its title and
+// its text as they are for a page that gives no HTML.
 var Page = function () {}
 Page.prototype = {
   run: function (given) {
@@ -10,6 +11,7 @@ Page.prototype = {
     given.completionFunction({
       title: document.title,
       text: main ? main.innerText : "",
+      html: document.documentElement ? document.documentElement.outerHTML : "",
     })
   },
 }

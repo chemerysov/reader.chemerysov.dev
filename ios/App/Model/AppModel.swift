@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import os
+import PDFKit
 import ReaderCore
 import UIKit
 
@@ -18,7 +19,13 @@ struct OpenPdf {
     let title: String
 }
 
-/// What is open in the reader and what it does: the texts and PDFs, where
+/// A book that is open in place of a text.
+struct OpenBook {
+    let document: BookDocument
+    let title: String
+}
+
+/// What is open in the reader and what it does: the texts, PDFs and books, where
 /// each was read to, and the reading itself. The screens show it.
 @MainActor
 @Observable
@@ -45,6 +52,9 @@ final class AppModel {
     // What is open.
     private(set) var text = ""
     private(set) var pdf: OpenPdf?
+    private(set) var book: OpenBook?
+    /// The section of a book shown.
+    private(set) var section = 0
     /// The entry of the library the text is kept as, once it is.
     private(set) var entry: Int?
     /// Where in the spoken text the last reading stopped; the next goes on
@@ -161,6 +171,7 @@ final class AppModel {
         if wasLoading, !loading { keptModels = store.keptModels() }
         wasLoading = loading
         note()
+        turn()
         NowPlaying.shared.update(self)
     }
 
@@ -177,7 +188,13 @@ final class AppModel {
 
     // MARK: What is open
 
-    var hasText: Bool { pdf != nil || !text.trimmed().isEmpty }
+    var hasText: Bool { pdf != nil || book != nil || !text.trimmed().isEmpty }
+
+    /// What is shown as text: the text itself, or the section of a book.
+    private var shown: String {
+        guard let book else { return text }
+        return book.document.sections.indices.contains(section) ? book.document.sections[section].text : ""
+    }
     var showView: Bool { pdf == nil && !editing && hasText }
 
     /// A reading of the text itself is under way, not a sample of a voice.
@@ -187,14 +204,16 @@ final class AppModel {
 
     /// The text as it is shown and read; the last one is kept.
     var document: TextDocument {
-        if let documents, documents.text == text { return documents.document }
-        let made = TextDocument(text)
-        documents = (text, made)
+        let shown = shown
+        if let documents, documents.text == shown { return documents.document }
+        let made = TextDocument(shown)
+        documents = (shown, made)
         return made
     }
 
     var title: String? {
         if let pdf { return pdf.title }
+        if let book { return book.title }
         guard hasText else { return nil }
         let title = Library.title(of: text)
         return title.isEmpty ? "Untitled" : title
@@ -206,6 +225,7 @@ final class AppModel {
         player.stop()
         pdf?.document.close()
         pdf = nil
+        book = nil
         text = next
         entry = id
         position = place
@@ -225,6 +245,14 @@ final class AppModel {
             file: file, id: id, library: library, reads: readsOf(chosen),
             vision: PageVision(recognise: Recognition.words(on:)), layout: false)
         pdf = OpenPdf(document: document, title: title)
+    }
+
+    /// Puts a book in the reader.
+    private func putBook(_ sections: [BookSection], _ title: String, _ id: Int?, _ place: Int) {
+        put("", id, place)
+        editing = false
+        section = min(Pages.page(of: place), max(0, sections.count - 1))
+        book = OpenBook(document: BookDocument(sections: sections, id: id), title: title)
     }
 
     /// Shows another text in the reader.
@@ -259,6 +287,9 @@ final class AppModel {
                 } catch {
                     problem = (error as? PdfError)?.message ?? "This file could not be opened."
                 }
+            case let .book(sections, title, position):
+                putBook(sections, title, id, position)
+                path = [.text]
             case nil:
                 // A text that is gone.
                 break
@@ -294,8 +325,20 @@ final class AppModel {
         }.value
     }
 
-    /// Opens a file the reader picked, dropped or sent to the app: a PDF, or
-    /// text.
+    /// A picture of a page as a PDF of one page beside it, to be shown and
+    /// read as a scanned page is.
+    private nonisolated func pictured(_ file: URL) -> URL? {
+        guard let image = UIImage(contentsOfFile: file.path(percentEncoded: false)),
+            let page = PDFPage(image: image)
+        else { return nil }
+        let document = PDFDocument()
+        document.insert(page, at: 0)
+        let made = file.deletingPathExtension().appendingPathExtension("pdf")
+        return document.write(to: made) ? made : nil
+    }
+
+    /// Opens a file the reader picked, dropped or sent to the app, of any
+    /// kind Reader reads.
     func openFile(_ picked: URL) {
         problem = nil
         opening = true
@@ -306,46 +349,71 @@ final class AppModel {
                 return
             }
             let folder = file.deletingLastPathComponent()
-            guard isPdf(file) else {
-                defer { try? FileManager.default.removeItem(at: folder) }
-                guard let data = try? Data(contentsOf: file) else {
-                    problem = "This file could not be opened."
+            do {
+                if isPdf(file) {
+                    try await openPdf(file)
                     return
                 }
-                // Text in whatever it was saved as, UTF-8 first.
-                let text =
-                    String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16)
-                    ?? String(decoding: data, as: UTF8.self)
-                show(text, nil, 0)
-                editing = text.trimmed().isEmpty
-                return
-            }
-            do {
-                let probe = try await Task.detached { try PdfFile(url: file) }.value
-                let name = file.deletingPathExtension().lastPathComponent
-                let title = probe.title ?? (name.isEmpty ? "Untitled" : name)
-                if settings.settings.keepTexts {
-                    // Kept first, so that its pages are kept with it as they
-                    // are read, and opened from the library's own copy.
-                    let id = try await library.keepPdf(file, title: title, pages: probe.pages)
-                    try? FileManager.default.removeItem(at: folder)
-                    if case let .pdf(kept, _, _) = await library.open(id) {
-                        let opened = try await Task.detached { try PdfFile(url: kept) }.value
-                        putPdf(opened, title, id, 0)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let name = file.lastPathComponent
+                // Made into text away from the screen: a long book takes a
+                // moment.
+                let opened = try await Task.detached { () throws -> Opened in
+                    guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
+                        throw ImportError.unreadable
                     }
-                } else {
-                    // Not kept: read from the copy, which lasts until the
-                    // system clears what apps leave behind.
-                    putPdf(probe, title, nil, 0)
+                    return try Importer.open(data, name: name)
+                }.value
+                switch opened {
+                case let .text(text):
+                    show(text, nil, 0)
+                case let .book(title, author, _, sections):
+                    let id =
+                        settings.settings.keepTexts
+                        ? try? await library.keepBook(title: title, author: author, sections: sections) : nil
+                    putBook(sections, title, id, 0)
+                    path = [.text]
+                    await refresh()
+                case .pdf:
+                    try await openPdf(file)
+                case .picture:
+                    guard let made = await Task.detached(operation: { self.pictured(file) }).value else {
+                        throw ImportError(message: "This kind of picture cannot be shown.")
+                    }
+                    try await openPdf(made)
                 }
-                path = [.text]
-                await refresh()
             } catch {
                 try? FileManager.default.removeItem(at: folder)
-                problem = (error as? PdfError)?.message ?? "This file could not be opened."
+                problem =
+                    (error as? PdfError)?.message ?? (error as? ImportError)?.message
+                    ?? "This file could not be opened."
                 path = []
             }
         }
+    }
+
+    // Opens a PDF from a copy that is the app's own, and keeps it.
+    private func openPdf(_ file: URL) async throws {
+        let folder = file.deletingLastPathComponent()
+        let probe = try await Task.detached { try PdfFile(url: file) }.value
+        let name = file.deletingPathExtension().lastPathComponent
+        let title = probe.title ?? (name.isEmpty ? "Untitled" : name)
+        if settings.settings.keepTexts {
+            // Kept first, so that its pages are kept with it as they are
+            // read, and opened from the library's own copy.
+            let id = try await library.keepPdf(file, title: title, pages: probe.pages)
+            try? FileManager.default.removeItem(at: folder)
+            if case let .pdf(kept, _, _) = await library.open(id) {
+                let opened = try await Task.detached { try PdfFile(url: kept) }.value
+                putPdf(opened, title, id, 0)
+            }
+        } else {
+            // Not kept: read from the copy, which lasts until the system
+            // clears what apps leave behind.
+            putPdf(probe, title, nil, 0)
+        }
+        path = [.text]
+        await refresh()
     }
 
     func remove(_ id: Int) {
@@ -382,7 +450,7 @@ final class AppModel {
     // a time, so that a new text is not kept twice.
     private func keepSoon() {
         keepTimer?.cancel()
-        guard settings.settings.keepTexts, pdf == nil, !text.trimmed().isEmpty else { return }
+        guard settings.settings.keepTexts, pdf == nil, book == nil, !text.trimmed().isEmpty else { return }
         keepTimer = Task {
             try? await Task.sleep(for: Self.keepAfter)
             guard !Task.isCancelled else { return }
@@ -393,7 +461,7 @@ final class AppModel {
     /// Keeps the text as it is now, as before it leaves the screen.
     func keepNow() {
         keepTimer?.cancel()
-        guard settings.settings.keepTexts, pdf == nil, !text.trimmed().isEmpty else { return }
+        guard settings.settings.keepTexts, pdf == nil, book == nil, !text.trimmed().isEmpty else { return }
         let during = puts
         let typed = text
         let before = keeping
@@ -421,11 +489,19 @@ final class AppModel {
 
     // MARK: Reading
 
+    /// What is read of the page of a PDF in sight, or of the section of a
+    /// book shown.
+    private var spokenInSight: String? {
+        if let pdf { return pdf.document.text(page)?.spoken ?? "" }
+        if let book { return book.document.spoken(section) }
+        return nil
+    }
+
     /// The language of the text: as set, or told from its opening; of a
     /// PDF, from the page in sight.
     var language: Language? {
         if let set = settings.settings.language { return set }
-        let spoken = pdf.map { $0.document.text(page)?.spoken ?? "" } ?? text
+        let spoken = spokenInSight ?? text
         let sample = spoken.slice(0, Self.sample)
         guard !sample.trimmed().isEmpty else { return nil }
         if let detectedFor, detectedFor.sample == sample { return detectedFor.language }
@@ -450,6 +526,13 @@ final class AppModel {
             }
             return
         }
+        if let book {
+            // From where the last reading stopped, or else the section shown.
+            let from = span?.start ?? (position > 0 ? position : Pages.base(of: section))
+            section = min(Pages.page(of: from), max(0, book.document.sections.count - 1))
+            book.document.read(player, from: from, until: span.flatMap { $0.end < book.document.end ? $0.end : nil })
+            return
+        }
         let spoken = document.spoken
         editing = false
         keepNow()
@@ -463,12 +546,32 @@ final class AppModel {
     /// A reading would go on from where the last one stopped.
     var resumes: Bool {
         guard !reading, position > 0 else { return false }
-        return pdf != nil || position < document.spoken.units
+        return pdf != nil || book != nil || position < document.spoken.units
     }
 
     func follow() {
         following = true
+        // The section being read is shown first.
+        if let book, let place = player.place() {
+            section = min(Pages.page(of: place), max(0, book.document.sections.count - 1))
+        }
         showReading += 1
+    }
+
+    /// Shows another section of a book, from its top.
+    func goTo(_ to: Int) {
+        guard let book, book.document.sections.indices.contains(to) else { return }
+        // The reading goes on where it is; the view no longer follows it.
+        if reading { following = false }
+        section = to
+    }
+
+    // A book shows the section being read, as long as the reading is
+    // followed.
+    private func turn() {
+        guard let book, reading, following, settings.settings.follow, let place = player.place() else { return }
+        let at = Pages.page(of: place)
+        if at != section, book.document.sections.indices.contains(at) { section = at }
     }
 
     func toggle() {
@@ -486,7 +589,7 @@ final class AppModel {
     /// Reads the opening of the text, or a sentence in the voice's own
     /// language, as a sample of the voice now chosen.
     func sample(in language: Language) {
-        let spoken = pdf.map { $0.document.text(page)?.spoken ?? "" } ?? (hasText ? document.spoken : "")
+        let spoken = spokenInSight ?? (hasText ? document.spoken : "")
         let own = spoken.trimmed().isEmpty ? nil : self.language
         if own == language, !spoken.trimmed().isEmpty {
             let excerpt = spoken.trimmed().slice(0, Self.excerpt)
@@ -512,7 +615,9 @@ final class AppModel {
         let ended = finished && !before.finished
         if !ended, place == -1 || place == before.place { return }
         var share: Double
-        if let pdf {
+        if let book {
+            share = book.document.share(place)
+        } else if let pdf {
             let at = Pages.page(of: place)
             let length = pdf.document.text(at)?.spoken.units ?? 0
             share =

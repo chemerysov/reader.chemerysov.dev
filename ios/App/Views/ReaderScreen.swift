@@ -17,7 +17,10 @@ struct ReaderScreen: View {
                 if let pdf = model.pdf {
                     PdfReadingView(pdf: pdf, bottom: barHeight)
                 } else if model.showView {
-                    ReadingTextView(document: model.document, look: look, bottom: barHeight + 24)
+                    ReadingTextView(
+                        document: model.document, look: look, bottom: barHeight + 24,
+                        base: model.book == nil ? 0 : Pages.base(of: model.section),
+                        end: model.book?.document.end, links: links)
                 } else {
                     WritingTextView(look: look, bottom: barHeight + 24)
                         .overlay(alignment: .topLeading) {
@@ -40,7 +43,11 @@ struct ReaderScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .sheet(isPresented: Bindable(model).pagesOpen) {
-            if let pdf = model.pdf { PageMenu(pdf: pdf) }
+            if let pdf = model.pdf {
+                PageMenu(pdf: pdf)
+            } else if let book = model.book {
+                ContentsMenu(book: book)
+            }
         }
         // Nothing is heard away from the text.
         .onDisappear {
@@ -49,6 +56,17 @@ struct ReaderScreen: View {
         }
         // The keys that read, on a keyboard.
         .background { keys }
+    }
+
+    /// The sections of a book around the one shown.
+    private var links: SectionLinks? {
+        guard let book = model.book else { return nil }
+        let sections = book.document.sections
+        let at = model.section
+        return SectionLinks(
+            before: at > 0 ? sections[at - 1].title : nil,
+            after: at + 1 < sections.count ? sections[at + 1].title : nil
+        ) { by in model.goTo(at + by) }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -62,6 +80,10 @@ struct ReaderScreen: View {
                 .accessibilityLabel("Page \(model.page + 1) of \(pdf.document.pages)")
                 .accessibilityIdentifier("pages")
                 .keyboardShortcut("g", modifiers: [])
+            } else if model.book != nil {
+                Button("Contents", systemImage: "list.bullet") { model.pagesOpen = true }
+                    .accessibilityIdentifier("contents")
+                    .keyboardShortcut("g", modifiers: [])
             } else if model.showView {
                 Button("Edit text", systemImage: "pencil") { model.edit() }
                     .keyboardShortcut("e", modifiers: [])
@@ -92,6 +114,52 @@ struct ReaderScreen: View {
         .hidden()
         // Single keys act only where they type nothing.
         .disabled(model.editing && model.pdf == nil)
+    }
+}
+
+/// A book's table of contents, and the way to any part of it.
+struct ContentsMenu: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let book: OpenBook
+
+    var body: some View {
+        let contents = book.document.contents
+        // The entry the section shown belongs to: the last that starts at
+        // or before it.
+        let current = contents.last { $0.section <= model.section }?.section
+        NavigationStack {
+            ScrollViewReader { scroll in
+                List(contents, id: \.section) { entry in
+                    Button {
+                        model.goTo(entry.section)
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(entry.title)
+                                .foregroundStyle(entry.depth == 0 ? .primary : .secondary)
+                                .fontWeight(entry.depth == 0 ? .medium : .regular)
+                                .padding(.leading, Double(min(entry.depth, 3)) * 16)
+                            Spacer()
+                            if entry.section == current {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .id(entry.section)
+                    .accessibilityAddTraits(entry.section == current ? .isSelected : [])
+                }
+                .onAppear {
+                    if let current { scroll.scrollTo(current, anchor: .center) }
+                }
+            }
+            .navigationTitle("Contents")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

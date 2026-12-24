@@ -56,6 +56,8 @@ final class ShareViewController: UIViewController {
                 let page = found[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any],
                 let text = page["text"] as? String
             {
+                // As HTML, which keeps the page's headings, lists and links.
+                if let html = page["html"] as? String, write(html, as: "html") { return true }
                 let title = (page["title"] as? String) ?? ""
                 if write(title.isEmpty ? text : "# \(title)\n\n\(text)", as: "md") { return true }
             }
@@ -64,13 +66,16 @@ final class ShareViewController: UIViewController {
             }
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
                 let file = try? await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) as? URL,
-                ["pdf", "txt", "md", "markdown"].contains(file.pathExtension.lowercased()), let inbox
+                file.isFileURL, let inbox
             {
+                // A file of any kind, under its own name: Reader tells what
+                // it is when it opens it.
                 let scoped = file.startAccessingSecurityScopedResource()
                 defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-                let type = file.pathExtension.lowercased()
+                let folder = inbox.appending(path: UUID().uuidString)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 if (try? FileManager.default.copyItem(
-                    at: file, to: inbox.appending(path: "\(UUID().uuidString).\(type)"))) != nil
+                    at: file, to: folder.appending(path: file.lastPathComponent))) != nil
                 {
                     return true
                 }

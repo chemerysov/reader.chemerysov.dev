@@ -1,0 +1,224 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+
+import { describe, expect, it } from "vitest"
+
+import { toDocument } from "@/lib/document"
+
+import { type Host, ImportError, open } from "./index"
+import { Inline, toMarkdown } from "./markdown"
+
+// Made by `test/import-fixtures.mjs`. What each is opened as is kept beside
+// them, in `expected/`, which the iOS app's tests read too.
+const FIXTURES = "./test/fixtures/import"
+
+const host: Host = {
+  decode(bytes, encoding, fatal) {
+    try {
+      return new TextDecoder(encoding, { fatal }).decode(bytes)
+    } catch {
+      return null
+    }
+  },
+}
+
+const files = readdirSync(FIXTURES).filter((name) => name.includes("."))
+const read = (name: string) =>
+  new Uint8Array(readFileSync(join(FIXTURES, name)))
+
+// The words of a file alone, without what marks them.
+function words(name: string): string {
+  const opened = open(read(name), name, host)
+  return opened.kind === "text"
+    ? opened.text.replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+    : ""
+}
+
+const bytes = (text: string) => new TextEncoder().encode(text)
+
+const chapter = (number: number) =>
+  `Chapter ${number}\n\n${"A sentence of the chapter. ".repeat(40)}\n\n`
+
+function written(add: (inline: Inline) => void): string {
+  const inline = new Inline()
+  add(inline)
+  return inline.write()
+}
+
+describe("files of every kind", () => {
+  for (const name of files.filter((each) => each !== "locked.epub")) {
+    it(`${name} opens as a text`, async () => {
+      const opened = open(read(name), name, host)
+      expect(opened.kind).toBe("text")
+      await expect(
+        opened.kind === "text" ? `${opened.text}\n` : ""
+      ).toMatchFileSnapshot(`../../${FIXTURES}/expected/${name}.md`)
+    })
+  }
+
+  // Short enough to be a text; asked to be a book all the same.
+  for (const name of ["lamp.epub", "lamp.mobi", "lamp.docx", "lamp.fb2"]) {
+    it(`${name} opens as a book when it is long`, async () => {
+      const opened = open(read(name), name, host, 300)
+      expect(opened.kind).toBe("book")
+      await expect(`${JSON.stringify(opened, null, 2)}\n`).toMatchFileSnapshot(
+        `../../${FIXTURES}/expected/${name}.book.json`
+      )
+    })
+  }
+
+  it("a book's contents name its sections, also inside a file", () => {
+    const opened = open(read("lamp.epub"), "lamp.epub", host, 300)
+    expect(
+      opened.kind === "book" &&
+        opened.sections.map((section) => [section.title, section.depth])
+    ).toEqual([
+      ["The Lamp Room", 0],
+      ["What she carried", 0],
+      ["The table by the stair", 1],
+      ["Другою мовою", 0],
+    ])
+  })
+
+  it("what is shown and read of them has none of Markdown's marks", () => {
+    for (const name of ["lamp.epub", "lamp.docx", "lamp.rtf", "lamp.odt"]) {
+      const opened = open(read(name), name, host)
+      const { spoken } = toDocument(opened.kind === "text" ? opened.text : "")
+      expect(spoken).toContain("2 * 3 = 6")
+      expect(spoken).toContain("[see page 4](not a link)")
+      expect(spoken).toContain("climbed ninety-four steps to the lamp room")
+      expect(spoken).not.toMatch(/\*\*|\\|^#|^[-|>]/m)
+    }
+  })
+
+  it("a locked book says so", () => {
+    expect(() => open(read("locked.epub"), "locked.epub", host)).toThrow(
+      new ImportError("locked")
+    )
+  })
+
+  it("the same document says the same in every format it was saved in", () => {
+    const html = words("source.html")
+    for (const name of ["lamp.docx", "lamp.odt", "lamp.rtf", "lamp.mhtml"]) {
+      expect(words(name)).toBe(html)
+    }
+  })
+})
+
+describe("what is not a document", () => {
+  it("a PDF and a picture are told by their first bytes", () => {
+    expect(open(bytes("%PDF-1.7\n"), "paper", host)).toEqual({ kind: "pdf" })
+    expect(
+      open(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]), "photo", host)
+    ).toEqual({ kind: "picture" })
+  })
+
+  it("a file of something else is refused", () => {
+    expect(() =>
+      open(
+        new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 1, 2]),
+        "data.bin",
+        host
+      )
+    ).toThrow(new ImportError("unknown"))
+  })
+
+  it("plain text and Markdown stay as they are", () => {
+    const text = "# A title\n\nSome *words* here.\n"
+    expect(open(bytes(text), "notes.md", host)).toEqual({ kind: "text", text })
+  })
+
+  it("long plain text is cut into sections at its chapters", () => {
+    const opened = open(
+      bytes([1, 2, 3].map(chapter).join("")),
+      "novel.txt",
+      host,
+      1000
+    )
+    expect(
+      opened.kind === "book" && opened.sections.map((section) => section.title)
+    ).toEqual(["Chapter 1", "Chapter 2", "Chapter 3"])
+  })
+})
+
+// A page as a browser saves it, and what Reader makes of it.
+const page = (body: string) =>
+  bytes(
+    `<!doctype html><html lang="en"><head><title>A page | The Site</title></head><body>${body}</body></html>`
+  )
+const article = `<h1>A page</h1><p>${"The words of the article itself. ".repeat(12)}</p>`
+
+function saved(body: string): string {
+  const opened = open(page(body), "page.html", host)
+  return opened.kind === "text" ? opened.text : ""
+}
+
+describe("a saved web page", () => {
+  it("is read without what its site puts around the article", () => {
+    const made = saved(
+      `<header><nav><a href="/">Home</a></nav></header><main><article>${article}</article><aside>Read next</aside></main><footer>The site's footer</footer>`
+    )
+    expect(made).toMatch(/^# A page\n\nThe words of the article itself\./)
+    expect(made).not.toMatch(/Home|Read next|footer/)
+  })
+
+  it("is read without its menus, which are lists of links", () => {
+    const links = Array.from(
+      { length: 8 },
+      (_, at) => `<li><a href="/l${at}">Language ${at}</a></li>`
+    ).join("")
+    const made = saved(
+      `<div><ul>${links}</ul></div>${article}<div class="share-buttons">Share this</div><span class="sr-only">Opens in a new tab</span>`
+    )
+    expect(made).not.toMatch(/Language|Share this|new tab/)
+    expect(made).toContain("The words of the article itself.")
+  })
+
+  it("keeps a list of links that the article is mostly not", () => {
+    expect(
+      saved(
+        `${article}<ul><li>Bread, from <a href="https://example.com/b">the baker</a> in the square</li><li>Milk</li></ul>`
+      )
+    ).toContain(
+      "- Bread, from [the baker](https://example.com/b) in the square"
+    )
+  })
+})
+
+describe("Markdown as it is written", () => {
+  it("keeps marks that are text from being read as Markdown", () => {
+    expect(
+      written((inline) => inline.add("2 * 3 and snake_case and _x_"))
+    ).toBe("2 \\* 3 and snake_case and \\_x\\_")
+    expect(
+      toMarkdown([
+        { kind: "paragraph", text: "1. not a list\n# not a heading" },
+      ])
+    ).toBe("1\\. not a list\n\\# not a heading")
+  })
+
+  it("leaves emphasis out where its marks would not be taken as marks", () => {
+    expect(
+      written((inline) => {
+        inline.add("“Quoted,”", { italic: true })
+        inline.add("she said")
+      })
+    ).toBe("“Quoted,”she said")
+    expect(
+      written((inline) => {
+        inline.add("bold ", { bold: true })
+        inline.add("text")
+      })
+    ).toBe("**bold** text")
+  })
+
+  it("keeps only links that lead out of the document", () => {
+    expect(
+      written((inline) => {
+        inline.add("here", { href: "https://example.com/a(b)" })
+        inline.add(" and ")
+        inline.add("there", { href: "#note" })
+      })
+    ).toBe("[here](https://example.com/a%28b%29) and there")
+  })
+})

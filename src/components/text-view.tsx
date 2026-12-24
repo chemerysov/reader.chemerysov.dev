@@ -1,13 +1,14 @@
 import { cn } from "cn"
 import {
   type ComponentProps,
+  type ReactNode,
   type RefObject,
   type UIEvent,
   useMemo,
 } from "react"
 
 import { ReadingLayer } from "@/components/reading-layer"
-import { plainText } from "@/lib/read-text"
+import { plainText, type ReadText } from "@/lib/read-text"
 import type { TextDocument } from "@/lib/document"
 
 type TextViewProps = Omit<
@@ -16,6 +17,11 @@ type TextViewProps = Omit<
 > & {
   /** The text as shown and read, while the view is shown. */
   textDocument: TextDocument | null
+  /** Given when the text shown is a part of a longer one, as a section of
+   *  a book is: the whole, which the places on the page are places in. */
+  whole?: ReadText | undefined
+  /** Shown under the text, and not read. */
+  after?: ReactNode
   className: string
   ref: RefObject<HTMLDivElement | null>
   onScroll: (event: UIEvent<HTMLElement>) => void
@@ -24,6 +30,8 @@ type TextViewProps = Omit<
 /** The text as a document, shown in place of the text field. */
 export function TextView({
   textDocument,
+  whole,
+  after,
   className,
   ref,
   onScroll,
@@ -53,8 +61,9 @@ export function TextView({
         )}
       >
         {textDocument?.content}
+        {after}
       </div>
-      <ReadingLayer view={ref} text={text} {...layer} />
+      <ReadingLayer view={ref} text={whole ?? text} {...layer} />
     </>
   )
 }

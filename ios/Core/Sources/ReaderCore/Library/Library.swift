@@ -2,7 +2,7 @@ import Foundation
 
 /// A kept text, without the text itself, as the library lists it.
 public struct Entry: Codable, Identifiable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case text, pdf }
+    public enum Kind: String, Codable, Sendable { case text, pdf, book }
 
     public let id: Int
     public var title: String
@@ -15,22 +15,24 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     /// Where the last reading stopped, as a share of the text from 0 to 1.
     public var progress: Double
     public var kind: Kind
-    /// How many pages a PDF has.
+    /// How many pages a PDF has, or how many parts a book's contents list.
     public var pages: Int?
     /// Where in the spoken text the last reading stopped.
     public var position: Int
 }
 
-/// A kept text or PDF, opened.
+/// A kept text, PDF or book, opened.
 public enum Kept: Sendable {
     case text(String, position: Int)
     case pdf(file: URL, title: String, position: Int)
+    case book(sections: [BookSection], title: String, position: Int)
 }
 
 /// The texts kept on this device: what the reader pasted or opened, and how
 /// far each was read. A PDF is kept as its file, with what Reader has made
-/// of each of its pages so far. All of it is files in one folder: a list of
-/// the entries, a text or a PDF for each, and a folder of pages for a PDF.
+/// of each of its pages so far; a book as its sections. All of it is files
+/// in one folder: a list of the entries, a text, a PDF or a book for each,
+/// and a folder of pages for a PDF.
 public actor Library {
     private let folder: URL
     private var entries: [Entry]
@@ -44,7 +46,7 @@ public actor Library {
     public init(folder: URL) {
         self.folder = folder
         let files = FileManager.default
-        for name in ["texts", "files", "pages"] {
+        for name in ["texts", "files", "pages", "books"] {
             try? files.createDirectory(
                 at: folder.appending(path: name), withIntermediateDirectories: true)
         }
@@ -75,6 +77,7 @@ public actor Library {
     private func textFile(_ id: Int) -> URL { folder.appending(path: "texts/\(id).txt") }
     private func pdfFile(_ id: Int) -> URL { folder.appending(path: "files/\(id).pdf") }
     private func pagesFolder(_ id: Int) -> URL { folder.appending(path: "pages/\(id)") }
+    private func bookFile(_ id: Int) -> URL { folder.appending(path: "books/\(id).json") }
 
     private static let titleLength = 80
     private static let previewLength = 160
@@ -175,6 +178,24 @@ public actor Library {
         return id
     }
 
+    /// Keeps a book as a new entry.
+    public func keepBook(title: String, author: String?, sections: [BookSection], now: Date = .now) throws -> Int {
+        let id = nextId
+        try JSONEncoder().encode(sections).write(to: bookFile(id), options: [.atomic])
+        nextId += 1
+        entries.append(
+            Entry(
+                id: id, title: title.slice(0, Self.titleLength), preview: author ?? "",
+                length: sections.reduce(0) { $0 + $1.text.units }, created: now, updated: now, progress: 0,
+                kind: .book, pages: sections.filter { !$0.continued }.count, position: 0))
+        save()
+        return id
+    }
+
+    private func sections(_ id: Int) -> [BookSection]? {
+        (try? Data(contentsOf: bookFile(id))).flatMap { try? JSONDecoder().decode([BookSection].self, from: $0) }
+    }
+
     /// A kept text and where its last reading stopped, or nil if it is gone.
     public func open(_ id: Int) -> Kept? {
         guard let entry = entry(id) else { return nil }
@@ -186,6 +207,9 @@ public actor Library {
             guard FileManager.default.fileExists(atPath: pdfFile(id).path(percentEncoded: false))
             else { return nil }
             return .pdf(file: pdfFile(id), title: entry.title, position: entry.position)
+        case .book:
+            guard let sections = sections(id) else { return nil }
+            return .book(sections: sections, title: entry.title, position: entry.position)
         }
     }
 
@@ -248,6 +272,7 @@ public actor Library {
         try? files.removeItem(at: textFile(id))
         try? files.removeItem(at: pdfFile(id))
         try? files.removeItem(at: pagesFolder(id))
+        try? files.removeItem(at: bookFile(id))
         save()
     }
 
@@ -255,7 +280,8 @@ public actor Library {
         for entry in entries { remove(entry.id) }
     }
 
-    /// Every kept text, as one file to save. A PDF is its own file already.
+    /// Every kept text and book, as one file to save. A PDF is its own file
+    /// already.
     public func exportTexts() -> String {
         struct Exported: Encodable {
             let title: String
@@ -263,10 +289,12 @@ public actor Library {
             let updated: Date
             let text: String
         }
-        let texts = list().filter { $0.kind == .text }.map { entry in
+        let texts = list().filter { $0.kind != .pdf }.map { entry in
             Exported(
                 title: entry.title, created: entry.created, updated: entry.updated,
-                text: (try? String(contentsOf: textFile(entry.id), encoding: .utf8)) ?? "")
+                text: entry.kind == .book
+                    ? (sections(entry.id) ?? []).map(\.text).joined(separator: "\n\n")
+                    : (try? String(contentsOf: textFile(entry.id), encoding: .utf8)) ?? "")
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]

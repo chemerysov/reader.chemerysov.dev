@@ -8,6 +8,38 @@ private func folder() -> URL {
 }
 
 @Suite struct LibraryTests {
+    @Test func keepsBooks() async throws {
+        let place = folder()
+        let library = Library(folder: place)
+        let sections = [
+            BookSection(title: "One", depth: 0, text: "# One\n\nThe first.", continued: false),
+            BookSection(title: "One", depth: 0, text: "It goes on.", continued: true),
+            BookSection(title: "Two", depth: 0, text: "# Two\n\nThe second.", continued: false),
+        ]
+        let id = try await library.keepBook(title: "A book", author: "Its writer", sections: sections)
+        let entry = await library.entry(id)
+        #expect(entry?.kind == .book)
+        // Its parts are the sections its contents list.
+        #expect(entry?.pages == 2)
+        #expect(entry?.preview == "Its writer")
+        await library.keepPosition(id, position: Pages.base(of: 2) + 3, progress: 0.7)
+
+        // It is all there for a library opened anew, as after a launch.
+        let again = Library(folder: place)
+        guard case let .book(kept, title, position) = await again.open(id) else {
+            Issue.record("The book was not kept.")
+            return
+        }
+        #expect(kept == sections)
+        #expect(title == "A book")
+        #expect(position == Pages.base(of: 2) + 3)
+        #expect(await again.exportTexts().contains("It goes on."))
+
+        await again.remove(id)
+        #expect(await again.open(id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: place.appending(path: "books/\(id).json").path(percentEncoded: false)))
+    }
+
     @Test func keepsTexts() async {
         let place = folder()
         let library = Library(folder: place)

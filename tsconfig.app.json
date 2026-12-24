@@ -10,6 +10,7 @@
   "exclude": [
     "./src/speech/worker.ts",
     "./src/pdf/vision-worker.ts",
-    "./src/pdf/pdf-worker.ts"
+    "./src/pdf/pdf-worker.ts",
+    "./src/import/import-worker.ts"
   ]
 }

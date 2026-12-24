@@ -1,0 +1,32 @@
+{
+  "kind": "book",
+  "title": "The Lamp Room",
+  "author": "Reader Fixtures",
+  "language": null,
+  "sections": [
+    {
+      "title": "The Lamp Room",
+      "depth": 0,
+      "text": "# The Lamp Room\n\nEvery evening the keeper climbed **ninety-four steps** to the lamp room. She said it was *the quietest place* on the coast, and she was right.",
+      "continued": false
+    },
+    {
+      "title": "What she carried",
+      "depth": 0,
+      "text": "## What she carried\n\n- A tin of oil\n- Two clean rags\n  - One for the glass\n  - One for the brass\n- The log book\n\nThe log had three rules:\n\n1. Write the hour.\n2. Write the weather.\n3. Never write a guess.",
+      "continued": false
+    },
+    {
+      "title": "The table by the stair",
+      "depth": 0,
+      "text": "## The table by the stair\n\n| Month | Nights lit |\n| --- | --- |\n| March | 31 |\n| April | 30 |\n\n> A light that is seen from the sea is never seen from the shore.\n\nShe wrote 2 \\* 3 = 6 in the margin once, and a note that read \\[see page 4](not a link). The harbour office kept its records at [the harbour archive](https://example.com/harbour).",
+      "continued": false
+    },
+    {
+      "title": "Другою мовою",
+      "depth": 0,
+      "text": "## Другою мовою\n\nЩовечора вона піднімалася сходами до лампи. Το φως φαίνεται από τη θάλασσα.",
+      "continued": false
+    }
+  ]
+}

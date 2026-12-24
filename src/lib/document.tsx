@@ -68,13 +68,19 @@ function isMarkdown(node: Nodes, source: string): boolean {
 /** The spoken text, built up as the Markdown is rendered. */
 class Spoken {
   text = ""
+  /** Where the text starts in the whole it is a part of. */
+  #base: number
+
+  constructor(base: number) {
+    this.#base = base
+  }
 
   /** Shows a run of text that is read, marked with where it starts. */
   run(value: string, key: number): ReactNode {
     if (value === "") {
       return null
     }
-    const at = this.text.length
+    const at = this.#base + this.text.length
     this.text += value
     return (
       <span key={key} data-at={at}>
@@ -381,28 +387,35 @@ function render(items: RootContent[], context: Context): ReactNode[] {
   )
 }
 
-function build(text: string): TextDocument {
+function build(text: string, base: number): TextDocument {
   const tree: Root = fromMarkdown(text, PARSE)
   if (!isMarkdown(tree, text)) {
     return {
       markdown: false,
       spoken: text,
-      content: <span data-at={0}>{text}</span>,
+      content: <span data-at={base}>{text}</span>,
     }
   }
   const definitions = new Map<string, Definition>()
   collectDefinitions(tree, definitions)
-  const spoken = new Spoken()
+  const spoken = new Spoken(base)
   const content = render(tree.children, { spoken, definitions })
   return { markdown: true, spoken: spoken.text, content }
 }
 
-let last: { text: string; document: TextDocument } | null = null
+let last: { text: string; base: number; document: TextDocument } | null = null
 
-/** The text as it is shown and read; the last one is kept. */
-export function toDocument(text: string): TextDocument {
-  if (last?.text !== text) {
-    last = { text, document: build(text) }
+/**
+ * The text as it is shown and read; the last one is kept. `base` is where
+ * the text starts in the whole it is a part of, as a section of a book
+ * does: its runs are marked with their places in the whole.
+ */
+export function toDocument(text: string, base = 0): TextDocument {
+  if (last?.text !== text || last.base !== base) {
+    last = { text, base, document: build(text, base) }
   }
   return last.document
 }
+
+/** What is read of a text, without keeping how it is shown. */
+export const spokenOf = (text: string) => build(text, 0).spoken

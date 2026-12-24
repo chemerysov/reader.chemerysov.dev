@@ -1,0 +1,26 @@
+{
+  "kind": "book",
+  "title": "The Lamp Room",
+  "author": "Reader Fixtures",
+  "language": "en",
+  "sections": [
+    {
+      "title": "The Lamp Room",
+      "depth": 0,
+      "text": "# The Lamp Room\n\n> A light that is seen from the sea is never seen from the shore.\n>\n> *The keeper*",
+      "continued": false
+    },
+    {
+      "title": "The stair",
+      "depth": 0,
+      "text": "## The stair\n\nEvery evening the keeper climbed **ninety-four steps** to the lamp room. She said it was *the quietest place* on the coast, and she was right.\n\n### A verse from the log\n\nThe hour is late,\nthe weather fair.\n\n### Другою мовою\n\nЩовечора вона піднімалася сходами до лампи.",
+      "continued": false
+    },
+    {
+      "title": "The table by the stair",
+      "depth": 0,
+      "text": "## The table by the stair\n\n| Month | Nights lit |\n| --- | --- |\n| March | 31 |\n\nThe harbour office kept its records at [the harbour archive](https://example.com/harbour).",
+      "continued": false
+    }
+  ]
+}

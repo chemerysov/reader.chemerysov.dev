@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Writes ./App/Resources/licenses.txt, which the app shows: the licence of
-# Reader and of everything built into the app. Run it after ./tools/espeak.sh
-# and ./tools/onnxruntime.sh, and again when a package is added or moves to
-# another release (`swift package resolve` in ./Core/ fetches them).
+# Reader and of everything built into the app. Run it after ./tools/espeak.sh,
+# ./tools/onnxruntime.sh and `pnpm install`, and again when a package is
+# added or moves to another release (`swift package resolve` in ./Core/
+# fetches the Swift ones).
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WEB="$ROOT/../licenses"
 PACKAGES="$ROOT/Core/.build/checkouts"
+NODE="$ROOT/../node_modules"
 OUT="$ROOT/App/Resources/licenses.txt"
 
 part() {
@@ -36,6 +38,13 @@ part() {
 	cat "$PACKAGES/swift-cmark/COPYING"
 	part "franc"
 	cat "$WEB/franc/LICENSE"
+	# What the web app's importers are built with (./tools/export.mjs).
+	part "htmlparser2"
+	cat "$NODE/htmlparser2/LICENSE"
+	part "entities"
+	cat "$(dirname "$(realpath "$NODE/htmlparser2")")/entities/LICENSE"
+	part "fflate"
+	cat "$NODE/fflate/LICENSE"
 	part "Code adapted from other projects"
 	cat "$WEB/adapted/1-adapted.txt"
 	echo

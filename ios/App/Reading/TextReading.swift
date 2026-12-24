@@ -217,6 +217,12 @@ struct ReadingTextView: UIViewRepresentable {
     let document: TextDocument
     let look: TextLook
     let bottom: Double
+    /// Where the text starts in the whole it is a part of, as a section of
+    /// a book does, and where that whole ends.
+    var base = 0
+    var end: Int?
+    /// The sections before and after the one shown, by their titles.
+    var links: SectionLinks?
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
@@ -243,22 +249,39 @@ struct ReadingTextView: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         let coordinator = context.coordinator
-        if coordinator.document != document || coordinator.look != look {
+        // Room under the text for the links to the sections around it.
+        coordinator.bottom = bottom + (links == nil ? 0 : SectionFooter.height)
+        let insets = look.insets(in: view.bounds.width, bottom: coordinator.bottom)
+        if coordinator.document != document || coordinator.look != look || coordinator.base != base {
             let shown = ShownText(document, look: look)
-            // The same share of the way down, as the text is set anew.
+            // The same share of the way down, as the text is set anew;
+            // another section opens at its top.
             let room = view.contentSize.height - view.bounds.height
-            let share = room > 0 && coordinator.document != nil ? view.contentOffset.y / room : 0
+            let share =
+                room > 0 && coordinator.document != nil && coordinator.base == base
+                ? view.contentOffset.y / room : 0
+            let turned = coordinator.base != base || coordinator.document == nil
             coordinator.document = document
             coordinator.look = look
             coordinator.shown = shown
+            coordinator.base = base
             coordinator.lit = nil
+            coordinator.line = nil
             view.attributedText = shown.attributed
+            if view.textContainerInset != insets { view.textContainerInset = insets }
             view.layoutIfNeeded()
             let now = view.contentSize.height - view.bounds.height
-            if now > 0, share > 0 { view.contentOffset.y = share * now }
+            // From its top, also once the bars above it have their size.
+            coordinator.fresh = turned
+            if turned {
+                view.contentOffset.y = -view.adjustedContentInset.top
+            } else if now > 0, share > 0 {
+                view.contentOffset.y = share * now
+            }
         }
-        let insets = look.insets(in: view.bounds.width, bottom: bottom)
+        coordinator.end = end
         if view.textContainerInset != insets { view.textContainerInset = insets }
+        coordinator.place(links, in: view)
         if coordinator.asked != model.showReading {
             coordinator.asked = model.showReading
             coordinator.bring(animated: true)
@@ -277,10 +300,16 @@ struct ReadingTextView: UIViewRepresentable {
         var look: TextLook?
         var shown: ShownText?
         var asked = 0
+        var base = 0
+        var end: Int?
+        var bottom = 0.0
+        /// Just set, and not scrolled since.
+        var fresh = false
+        private weak var footer: SectionFooter?
         /// What is lit now: the sentence, and the word in it.
         var lit: (sentence: Span, word: Span?)?
         private var link: CADisplayLink?
-        private var line: CGFloat?
+        var line: CGFloat?
         private var laidOut: CGFloat = 0
         /// The white between the lines of the text, which the look sets.
         private var spacing: CGFloat { CGFloat((look?.size ?? 17) * 0.5) }
@@ -334,12 +363,21 @@ struct ReadingTextView: UIViewRepresentable {
             let settings = model.settings.settings
             var next: (sentence: Span, word: Span?)?
             if !model.player.state.sample, let position = model.player.position() {
-                let chunk = position.chunk
-                let sentence = Span(start: chunk.start, end: chunk.start + chunk.text.units)
-                let word = position.word.map { Span(start: chunk.start + $0.start, end: chunk.start + $0.end) }
+                // In the places of the text shown, which is a part of what is
+                // read when a book is.
+                let start = position.chunk.start - base
+                let sentence = Span(start: start, end: start + position.chunk.text.units)
+                let word = position.word.map { Span(start: start + $0.start, end: start + $0.end) }
                 next = (sentence, word)
             }
             let width = view.bounds.width
+            // The column is as wide as the view allows, which is known only
+            // once the view is laid out, and changes as it is turned.
+            if width != laidOut, let look {
+                let insets = look.insets(in: width, bottom: bottom)
+                if view.textContainerInset != insets { view.textContainerInset = insets }
+            }
+            footer?.settle(in: view)
             guard next?.sentence != lit?.sentence || next?.word != lit?.word || width != laidOut else { return }
             laidOut = width
             // Drawn behind the letters, where the text's own layout puts
@@ -380,7 +418,13 @@ struct ReadingTextView: UIViewRepresentable {
 
         // The reader scrolls by hand: the view stops following the reading.
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            fresh = false
             if model.reading { model.following = false }
+        }
+
+        // The bars over the text take their place after the text is set.
+        func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
+            if fresh, !model.reading { scrollView.contentOffset.y = -scrollView.adjustedContentInset.top }
         }
 
         // MARK: A tap reads from its sentence
@@ -411,16 +455,37 @@ struct ReadingTextView: UIViewRepresentable {
                 view.textStorage.attribute(.link, at: index, effectiveRange: nil) == nil,
                 let sentence = Segments.sentence(of: document.spoken, at: shown.spoken(at: index))
             else { return }
-            model.read(Span(start: sentence.start, end: document.spoken.units))
+            model.read(Span(start: base + sentence.start, end: end ?? document.spoken.units))
+        }
+
+        // MARK: The sections around the one shown
+
+        func place(_ links: SectionLinks?, in view: UITextView) {
+            guard let links else {
+                footer?.removeFromSuperview()
+                return
+            }
+            let shown: SectionFooter
+            if let footer {
+                shown = footer
+            } else {
+                shown = SectionFooter()
+                view.addSubview(shown)
+                footer = shown
+            }
+            shown.show(links)
+            shown.settle(in: view)
         }
 
         // MARK: A selection read on its own
 
         private func selection(_ range: NSRange) -> Span? {
-            guard let shown, let document, range.length > 0 else { return nil }
-            return Segments.wholeWords(
-                of: document.spoken, from: shown.spoken(at: range.location),
-                to: shown.spoken(at: range.location + range.length))
+            guard let shown, let document, range.length > 0,
+                let words = Segments.wholeWords(
+                    of: document.spoken, from: shown.spoken(at: range.location),
+                    to: shown.spoken(at: range.location + range.length))
+            else { return nil }
+            return Span(start: base + words.start, end: base + words.end)
         }
 
         func textView(
@@ -434,6 +499,76 @@ struct ReadingTextView: UIViewRepresentable {
             }
             return UIMenu(children: [read] + suggestedActions)
         }
+    }
+}
+
+/// The sections before and after the one shown, and what a press on either
+/// does.
+struct SectionLinks {
+    var before: String?
+    var after: String?
+    var go: @MainActor (_ by: Int) -> Void
+}
+
+/// The ways on from the end of a section of a book, under its text: to the
+/// section before it and to the one after.
+final class SectionFooter: UIView {
+    static let height = 76.0
+    private let before = UIButton(configuration: .plain())
+    private let after = UIButton(configuration: .plain())
+    private var go: (@MainActor (Int) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        for (button, by, name, image) in [
+            (before, -1, "section-before", "arrow.left"), (after, 1, "section-after", "arrow.right"),
+        ] {
+            button.configuration?.image = UIImage(systemName: image)
+            button.configuration?.imagePadding = 8
+            button.configuration?.imagePlacement = by < 0 ? .leading : .trailing
+            button.configuration?.titleLineBreakMode = .byTruncatingTail
+            button.configuration?.contentInsets = .init(top: 10, leading: 0, bottom: 10, trailing: 0)
+            button.configuration?.baseForegroundColor = by < 0 ? .secondaryLabel : .label
+            button.titleLabel?.numberOfLines = 2
+            button.contentHorizontalAlignment = by < 0 ? .leading : .trailing
+            button.accessibilityIdentifier = name
+            button.addAction(UIAction { [weak self] _ in self?.go?(by) }, for: .primaryActionTriggered)
+            addSubview(button)
+        }
+        let rule = UIView()
+        rule.backgroundColor = .separator
+        rule.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 1 / max(1, traitCollection.displayScale))
+        rule.autoresizingMask = [.flexibleWidth]
+        addSubview(rule)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Not made from a file.") }
+
+    func show(_ links: SectionLinks) {
+        go = links.go
+        before.isHidden = links.before == nil
+        after.isHidden = links.after == nil
+        before.configuration?.title = links.before
+        after.configuration?.title = links.after
+        setNeedsLayout()
+    }
+
+    /// Under the last line of the text, as wide as the text.
+    func settle(in view: UITextView) {
+        let insets = view.textContainerInset
+        let text = view.layoutManager.usedRect(for: view.textContainer).maxY + insets.top
+        let wanted = CGRect(
+            x: insets.left, y: text + 28, width: max(0, view.bounds.width - insets.left - insets.right),
+            height: Self.height - 28)
+        if frame != wanted { frame = wanted }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let half = bounds.width / 2 - 8
+        before.frame = CGRect(x: 0, y: 4, width: half, height: bounds.height - 4)
+        after.frame = CGRect(x: bounds.width - half, y: 4, width: half, height: bounds.height - 4)
     }
 }
 

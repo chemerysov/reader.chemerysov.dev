@@ -64,13 +64,70 @@ targets:
             LSItemContentTypes: [com.adobe.pdf]
           - CFBundleTypeName: Text
             LSHandlerRank: Alternate
-            LSItemContentTypes: [public.plain-text, net.daringfireball.markdown]
+            LSItemContentTypes:
+              - public.plain-text
+              - net.daringfireball.markdown
+              - org.w3.webvtt
+              - dev.chemerysov.reader.subrip
+          - CFBundleTypeName: Book
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.idpf.epub-container
+              - dev.chemerysov.reader.mobi
+              - dev.chemerysov.reader.fictionbook
+          - CFBundleTypeName: Document
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.openxmlformats.wordprocessingml.document
+              - com.microsoft.word.doc
+              - org.oasis-open.opendocument.text
+              - public.rtf
+              - org.openxmlformats.presentationml.presentation
+              - org.oasis-open.opendocument.presentation
+              - com.apple.mail.email
+          - CFBundleTypeName: Web page
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.html
+              - com.apple.webarchive
+              - dev.chemerysov.reader.mhtml
+          - CFBundleTypeName: Picture
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              [
+                public.jpeg,
+                public.png,
+                public.heic,
+                public.tiff,
+                org.webmproject.webp,
+              ]
+        # Kinds of file the system has no name for.
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: net.daringfireball.markdown
             UTTypeDescription: Markdown
             UTTypeConformsTo: [public.plain-text]
             UTTypeTagSpecification:
               public.filename-extension: [md, markdown]
+          - UTTypeIdentifier: dev.chemerysov.reader.mobi
+            UTTypeDescription: Kindle book
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [mobi, azw, azw3, prc]
+          - UTTypeIdentifier: dev.chemerysov.reader.fictionbook
+            UTTypeDescription: FictionBook
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [fb2]
+          - UTTypeIdentifier: dev.chemerysov.reader.mhtml
+            UTTypeDescription: Web page in one file
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [mhtml, mht]
+          - UTTypeIdentifier: dev.chemerysov.reader.subrip
+            UTTypeDescription: SubRip subtitles
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification:
+              public.filename-extension: [srt]
         LSSupportsOpeningDocumentsInPlace: false
     settings:
       base:

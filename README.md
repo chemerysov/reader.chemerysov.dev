@@ -4,6 +4,8 @@ Reads text aloud in the browser, at https://reader.chemerysov.dev.
 
 Reader is a wrapper for local text-to-speech models. Kokoro, Kitten TTS 2 and Supertonic 3 run in the browser on ONNX Runtime Web, so the text never leaves the device. The first reading downloads the chosen model from Hugging Face (23 MB to 399 MB), and the browser keeps it, along with the texts read and the settings.
 
+Books and documents are made into Markdown in the browser by `src/import/`: EPUB, Kindle (MOBI, AZW3), FictionBook, Word (DOCX, DOC), OpenDocument, RTF, PowerPoint, HTML and saved web pages, email, subtitles, and plain text in any encoding. A long one is kept as a book and shown a section at a time. A picture of a page is read as a scanned page of a PDF is.
+
 PDFs are opened with PDF.js and shown as their pages. PP-DocLayoutV4 tells the parts of a page and their reading order, and PP-OCR recognises the text of scanned pages; both run in the browser too, downloaded from Hugging Face when a PDF first needs them (137 MB and 31 MB).
 
 ## Development
@@ -21,7 +23,7 @@ The landing page can be listened to. Its recording, `public/narration/landing.mp
 
 ## iOS
 
-`ios/` holds the same reader as an app for the iPhone and iPad, in Swift. The models, their files and eSpeak NG's data are the web app's own; the speech, the player and the page layout are ported from it, and `ios/Core/` tests them against what the web app's code makes of the same texts.
+`ios/` holds the same reader as an app for the iPhone and iPad, in Swift. The models, their files and eSpeak NG's data are the web app's own; the speech, the player and the page layout are ported from it, and `ios/Core/` tests them against what the web app's code makes of the same texts. The importers are not ported: the app runs the web app's own, built into one script, in JavaScriptCore.
 
 Requires Xcode 27, cmake and python3. Once, to build eSpeak NG and ONNX Runtime (the second takes about half an hour):
 
@@ -34,7 +36,7 @@ Then open `ios/Reader.xcodeproj`, or run the tests of everything that is not a s
     cd ios/Core
     swift test
 
-`node ./ios/tools/export.mjs`, from the repository's root, writes the voice catalog and the tests' fixtures again after a change to `src/speech/`. `ios/project.yml` is the source of the Xcode project (`xcodegen generate`).
+`node ./ios/tools/export.mjs`, from the repository's root, writes the voice catalog, the importers' script and the tests' fixtures again after a change to `src/speech/` or `src/import/`. `ios/project.yml` is the source of the Xcode project (`xcodegen generate`).
 
 ## Use of AI
 

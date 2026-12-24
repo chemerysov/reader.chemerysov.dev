@@ -53,8 +53,9 @@ export function Landing() {
             </h1>
             <p {...said} className={BODY}>
               Reader is a free, open source wrapper for local text-to-speech
-              models. Paste a text or open a PDF, and a voice generated in your
-              browser reads it to you. Nothing you read leaves the device.
+              models. Paste a text, or open a book, a document or a PDF, and a
+              voice generated in your browser reads it to you. Nothing you read
+              leaves the device.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Action href="/app/">Open Reader</Action>
@@ -112,10 +113,10 @@ export function Landing() {
               Up to four times the normal speed, changed while it reads, with
               the pitch kept and no waiting between sentences.
             </Point>
-            <Point icon={FileText} title="PDFs, scans included">
-              Columns are read in their order, and page numbers, tables and
-              charts are left out. A page that is only a picture is recognised
-              on your device.
+            <Point icon={FileText} title="Books, documents and PDFs">
+              EPUB, Kindle, Word and saved web pages open as text, a long book
+              chapter by chapter. A PDF is read in the order of its columns, and
+              a scanned page or a photo of one is recognised on your device.
             </Point>
             <Point
               icon={LanguagesIcon}

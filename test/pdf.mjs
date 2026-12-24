@@ -504,7 +504,7 @@ for (const name of ["The Long Book", "stamped", "scan", PAPER.title]) {
     .click()
   await library.getByRole("button", { name: "Remove", exact: true }).click()
 }
-await page.getByText("PDF, Markdown or plain text").waitFor()
+await page.getByText("Books, documents, web pages").waitFor()
 const after = await keptOf()
 check(
   before.files === 4 &&

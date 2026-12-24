@@ -1,10 +1,11 @@
 // The texts kept in this browser, in IndexedDB: what the reader pasted or
 // opened, and how far each was read. A PDF is kept as its file, with what
-// Reader has made of each of its pages so far.
+// Reader has made of each of its pages so far; a book as its sections.
 
 import { Dexie, liveQuery, type Table } from "dexie"
 import { useEffect, useState } from "react"
 
+import type { Section } from "@/import"
 import type { PageAnalysis } from "@/pdf/types"
 
 /** A kept text, without the text itself, as the library lists it. */
@@ -19,8 +20,9 @@ export type Entry = {
   updated: number
   /** Where the last reading stopped, as a share of the text from 0 to 1. */
   progress: number
-  /** Set for a PDF, with how many pages it has. */
-  kind?: "pdf"
+  /** Set for a PDF, with how many pages it has, and for a book, with how
+   *  many parts its contents list. */
+  kind?: "pdf" | "book"
   pages?: number
 }
 
@@ -37,16 +39,21 @@ type KeptFile = { id: number; file: Blob }
 /** What was made of a page of a PDF. */
 type KeptPage = { id: number; page: number; analysis: PageAnalysis }
 
+/** A long document, as the sections it was cut into when it was opened. */
+type KeptBook = { id: number; sections: Section[] }
+
 class Library extends Dexie {
   entries!: Table<Entry, number, Omit<Entry, "id">>
   bodies!: Table<Body, number>
   files!: Table<KeptFile, number>
   pages!: Table<KeptPage, [number, number]>
+  books!: Table<KeptBook, number>
 
   constructor() {
     super("reader")
     this.version(1).stores({ entries: "++id, updated", bodies: "id" })
     this.version(2).stores({ files: "id", pages: "[id+page], id" })
+    this.version(3).stores({ books: "id" })
   }
 }
 
@@ -168,9 +175,40 @@ export async function keepPdf(
   )
 }
 
+/** Keeps a book as a new entry. */
+export async function keepBook(
+  title: string,
+  author: string | null,
+  sections: Section[]
+): Promise<number> {
+  const now = Date.now()
+  return library.transaction(
+    "rw",
+    library.entries,
+    library.bodies,
+    library.books,
+    async () => {
+      const id = await library.entries.add({
+        title: title.slice(0, TITLE_LENGTH),
+        preview: author ?? "",
+        length: sections.reduce((sum, section) => sum + section.text.length, 0),
+        created: now,
+        updated: now,
+        progress: 0,
+        kind: "book",
+        pages: sections.filter((section) => !section.continued).length,
+      })
+      await library.bodies.put({ id, text: "", position: 0 })
+      await library.books.put({ id, sections })
+      return id
+    }
+  )
+}
+
 export type Kept =
   | { kind: "text"; text: string; position: number }
   | { kind: "pdf"; file: Blob; title: string; position: number }
+  | { kind: "book"; sections: Section[]; title: string; position: number }
 
 /** A kept text and where its last reading stopped, or null if it is gone. */
 export async function openText(id: number): Promise<Kept | null> {
@@ -180,6 +218,17 @@ export async function openText(id: number): Promise<Kept | null> {
   ])
   if (entry === undefined || body === undefined) {
     return null
+  }
+  if (entry.kind === "book") {
+    const book = await library.books.get(id)
+    return book === undefined
+      ? null
+      : {
+          kind: "book",
+          sections: book.sections,
+          title: entry.title,
+          position: body.position,
+        }
   }
   if (entry.kind !== "pdf") {
     return { kind: "text", text: body.text, position: body.position }
@@ -241,7 +290,7 @@ export async function keepPosition(
   })
 }
 
-const ALL = ["entries", "bodies", "files", "pages"] as const
+const ALL = ["entries", "bodies", "files", "pages", "books"] as const
 
 export async function removeText(id: number) {
   await library.transaction("rw", [...ALL], async () => {
@@ -249,6 +298,7 @@ export async function removeText(id: number) {
     await library.bodies.delete(id)
     await library.files.delete(id)
     await library.pages.where("id").equals(id).delete()
+    await library.books.delete(id)
   })
 }
 
@@ -258,20 +308,26 @@ export async function removeAllTexts() {
   })
 }
 
-/** Every kept text, as one file to save. A PDF is its own file already. */
+/** Every kept text and book, as one file to save. A PDF is its own file
+ *  already. */
 export async function exportTexts(): Promise<string> {
   const entries =
     // oxlint-disable-next-line unicorn/no-array-reverse -- Dexie's own, of a query.
     (await library.entries.orderBy("updated").reverse().toArray()).filter(
       (entry) => entry.kind !== "pdf"
     )
-  const bodies = await library.bodies.bulkGet(entries.map((entry) => entry.id))
+  const ids = entries.map((entry) => entry.id)
+  const bodies = await library.bodies.bulkGet(ids)
+  const books = await library.books.bulkGet(ids)
   return JSON.stringify(
     entries.map((entry, i) => ({
       title: entry.title,
       created: new Date(entry.created).toISOString(),
       updated: new Date(entry.updated).toISOString(),
-      text: bodies[i]?.text ?? "",
+      text:
+        books[i]?.sections.map((section) => section.text).join("\n\n") ??
+        bodies[i]?.text ??
+        "",
     })),
     null,
     2
