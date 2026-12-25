@@ -7,6 +7,7 @@
 // downloaded voice is removed. Nothing it plays is heard.
 //   node test/library.mjs          ENGINE=webkit or firefox for those
 import { serve } from "../tools/serve.mjs"
+import { remove } from "./items.mjs"
 import { open } from "./voices.mjs"
 
 const own = process.env.BASE ? null : await serve()
@@ -81,7 +82,7 @@ check(
 )
 // The list is drawn a moment after the heading.
 await library.locator("li").nth(1).waitFor()
-const titles = await library.locator("li > button:first-child").allInnerTexts()
+const titles = await library.locator("li > a").allInnerTexts()
 check(
   titles.length === 2 &&
     titles[0].includes("Another text altogether.") &&
@@ -115,8 +116,7 @@ check(
   new URL(page.url()).pathname === "/app/",
   "the library's old address leads to it"
 )
-await library.getByRole("button", { name: /^Remove Another text/ }).click()
-await library.getByRole("button", { name: "Remove", exact: true }).click()
+await remove(page, "Another text")
 await page.waitForFunction(
   () => document.querySelectorAll('ul[aria-label="Texts"] li').length === 1
 )
@@ -151,8 +151,7 @@ if (pasted) {
   )
   await page.waitForFunction(() => /^\/app\/text\/\d+$/.test(location.pathname))
   await page.getByRole("link", { name: "Reader" }).click()
-  await library.getByRole("button", { name: /^Remove Pasted over/ }).click()
-  await library.getByRole("button", { name: "Remove", exact: true }).click()
+  await remove(page, "Pasted over")
   await page.waitForFunction(
     () => document.querySelectorAll('ul[aria-label="Texts"] li').length === 1
   )

@@ -54,6 +54,12 @@ export const shortcuts = {
   newText: { keys: ["N"], aria: "N" },
   library: { keys: ["L"], aria: "L" },
   openFile: { keys: ["O"], aria: "O" },
+  // In the library.
+  newFolder: { keys: ["⇧", "N"], aria: "Shift+N" },
+  select: { keys: ["X"], aria: "X" },
+  selectAll: { keys: [modifier.label, "A"], aria: `${modifier.aria}+A` },
+  move: { keys: ["M"], aria: "M" },
+  remove: { keys: [isApple ? "⌫" : "Del"], aria: "Delete Backspace" },
   pages: { keys: ["G"], aria: "G" },
   voices: { keys: ["V"], aria: "V" },
   settings: { keys: ["S"], aria: "S" },

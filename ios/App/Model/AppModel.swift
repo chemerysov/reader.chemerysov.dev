@@ -8,6 +8,8 @@ import UIKit
 
 /// A screen on top of the library.
 enum Route: Hashable {
+    /// A folder of the library, by its number.
+    case folder(Int)
     case text
     case settings
     case about
@@ -46,6 +48,7 @@ final class AppModel {
     var path: [Route] = []
     /// The kept texts, the latest first, or nil until they are listed.
     private(set) var entries: [Entry]?
+    private(set) var folders: [Folder] = []
     /// Megabytes of each model kept on this device.
     private(set) var keptModels: [ModelID: Double] = [:]
 
@@ -74,6 +77,8 @@ final class AppModel {
     var following = true
     /// A file is being opened, or why the last one could not be.
     private(set) var opening = false
+    /// How many of the files being added are in the library.
+    private(set) var adding: (done: Int, of: Int)?
     var problem: String?
     /// A reading of a PDF was asked for, and its page is still being made
     /// into text.
@@ -125,10 +130,10 @@ final class AppModel {
         keptModels = store.keptModels()
         watch()
         Task { await refresh() }
-        // The checks hand the app a file as it starts, since nothing else
-        // can pick one in a simulator.
-        if let file = arguments.string(forKey: "ReaderOpen") {
-            openFile(URL(filePath: file))
+        // The checks hand the app files as it starts, with a line end between
+        // them, since nothing else can pick one in a simulator.
+        if let files = arguments.string(forKey: "ReaderOpen") {
+            openFiles(files.split(separator: "\n").map { URL(filePath: String($0)) })
         }
     }
 
@@ -190,7 +195,58 @@ final class AppModel {
     }
 
     func refresh() async {
-        entries = await library.list()
+        let all = await library.all()
+        folders = all.folders
+        entries = all.entries
+    }
+
+    // MARK: Folders
+
+    /// The folders gone into, under whatever is open on top of them.
+    private var shelf: [Route] {
+        Array(path.prefix { if case .folder = $0 { true } else { false } })
+    }
+
+    /// The folder in sight, or under what is open: what is new goes in it.
+    private var currentFolder: Int? {
+        if case let .folder(id) = shelf.last { return id }
+        return nil
+    }
+
+    /// Shows the text that is open, over the folder it was opened from.
+    func showText() { path = shelf + [.text] }
+
+    /// Shows the library where the reader was in it.
+    func showLibrary() { path = shelf }
+
+    func addFolder(_ name: String, in parent: Int?) {
+        Task {
+            _ = await library.addFolder(name, in: parent)
+            await refresh()
+        }
+    }
+
+    func renameFolder(_ id: Int, _ name: String) {
+        Task {
+            await library.renameFolder(id, name)
+            await refresh()
+        }
+    }
+
+    func move(_ items: Items, to folder: Int?) {
+        Task {
+            await library.move(items, to: folder)
+            await refresh()
+        }
+    }
+
+    /// Moves texts and folders to a folder made for them.
+    func move(_ items: Items, toNew name: String, in parent: Int?) {
+        Task {
+            let made = await library.addFolder(name, in: parent)
+            await library.move(items, to: made)
+            await refresh()
+        }
     }
 
     // MARK: What is open
@@ -267,7 +323,7 @@ final class AppModel {
     /// Shows another text in the reader.
     func show(_ next: String, _ id: Int?, _ place: Int) {
         put(next, id, place)
-        path = [.text]
+        showText()
     }
 
     func newText() {
@@ -277,7 +333,7 @@ final class AppModel {
     /// Opens a kept text, which also lists it first in the library.
     func open(_ id: Int) {
         if id == entry, hasText {
-            path = [.text]
+            showText()
             return
         }
         opening = true
@@ -288,7 +344,7 @@ final class AppModel {
             case let .text(text, position):
                 put(text, id, position)
                 pictures = library.pictures(of: id)
-                path = [.text]
+                showText()
             case let .pdf(file, title, position):
                 do {
                     let opened = try await Task.detached { try PdfFile(url: file) }.value
@@ -302,14 +358,14 @@ final class AppModel {
                         await refresh()
                     }
                     putPdf(opened, title, id, position)
-                    path = [.text]
+                    showText()
                 } catch {
-                    problem = (error as? PdfError)?.message ?? "This file could not be opened."
+                    problem = Self.problem(of: error)
                 }
             case let .book(sections, title, position):
                 putBook(sections, title, id, position)
                 pictures = library.pictures(of: id)
-                path = [.text]
+                showText()
             case nil:
                 // A text that is gone.
                 break
@@ -400,40 +456,129 @@ final class AppModel {
                     let id =
                         settings.settings.keepTexts
                         ? try? await library.keepBook(
-                            title: title, author: author, sections: sections, pictures: hasPictures ? drawn : nil)
+                            title: title, author: author, sections: sections, pictures: hasPictures ? drawn : nil,
+                            folder: currentFolder)
                         : nil
                     putBook(sections, title, id, 0)
                     pictures = id.map { library.pictures(of: $0) } ?? (hasPictures ? drawn : nil)
-                    path = [.text]
+                    showText()
                     await refresh()
                 case .pdf:
                     try await openPdf(file)
                 case .picture:
                     guard let made = await Task.detached(operation: { self.pictured(file) }).value else {
-                        throw ImportError(message: "This kind of picture cannot be shown.")
+                        throw Self.unshown
                     }
                     try await openPdf(made)
                 }
             } catch {
                 try? FileManager.default.removeItem(at: folder)
-                problem =
-                    (error as? PdfError)?.message ?? (error as? ImportError)?.message
-                    ?? "This file could not be opened."
-                path = []
+                problem = Self.problem(of: error)
+                showLibrary()
             }
         }
+    }
+
+    // Files on their way to the library, each with the folder it goes in.
+    @ObservationIgnored private var waitingFiles: [(file: URL, folder: Int?)] = []
+
+    /// Opens one file, or adds several to the folder in sight.
+    func openFiles(_ picked: [URL]) {
+        if picked.count > 1 {
+            addFiles(picked)
+        } else if let file = picked.first {
+            openFile(file)
+        }
+    }
+
+    /// Adds files to the library, one after another, without opening them.
+    private func addFiles(_ picked: [URL]) {
+        // The last first, so that the library, which lists the latest first,
+        // has them in the order they were picked.
+        waitingFiles += picked.reversed().map { ($0, currentFolder) }
+        showLibrary()
+        if let adding {
+            self.adding = (adding.done, adding.of + picked.count)
+            return
+        }
+        adding = (0, picked.count)
+        problem = nil
+        Task {
+            while !waitingFiles.isEmpty {
+                let (file, folder) = waitingFiles.removeFirst()
+                do {
+                    try await add(file, to: folder)
+                } catch {
+                    let line = "\(file.lastPathComponent): \(Self.problem(of: error))"
+                    problem = problem.map { "\($0)\n\(line)" } ?? line
+                }
+                adding = adding.map { ($0.done + 1, $0.of) }
+                await refresh()
+            }
+            adding = nil
+        }
+    }
+
+    // Adds one file, by the steps that open one.
+    private func add(_ picked: URL, to folder: Int?) async throws {
+        guard let file = await fetched(picked) else { throw ImportError.unreadable }
+        let own = file.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: own) }
+        let name = file.lastPathComponent
+        let drawn = URL.temporaryDirectory.appending(path: "pictures-\(UUID().uuidString)")
+        let opened: Opened =
+            isPdf(file)
+            ? .pdf
+            : try await Task.detached {
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
+                    throw ImportError.unreadable
+                }
+                return try Importer.open(data, name: name, pictures: drawn)
+            }.value
+        switch opened {
+        case let .text(text):
+            _ = await library.keepText(nil, text, pictures: drawn, folder: folder)
+        case let .book(title, author, _, sections):
+            _ = try await library.keepBook(
+                title: title, author: author, sections: sections, pictures: drawn, folder: folder)
+        case .pdf:
+            try await keepPdf(file, folder)
+        case .picture:
+            guard let made = await Task.detached(operation: { self.pictured(file) }).value else {
+                throw Self.unshown
+            }
+            try await keepPdf(made, folder)
+        }
+    }
+
+    // Keeps a PDF under the title its file gives, or its file's own name.
+    @discardableResult
+    private func keepPdf(_ file: URL, _ folder: Int?) async throws -> Int {
+        let probe = try await Task.detached { try PdfFile(url: file) }.value
+        return try await library.keepPdf(file, title: title(of: probe, at: file), pages: probe.pages, folder: folder)
+    }
+
+    private func title(of pdf: PdfFile, at file: URL) -> String {
+        let name = file.deletingPathExtension().lastPathComponent
+        return pdf.title ?? (name.isEmpty ? "Untitled" : name)
+    }
+
+    private static let unshown = ImportError(message: "This kind of picture cannot be shown.")
+
+    /// Why a file could not be opened, in words for the reader.
+    private static func problem(of error: any Error) -> String {
+        (error as? PdfError)?.message ?? (error as? ImportError)?.message ?? "This file could not be opened."
     }
 
     // Opens a PDF from a copy that is the app's own, and keeps it.
     private func openPdf(_ file: URL) async throws {
         let folder = file.deletingLastPathComponent()
         let probe = try await Task.detached { try PdfFile(url: file) }.value
-        let name = file.deletingPathExtension().lastPathComponent
-        let title = probe.title ?? (name.isEmpty ? "Untitled" : name)
+        let title = title(of: probe, at: file)
         if settings.settings.keepTexts {
             // Kept first, so that its pages are kept with it as they are
             // read, and opened from the library's own copy.
-            let id = try await library.keepPdf(file, title: title, pages: probe.pages)
+            let id = try await library.keepPdf(file, title: title, pages: probe.pages, folder: currentFolder)
             try? FileManager.default.removeItem(at: folder)
             if case let .pdf(kept, _, _) = await library.open(id) {
                 let opened = try await Task.detached { try PdfFile(url: kept) }.value
@@ -444,15 +589,15 @@ final class AppModel {
             // clears what apps leave behind.
             putPdf(probe, title, nil, 0)
         }
-        path = [.text]
+        showText()
         await refresh()
     }
 
-    func remove(_ id: Int) {
+    func remove(_ items: Items) {
         Task {
-            await library.remove(id)
+            let removed = await library.remove(items)
             // The open entry was removed from the library.
-            if id == entry { put("", nil, 0) }
+            if let entry, removed.contains(entry) { put("", nil, 0) }
             await refresh()
         }
     }
@@ -461,6 +606,8 @@ final class AppModel {
         Task {
             await library.removeAll()
             put("", nil, 0)
+            // The folders under the settings are gone.
+            path.removeAll { if case .folder = $0 { true } else { false } }
             await refresh()
         }
     }
@@ -501,7 +648,7 @@ final class AppModel {
             await before?.value
             // Not if another text was opened meanwhile.
             guard puts == during else { return }
-            let id = await library.keepText(entry, typed, pictures: unkept)
+            let id = await library.keepText(entry, typed, pictures: unkept, folder: currentFolder)
             if puts == during {
                 entry = id
                 // Its pictures are the library's now.

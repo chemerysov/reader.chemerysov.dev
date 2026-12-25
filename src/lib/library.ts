@@ -1,5 +1,5 @@
 // The texts kept in this browser, in IndexedDB: what the reader pasted or
-// opened, and how far each was read. A PDF is kept as its file, with what
+// opened, in which folder, and how far each was read. A PDF is kept as its file, with what
 // Reader has made of each of its pages so far; a book as its sections. The
 // pictures of a text or a book are kept beside it, each under the name its
 // Markdown gives.
@@ -8,6 +8,7 @@ import { Dexie, liveQuery, type Table } from "dexie"
 import { useEffect, useState } from "react"
 
 import type { Section } from "@/import"
+import { canMove, type Folder, freeName, pathTo, within } from "@/lib/folders"
 import { givenTitle, nameOfFile } from "@/pdf/title"
 import type { PageAnalysis } from "@/pdf/types"
 
@@ -27,6 +28,8 @@ export type Entry = {
    *  many parts its contents list. */
   kind?: "pdf" | "book"
   pages?: number
+  /** The folder it is in; at the library's top without one. */
+  folder?: number | null
 }
 
 type Body = {
@@ -53,6 +56,7 @@ export type PictureFiles = Map<string, Blob>
 
 class Library extends Dexie {
   entries!: Table<Entry, number, Omit<Entry, "id">>
+  folders!: Table<Folder, number, Omit<Folder, "id">>
   bodies!: Table<Body, number>
   files!: Table<KeptFile, number>
   pages!: Table<KeptPage, [number, number]>
@@ -65,6 +69,7 @@ class Library extends Dexie {
     this.version(2).stores({ files: "id", pages: "[id+page], id" })
     this.version(3).stores({ books: "id" })
     this.version(4).stores({ pictures: "[id+name], id" })
+    this.version(5).stores({ folders: "++id" })
   }
 }
 
@@ -129,16 +134,24 @@ function describe(text: string) {
   }
 }
 
-/** Keeps a text, as a new entry or in place of the entry `id`. */
+/** The folder something new goes in: the one named, unless it is gone. */
+const stillThere = async (folder: number | null) =>
+  folder !== null && (await library.folders.get(folder)) !== undefined
+    ? folder
+    : null
+
+/** Keeps a text, as a new entry in a folder or in place of the entry `id`. */
 export async function keepText(
   id: number | null,
-  text: string
+  text: string,
+  folder: number | null
 ): Promise<number> {
   const now = Date.now()
   return library.transaction(
     "rw",
     library.entries,
     library.bodies,
+    library.folders,
     async () => {
       const before = id === null ? undefined : await library.entries.get(id)
       if (id === null || before === undefined) {
@@ -147,6 +160,7 @@ export async function keepText(
           created: now,
           updated: now,
           progress: 0,
+          folder: await stillThere(folder),
         })
         await library.bodies.put({ id: created, text, position: 0 })
         return created
@@ -168,11 +182,12 @@ export async function keepText(
   )
 }
 
-/** Keeps a PDF as a new entry, named `title`. */
+/** Keeps a PDF as a new entry, named `title`, in a folder. */
 export async function keepPdf(
   file: Blob,
   title: string,
-  pages: number
+  pages: number,
+  folder: number | null
 ): Promise<number> {
   const now = Date.now()
   return library.transaction(
@@ -180,6 +195,7 @@ export async function keepPdf(
     library.entries,
     library.bodies,
     library.files,
+    library.folders,
     async () => {
       const id = await library.entries.add({
         title: title.slice(0, TITLE_LENGTH),
@@ -190,6 +206,7 @@ export async function keepPdf(
         progress: 0,
         kind: "pdf",
         pages,
+        folder: await stillThere(folder),
       })
       await library.bodies.put({ id, text: "", position: 0 })
       await library.files.put({ id, file })
@@ -244,12 +261,13 @@ export async function keptPicture(
   return (await library.pictures.get([id, name]))?.picture ?? null
 }
 
-/** Keeps a book as a new entry, with its pictures. */
+/** Keeps a book as a new entry in a folder, with its pictures. */
 export async function keepBook(
   title: string,
   author: string | null,
   sections: Section[],
-  pictures: PictureFiles
+  pictures: PictureFiles,
+  folder: number | null
 ): Promise<number> {
   const now = Date.now()
   return library.transaction(
@@ -258,6 +276,7 @@ export async function keepBook(
     library.bodies,
     library.books,
     library.pictures,
+    library.folders,
     async () => {
       const id = await library.entries.add({
         title: title.slice(0, TITLE_LENGTH),
@@ -268,6 +287,7 @@ export async function keepBook(
         progress: 0,
         kind: "book",
         pages: sections.filter((section) => !section.continued).length,
+        folder: await stillThere(folder),
       })
       await library.bodies.put({ id, text: "", position: 0 })
       await library.books.put({ id, sections })
@@ -365,6 +385,62 @@ export async function keepPosition(
   })
 }
 
+/** Makes a folder in another, or at the top. */
+export async function addFolder(
+  name: string,
+  parent: number | null
+): Promise<number> {
+  return library.transaction("rw", library.folders, async () =>
+    library.folders.add({
+      name: freeName(await library.folders.toArray(), parent, name),
+      parent,
+      created: Date.now(),
+    })
+  )
+}
+
+export async function renameFolder(id: number, name: string) {
+  await library.transaction("rw", library.folders, async () => {
+    const folders = await library.folders.toArray()
+    const parent = folders.find((folder) => folder.id === id)?.parent ?? null
+    await library.folders.update(id, {
+      name: freeName(folders, parent, name, id),
+    })
+  })
+}
+
+/** Texts and folders of the library, by their numbers. */
+export type Items = { entries: number[]; folders: number[] }
+
+/** Puts texts and folders in a folder, or at the top. */
+export async function moveItems(items: Items, to: number | null) {
+  await library.transaction(
+    "rw",
+    library.entries,
+    library.folders,
+    async () => {
+      if ((await stillThere(to)) !== to) {
+        return
+      }
+      await library.entries
+        .where("id")
+        .anyOf(items.entries)
+        .modify({ folder: to })
+      for (const id of items.folders) {
+        // One after another, since each takes a name there.
+        // oxlint-disable-next-line no-await-in-loop
+        const folders = await library.folders.toArray()
+        const moved = folders.find((folder) => folder.id === id)
+        if (moved !== undefined && canMove(folders, id, to)) {
+          const name = freeName(folders, to, moved.name, id)
+          // oxlint-disable-next-line no-await-in-loop
+          await library.folders.update(id, { parent: to, name })
+        }
+      }
+    }
+  )
+}
+
 const ALL = [
   "entries",
   "bodies",
@@ -372,16 +448,32 @@ const ALL = [
   "pages",
   "books",
   "pictures",
+  "folders",
 ] as const
 
-export async function removeText(id: number) {
-  await library.transaction("rw", [...ALL], async () => {
-    await library.entries.delete(id)
-    await library.bodies.delete(id)
-    await library.files.delete(id)
-    await library.pages.where("id").equals(id).delete()
-    await library.books.delete(id)
-    await library.pictures.where("id").equals(id).delete()
+/** Removes texts, and folders with everything in them. Returns the numbers
+ *  of the texts removed. */
+export async function removeItems(items: Items): Promise<number[]> {
+  return library.transaction("rw", [...ALL], async () => {
+    const all = await library.folders.toArray()
+    const folders = new Set(items.folders.flatMap((id) => [...within(all, id)]))
+    const ids = await library.entries
+      .filter(
+        (entry) =>
+          items.entries.includes(entry.id) ||
+          (entry.folder != null && folders.has(entry.folder))
+      )
+      .primaryKeys()
+    await Promise.all([
+      library.folders.bulkDelete([...folders]),
+      library.entries.bulkDelete(ids),
+      library.bodies.bulkDelete(ids),
+      library.files.bulkDelete(ids),
+      library.books.bulkDelete(ids),
+      library.pages.where("id").anyOf(ids).delete(),
+      library.pictures.where("id").anyOf(ids).delete(),
+    ])
+    return ids
   })
 }
 
@@ -399,12 +491,15 @@ export async function exportTexts(): Promise<string> {
     (await library.entries.orderBy("updated").reverse().toArray()).filter(
       (entry) => entry.kind !== "pdf"
     )
+  const folders = await library.folders.toArray()
   const ids = entries.map((entry) => entry.id)
   const bodies = await library.bodies.bulkGet(ids)
   const books = await library.books.bulkGet(ids)
   return JSON.stringify(
     entries.map((entry, i) => ({
       title: entry.title,
+      // The folder it is in, after those that one is in.
+      folder: pathTo(folders, entry.folder ?? null).map(({ name }) => name),
       created: new Date(entry.created).toISOString(),
       updated: new Date(entry.updated).toISOString(),
       text:
@@ -417,20 +512,41 @@ export async function exportTexts(): Promise<string> {
   )
 }
 
-/** The kept texts, the latest first, and again whenever they change. */
-export function useEntries(): Entry[] | null {
-  const [entries, setEntries] = useState<Entry[] | null>(null)
+/** What a query of the library finds, and again whenever that changes; null
+ *  until it is known. */
+function useLive<T>(query: () => Promise<T>, none: T): T | null {
+  const [found, setFound] = useState<T | null>(null)
   useEffect(() => {
     void named()
-    const subscription = liveQuery(() =>
-      // oxlint-disable-next-line unicorn/no-array-reverse -- Dexie's own, of a query.
-      library.entries.orderBy("updated").reverse().toArray()
-    ).subscribe({
-      next: setEntries,
+    const subscription = liveQuery(query).subscribe({
+      next: setFound,
       // A browser that keeps no database has no library.
-      error: () => setEntries([]),
+      error: () => setFound(none),
     })
     return () => subscription.unsubscribe()
-  }, [])
-  return entries
+  }, [query, none])
+  return found
 }
+
+const NO_ENTRIES: Entry[] = []
+const listEntries = () =>
+  // oxlint-disable-next-line unicorn/no-array-reverse -- Dexie's own, of a query.
+  library.entries.orderBy("updated").reverse().toArray()
+
+/** The kept texts, the latest first. */
+export const useEntries = () => useLive(listEntries, NO_ENTRIES)
+
+const NO_FOLDERS: Folder[] = []
+const listFolders = () => library.folders.toArray()
+
+export const useFolders = () => useLive(listFolders, NO_FOLDERS)
+
+const NOTHING = { entries: NO_ENTRIES, folders: NO_FOLDERS }
+const listAll = () =>
+  library.transaction("r", library.entries, library.folders, async () => ({
+    entries: await listEntries(),
+    folders: await listFolders(),
+  }))
+
+/** The kept texts, the latest first, and their folders, as of one moment. */
+export const useLibrary = () => useLive(listAll, NOTHING)

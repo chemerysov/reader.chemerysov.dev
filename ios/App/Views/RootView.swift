@@ -14,9 +14,10 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         NavigationStack(path: $model.path) {
-            LibraryView()
+            LibraryView(folder: nil)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
+                    case let .folder(id): LibraryView(folder: id)
                     case .text: ReaderScreen()
                     case .settings: SettingsView()
                     case .about: AboutView()
@@ -33,7 +34,12 @@ struct RootView: View {
         .background {
             Group {
                 Button("New text") { model.newText() }.keyboardShortcut("n", modifiers: [])
-                Button("Library") { model.path = model.path.isEmpty && model.hasText ? [.text] : [] }
+                Button("Library") {
+                    switch model.path.last {
+                    case nil, .folder: if model.hasText { model.showText() }
+                    default: model.showLibrary()
+                    }
+                }
                     .keyboardShortcut("l", modifiers: [])
                 Button("Voices") { model.voices = .init() }.keyboardShortcut("v", modifiers: [])
                 Button("Settings") {

@@ -131,7 +131,13 @@ const count = async () =>
   )
 const at = await count()
 await page.keyboard.press("ArrowRight")
-await page.waitForTimeout(200)
+// The bar counts again once the sentence stepped to is ready to be heard.
+await page.waitForFunction(
+  () =>
+    /Sentence \d+ of/.test(document.querySelector("main output")?.textContent),
+  null,
+  { timeout: 60_000 }
+)
 check(
   (await count()) === at + 1,
   "the arrows step right after a button is pressed"

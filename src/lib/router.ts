@@ -1,16 +1,19 @@
 // The app's views, each with an address of its own under /app/: the library
-// at /app/ itself, every kept text at /app/text/ and its number, a text not
-// kept yet at /app/new, and the settings.
+// at /app/ itself, a folder of it at /app/folder/ and its number, every kept
+// text at /app/text/ and its number, a text not kept yet at /app/new, and the
+// settings.
 
 import { useMemo, useSyncExternalStore } from "react"
 
 export type Route =
-  | { view: "library" }
+  /** The library, open on a folder or, with none, at its top. */
+  | { view: "library"; folder: number | null }
   /** A kept text, or with no `id` one that is not kept yet. */
   | { view: "text"; id: number | null }
   | { view: "settings" }
 
 const LIBRARY = "/app/"
+const FOLDER = "/app/folder/"
 const NEW = "/app/new"
 const TEXT = "/app/text/"
 const SETTINGS = "/app/settings"
@@ -19,7 +22,10 @@ export function hrefOf(route: Route): string {
   if (route.view === "text") {
     return route.id === null ? NEW : `${TEXT}${route.id}`
   }
-  return route.view === "settings" ? SETTINGS : LIBRARY
+  if (route.view === "settings") {
+    return SETTINGS
+  }
+  return route.folder === null ? LIBRARY : `${FOLDER}${route.folder}`
 }
 
 /** The view an address shows; one that names nothing shows the library. */
@@ -31,10 +37,10 @@ export function routeOf(pathname: string): Route {
   if (path === NEW) {
     return { view: "text", id: null }
   }
-  const id = /^\/app\/text\/([1-9]\d*)$/.exec(path)?.[1]
-  return id === undefined
-    ? { view: "library" }
-    : { view: "text", id: Number(id) }
+  const [, kind, id] = /^\/app\/(text|folder)\/([1-9]\d*)$/.exec(path) ?? []
+  return kind === "text"
+    ? { view: "text", id: Number(id) }
+    : { view: "library", folder: kind === "folder" ? Number(id) : null }
 }
 
 const listeners = new Set<() => void>()

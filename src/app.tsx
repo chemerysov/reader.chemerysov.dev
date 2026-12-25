@@ -5,7 +5,6 @@ import {
   Check,
   LoaderCircle,
   Pencil,
-  Plus,
   Settings as SettingsIcon,
 } from "lucide-react"
 import {
@@ -22,6 +21,7 @@ import {
 import { flushSync } from "react-dom"
 
 import { baseOf as sectionBase, BookDocument, sectionOf } from "@/book/document"
+import { AddMenu } from "@/components/add-menu"
 import { AppearanceMenu } from "@/components/appearance-menu"
 import { ContentsMenu } from "@/components/contents-menu"
 import { Keys } from "@/components/keys"
@@ -55,10 +55,8 @@ import {
   shortcuts,
 } from "@/lib/keyboard"
 import type { Section } from "@/import"
-import { OpeningError, openDocument, picturesOf } from "@/import/opening"
+import { keepTaken, problemOf, takeFile } from "@/lib/files"
 import {
-  keepBook,
-  keepPdf,
   keepPictures,
   keepPosition,
   keepText,
@@ -67,6 +65,7 @@ import {
   openText,
   titleOf,
   touch,
+  useFolders,
 } from "@/lib/library"
 import { Pictures, type PictureSource } from "@/lib/pictures"
 import { partedText } from "@/lib/read-text"
@@ -75,9 +74,7 @@ import type { Span } from "@/lib/segments"
 import { type Settings, useSettings } from "@/lib/settings"
 import { pageZooms, textSizes, zoomed } from "@/lib/text-size"
 import { PdfDocument } from "@/pdf/document"
-import { openPdf, type Pdf, PdfError } from "@/pdf/engine"
-import { isPicture, pictureAsPdf } from "@/pdf/picture"
-import { nameOfFile } from "@/pdf/title"
+import { openPdf, type Pdf } from "@/pdf/engine"
 import { baseOf, pageOf, type Reads } from "@/pdf/types"
 import { usesLayoutModel, useVision, vision } from "@/pdf/vision"
 import type { Language } from "@/speech/languages"
@@ -107,14 +104,6 @@ const readsOf = (chosen: Settings): Reads => ({
   marks: chosen.readMarks,
 })
 
-/** Whether a file is a PDF, by how it starts when its name does not say. */
-async function isPdf(file: File): Promise<boolean> {
-  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
-    return true
-  }
-  return (await file.slice(0, 5).text()) === "%PDF-"
-}
-
 const NEVER = () => () => undefined
 
 /** Opens a kept text, which also lists it first in the library. */
@@ -141,9 +130,17 @@ export function App() {
   const [section, setSection] = useState(0)
   const [pageZoom, setPageZoom] = useState(pageZooms.saved)
   const [pagesOpen, setPagesOpen] = useState(false)
-  // A file is being opened, or why the last one could not be.
+  // The folder of the library in sight, or the one last seen from another
+  // view: the way back leads there, and what is new goes in it.
+  const [folder, setFolder] = useState<number | null>(null)
+  if (route.view === "library" && route.folder !== folder) {
+    setFolder(route.folder)
+  }
+  const shelf: Route = { view: "library", folder }
+  const folders = useFolders()
+  // A file is being opened, or why the last ones could not be.
   const [opening, setOpening] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problems, setProblems] = useState<string[]>([])
   // The entry of the library the text is kept as, once it is. Also at hand
   // at once, for what happens before the page is drawn again.
   const [entry, setEntryState] = useState<number | null>(null)
@@ -208,6 +205,8 @@ export function App() {
   const pdfView = useRef<HTMLDivElement>(null)
   const pdfHandle = useRef<PdfHandle>(null)
   const libraryHandle = useRef<LibraryHandle>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const pickFiles = () => picker.current?.click()
   // How many times another text was put in the reader.
   const puts = useRef(0)
   // The PDF that is open, at hand for whatever closes it.
@@ -266,7 +265,7 @@ export function App() {
     setEntry(id)
     setPosition(place)
     setDismissed(null)
-    setProblem(null)
+    setProblems([])
     focusShown.current = true
     setEditing(next.trim() === "")
   }
@@ -344,7 +343,7 @@ export function App() {
       .catch(() => {
         if (kept.current === id) {
           put("", null, 0)
-          navigate({ view: "library" }, true)
+          navigate(shelf, true)
         }
       })
       .finally(() => setOpening(false))
@@ -362,7 +361,7 @@ export function App() {
   const keep = useEffectEvent((typed: string) => {
     const during = puts.current
     keeping.current = keeping.current
-      .then(() => keepText(kept.current, typed))
+      .then(() => keepText(kept.current, typed, folder))
       .then(async (id) => {
         // Not if another text was opened meanwhile.
         if (puts.current !== during) {
@@ -648,60 +647,99 @@ export function App() {
 
   /** Opens a file the reader picked or dropped, of any kind Reader reads. */
   async function openFile(file: File) {
-    setProblem(null)
+    setProblems([])
     setOpening(true)
     try {
-      // A PDF and a picture are known by their first bytes or their names;
-      // anything else is made into text.
-      const opened =
-        (await isPdf(file)) || isPicture(file) ? null : await openDocument(file)
-      if (opened?.kind === "text") {
-        show(opened.text, null, 0)
-        pictures.current = { files: picturesOf(opened), kept: false }
+      const taken = await takeFile(file)
+      if (taken.kind === "text") {
+        // Kept a moment later, as a text that is typed is.
+        show(taken.text, null, 0)
+        pictures.current = { files: taken.pictures, kept: false }
         return
       }
-      if (opened?.kind === "book") {
-        const files = picturesOf(opened)
-        const id = chosen.keepTexts
-          ? await keepBook(
-              opened.title,
-              opened.author,
-              opened.sections,
-              files
-            ).catch(() => null)
-          : null
-        putBook(opened.sections, opened.title, id, 0)
-        pictures.current = { files, kept: true }
-        navigate({ view: "text", id })
-        return
-      }
-      // A picture of a page is read as a scanned page is.
-      const pictured =
-        opened?.kind === "picture" || (opened === null && !(await isPdf(file)))
-      const source = pictured ? await pictureAsPdf(file) : file
-      const pdfFile = await openPdf(source)
-      const title = pdfFile.title ?? nameOfFile(file.name)
-      // Kept first, so that its pages are kept with it as they are read.
+      // Kept first, so that the pages of a PDF are kept with it as they are
+      // read.
       const id = chosen.keepTexts
-        ? await keepPdf(source, title, pdfFile.pages).catch(() => null)
+        ? await keepTaken(taken, folder).catch(() => null)
         : null
-      await putPdf(pdfFile, title, id, 0)
+      if (taken.kind === "book") {
+        putBook(taken.sections, taken.title, id, 0)
+        pictures.current = { files: taken.pictures, kept: true }
+      } else {
+        await putPdf(taken.pdf, taken.title, id, 0)
+      }
       navigate({ view: "text", id })
     } catch (error) {
-      setProblem(
-        error instanceof PdfError || error instanceof OpeningError
-          ? error.message
-          : "This file could not be opened."
-      )
-      navigate({ view: "library" })
+      setProblems([problemOf(error)])
+      navigate(shelf)
     } finally {
       setOpening(false)
     }
   }
 
+  // Files on their way to the library, one after another, each with the
+  // folder it goes in.
+  const waitingFiles = useRef<{ file: File; into: number | null }[]>([])
+  const [adding, setAdding] = useState<{ done: number; of: number } | null>(
+    null
+  )
+
+  /** Adds files to a folder of the library, without opening them. */
+  async function addFiles(files: File[], into: number | null) {
+    // The last first, so that the library, which lists the latest first, has
+    // them in the order they were picked.
+    // oxlint-disable-next-line unicorn/no-array-reverse -- A copy is turned.
+    const turned = [...files].reverse().map((file) => ({ file, into }))
+    waitingFiles.current.push(...turned)
+    navigate(shelf)
+    if (adding !== null) {
+      setAdding({ ...adding, of: adding.of + files.length })
+      return
+    }
+    setProblems([])
+    setAdding({ done: 0, of: files.length })
+    for (
+      let next = waitingFiles.current.shift();
+      next !== undefined;
+      next = waitingFiles.current.shift()
+    ) {
+      const { file, into: place } = next
+      try {
+        // One at a time, for the memory a long book takes.
+        // oxlint-disable-next-line no-await-in-loop
+        const taken = await takeFile(file)
+        try {
+          // oxlint-disable-next-line no-await-in-loop
+          await keepTaken(taken, place)
+        } finally {
+          if (taken.kind === "pdf") {
+            taken.pdf.close()
+          }
+        }
+      } catch (error) {
+        setProblems((before) => [
+          ...before,
+          `${file.name}: ${problemOf(error)}`,
+        ])
+      }
+      setAdding((now) => now && { ...now, done: now.done + 1 })
+    }
+    setAdding(null)
+  }
+
+  /** Opens one file, or adds several to the folder in sight. */
+  function openFiles(files: File[]) {
+    const [first] = files
+    if (files.length > 1) {
+      void addFiles(files, folder)
+    } else if (first !== undefined) {
+      void openFile(first)
+    }
+  }
+
   /** Back to what is open, or to the library when nothing is. */
   function back() {
-    navigate(hasText ? { view: "text", id: entry } : { view: "library" })
+    navigate(hasText ? { view: "text", id: entry } : shelf)
   }
 
   function zoom(direction: 1 | -1) {
@@ -726,6 +764,10 @@ export function App() {
     // Keys pressed in a dialog or a menu are its own: Escape closes it, and a
     // letter in a menu moves to an item.
     if (inPopup(event.target)) {
+      return
+    }
+    if (libraryHandle.current?.onKey(event) === true) {
+      event.preventDefault()
       return
     }
     if (event.key === "Enter" && hasModifier(event) && here) {
@@ -769,8 +811,8 @@ export function App() {
       action()
     }
     // To a view, or back to the text from it.
-    const visit = (to: "library" | "settings") =>
-      act(() => (route.view === to ? back() : navigate({ view: to })))
+    const visit = (to: Route) =>
+      act(() => (route.view === to.view ? back() : navigate(to)))
     switch (keyOf(event)) {
       case "=":
       case "+":
@@ -792,12 +834,10 @@ export function App() {
         act(() => show("", null, 0))
         return
       case "l":
-        visit("library")
+        visit(shelf)
         return
       case "o":
-        if (route.view === "library") {
-          act(() => libraryHandle.current?.pickFile())
-        }
+        act(pickFiles)
         return
       case "g":
         if ((pdf !== null || book !== null) && here) {
@@ -808,7 +848,7 @@ export function App() {
         act(() => setVoices({ language: null }))
         return
       case "s":
-        visit("settings")
+        visit({ view: "settings" })
         return
     }
   })
@@ -826,8 +866,8 @@ export function App() {
     }
   }
 
-  // A file dropped on the text or on the library is opened; the library's
-  // Open a file does the same for the keyboard.
+  // Files dropped on the text or on the library are opened; Open files does
+  // the same for the keyboard.
   const drop = {
     onDragOver(event: DragEvent) {
       if (event.dataTransfer.types.includes("Files")) {
@@ -835,24 +875,24 @@ export function App() {
       }
     },
     onDrop(event: DragEvent) {
-      const dropped = event.dataTransfer.files[0]
-      if (dropped !== undefined) {
+      const dropped = [...event.dataTransfer.files]
+      if (dropped.length > 0) {
         event.preventDefault()
-        void openFile(dropped)
+        openFiles(dropped)
       }
     },
   }
-  // Text pasted over the library is a new text, and a file pasted there is
+  // Text pasted over the library is a new text, and files pasted there are
   // opened.
   const paste = useEffectEvent((event: ClipboardEvent) => {
     if (route.view !== "library" || isEditable(event.target)) {
       return
     }
-    const file = event.clipboardData?.files[0]
+    const files = [...(event.clipboardData?.files ?? [])]
     const pasted = event.clipboardData?.getData("text/plain") ?? ""
-    if (file !== undefined) {
+    if (files.length > 0) {
       event.preventDefault()
-      void openFile(file)
+      openFiles(files)
     } else if (pasted.trim() !== "") {
       event.preventDefault()
       show(pasted, null, 0)
@@ -882,7 +922,7 @@ export function App() {
   // The tab is named for the view, or for the text that is open.
   const tab =
     route.view === "library"
-      ? "Library"
+      ? (folders?.find((each) => each.id === folder)?.name ?? "Library")
       : route.view === "settings"
         ? "Settings"
         : title
@@ -914,6 +954,9 @@ export function App() {
     pdf !== null && seeing.error !== null && pdf.doc.text(page) === null
       ? "Could not read the page"
       : null
+  // From the library itself, its top; from elsewhere, where one was in it.
+  const home: Route =
+    route.view === "library" ? { view: "library", folder: null } : shelf
   useEffect(() => {
     document.title = tab === null ? "Reader" : `${tab} · Reader`
   }, [tab])
@@ -928,12 +971,12 @@ export function App() {
                 render={
                   // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- The trigger gives it its content.
                   <a
-                    href={hrefOf({ view: "library" })}
+                    href={hrefOf(home)}
                     aria-keyshortcuts={shortcuts.library.aria}
                     aria-current={route.view === "library" ? "page" : undefined}
                     onClick={(event) => {
                       event.preventDefault()
-                      navigate({ view: "library" })
+                      navigate(home)
                     }}
                     className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
                   />
@@ -973,15 +1016,12 @@ export function App() {
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <HeaderButton
-              label="New text"
-              shortcut={shortcuts.newText}
-              // The library has a button of its own for it.
-              hidden={!hasText || route.view === "library"}
-              onClick={() => show("", null, 0)}
-            >
-              <Plus aria-hidden="true" />
-            </HeaderButton>
+            <AddMenu
+              // The library has buttons of its own for it.
+              hidden={route.view === "library"}
+              onNew={() => show("", null, 0)}
+              onPick={pickFiles}
+            />
             {/* Edit and Done editing share a place, kept while the field is
                 empty, so that nothing moves. */}
             {pdf !== null ? (
@@ -1060,12 +1100,18 @@ export function App() {
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
           <main className="min-h-0 flex-1" {...drop}>
             <LibraryPage
+              folder={route.folder}
               current={entry}
               onOpen={openKept}
+              onFolder={(id, replace) =>
+                navigate({ view: "library", folder: id }, replace)
+              }
               onNew={() => show("", null, 0)}
-              onFile={(file) => void openFile(file)}
+              onPick={pickFiles}
               onRemoved={() => put("", null, 0)}
-              problem={problem}
+              onFiles={(files, into) => void addFiles(files, into)}
+              adding={adding}
+              problems={problems}
               handle={libraryHandle}
             />
           </main>
@@ -1251,6 +1297,20 @@ export function App() {
           </nav>
         </footer>
       </div>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        // Any file: a list of kinds would keep some systems from offering
+        // the ones they have no name for, such as a book.
+        hidden
+        onChange={(event) => {
+          const picked = [...(event.target.files ?? [])]
+          // The same files can be picked again.
+          event.target.value = ""
+          openFiles(picked)
+        }}
+      />
       <VoicePicker
         open={voices !== null}
         onOpenChange={(wanted) => {

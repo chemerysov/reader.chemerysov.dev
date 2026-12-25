@@ -10,6 +10,7 @@ import { join } from "node:path"
 
 import { serve } from "../tools/serve.mjs"
 import { fixtures, NOVEL, PAPER } from "./fixtures.mjs"
+import { remove } from "./items.mjs"
 import { open } from "./voices.mjs"
 
 const files = await fixtures()
@@ -425,10 +426,7 @@ const kept = () =>
 await page.keyboard.press("l")
 await page.getByRole("heading", { name: "Library" }).waitFor()
 const had = await kept()
-await library
-  .getByRole("button", { name: new RegExp(`^Remove ${NOVEL.title}`) })
-  .click()
-await library.getByRole("button", { name: "Remove", exact: true }).click()
+await remove(page, NOVEL.title)
 await row.waitFor({ state: "detached" })
 const left = await kept()
 check(

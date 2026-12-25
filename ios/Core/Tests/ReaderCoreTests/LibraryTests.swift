@@ -42,7 +42,7 @@ private func folder() -> URL {
         #expect(position == Pages.base(of: 2) + 3)
         #expect(await again.exportTexts().contains("It goes on."))
 
-        await again.remove(id)
+        await again.remove(Items(entries: [id]))
         #expect(await again.open(id) == nil)
         #expect(!FileManager.default.fileExists(atPath: again.pictures(of: id).path(percentEncoded: false)))
         #expect(!FileManager.default.fileExists(atPath: place.appending(path: "books/\(id).json").path(percentEncoded: false)))
@@ -61,7 +61,7 @@ private func folder() -> URL {
         // A preview shows words, not the marks Markdown puts around them.
         let marked = await library.keepText(nil, "Title\n\n- **Xcode (in the background):** only if needed.\n## Next")
         #expect(await library.entry(marked)?.preview == "Xcode (in the background): only if needed. Next")
-        await library.remove(marked)
+        await library.remove(Items(entries: [marked]))
 
         // How far a text was read stays with it while what was read stays
         // the same, and is forgotten when an edit reaches back into it.
@@ -88,10 +88,90 @@ private func folder() -> URL {
         #expect(exported.contains("\"title\" : \"Another title\""))
         #expect(exported.contains("Another text"))
 
-        await again.remove(first)
+        await again.remove(Items(entries: [first]))
         #expect(await again.open(first) == nil)
         await again.removeAll()
         #expect(await again.list().isEmpty)
+    }
+
+    @Test func keepsFolders() async throws {
+        // A library as it was kept before there were folders.
+        let place = folder()
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try Data(
+            """
+            {"entries":[{"id":1,"title":"Before","preview":"","length":6,"created":1000,"updated":1000,
+            "progress":0.5,"kind":"text","position":3}],"nextId":2}
+            """.utf8
+        ).write(to: place.appending(path: "index.json"))
+        let library = Library(folder: place)
+        let day = Date(timeIntervalSince1970: 86_400)
+        #expect(await library.list().map(\.title) == ["Before"])
+        #expect(await library.entry(1)?.folder == nil)
+
+        let novels = await library.addFolder(" Novels ", in: nil, now: day)
+        let same = await library.addFolder("novels", in: nil, now: day)
+        let russian = await library.addFolder("Russian", in: novels, now: day)
+        var folders = await library.all().folders
+        #expect(folders.directly(in: nil).map(\.name) == ["Novels", "novels 2"])
+        #expect(folders.path(to: russian).map(\.name) == ["Novels", "Russian"])
+        let inside = await library.keepText(nil, "Inside", folder: russian)
+        #expect(await library.entry(inside)?.folder == russian)
+        // An edit leaves a text where it is.
+        _ = await library.keepText(inside, "Inside still", folder: nil)
+        #expect(await library.entry(inside)?.folder == russian)
+        // A folder that is gone holds nothing new.
+        let lost = await library.keepText(nil, "Lost", folder: 99)
+        #expect(await library.entry(lost)?.folder == nil)
+
+        // A folder is not put in itself, nor in one it holds.
+        await library.move(Items(entries: [1], folders: [novels]), to: russian)
+        #expect(await library.entry(1)?.folder == russian)
+        #expect(await library.all().folders.path(to: russian).count == 2)
+        await library.renameFolder(same, "Russian")
+        await library.move(Items(folders: [same]), to: novels)
+        folders = await library.all().folders
+        #expect(folders.directly(in: novels).map(\.name) == ["Russian", "Russian 2"])
+
+        // It is all there for a library opened anew, and the copy names the
+        // folders.
+        let again = Library(folder: place)
+        #expect(await again.all().folders == folders)
+        #expect(await again.exportTexts().contains("\"Russian\""))
+
+        // A folder is removed with everything in it, however deep.
+        #expect(await Set(again.remove(Items(folders: [novels]))) == [1, inside])
+        #expect(await again.all().folders.isEmpty)
+        #expect(await again.list().map(\.id) == [lost])
+        #expect(await again.open(inside) == nil)
+    }
+
+    // The same as the web app's (`src/lib/folders.test.ts`).
+    @Test func ordersFolders() {
+        let make = { (id: Int, name: String, parent: Int?) in
+            Folder(id: id, name: name, parent: parent, created: .distantPast)
+        }
+        let folders = [
+            make(1, "Work", nil), make(2, "Novels", nil), make(3, "Part 10", 2), make(4, "Part 2", 2),
+            make(5, "Drafts", 4),
+        ]
+        #expect(folders.directly(in: 2).map(\.name) == ["Part 2", "Part 10"])
+        #expect(folders.path(to: 5).map(\.name) == ["Novels", "Part 2", "Drafts"])
+        #expect(folders.path(to: nil).isEmpty)
+        #expect([make(1, "A", 2), make(2, "B", 1)].path(to: 1).count == 2)
+        #expect(folders.within(2) == [2, 3, 4, 5])
+        #expect(folders.within(nil).count == 5)
+        #expect(folders.tree().map(\.folder.id) == [2, 4, 5, 3, 1])
+        #expect(folders.tree().map(\.depth) == [0, 1, 2, 1, 0])
+        #expect(folders.freeName("  New   folder ", in: nil) == "New folder")
+        #expect(folders.freeName("novels", in: nil) == "novels 2")
+        #expect((folders + [make(6, "Novels 2", nil)]).freeName("Novels", in: nil) == "Novels 3")
+        #expect(folders.freeName("Novels", in: 2) == "Novels")
+        #expect(folders.freeName("Novels", in: nil, own: 2) == "Novels")
+        #expect(!folders.canMove(2, to: 2))
+        #expect(!folders.canMove(2, to: 5))
+        #expect(folders.canMove(5, to: 1))
+        #expect(folders.canMove(5, to: nil))
     }
 
     @Test func keepsSettings() throws {

@@ -12,6 +12,7 @@ import { join } from "node:path"
 
 import { serve } from "../tools/serve.mjs"
 import { BOOK, fixtures, PAPER, REPORT } from "./fixtures.mjs"
+import { remove } from "./items.mjs"
 import { open } from "./voices.mjs"
 
 const layout = process.env.LAYOUT ?? "model"
@@ -552,7 +553,9 @@ await page.evaluate(
 )
 await page.goto(`${base}/app/`, { waitUntil: "load" })
 await page.getByRole("heading", { name: "Library" }).waitFor()
-await library.getByRole("button", { name: /^Remove quarterly-notes/ }).waitFor()
+await library
+  .getByRole("button", { name: /^Actions for quarterly-notes/ })
+  .waitFor()
 check(
   (await library.getByText("preview.html").count()) === 0,
   "one kept under such a title before is named anew"
@@ -585,10 +588,7 @@ for (const name of [
   "scan",
   PAPER.title,
 ]) {
-  await library
-    .getByRole("button", { name: new RegExp(`^Remove ${name}`) })
-    .click()
-  await library.getByRole("button", { name: "Remove", exact: true }).click()
+  await remove(page, name)
 }
 await page.getByText("Books, documents, web pages").waitFor()
 const after = await keptOf()

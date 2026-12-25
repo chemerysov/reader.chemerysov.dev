@@ -19,6 +19,19 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var pages: Int?
     /// Where in the spoken text the last reading stopped.
     public var position: Int
+    /// The folder it is in; at the library's top without one.
+    public var folder: Int?
+}
+
+/// Texts and folders of the library, by their numbers.
+public struct Items: Equatable, Sendable {
+    public var entries: [Int]
+    public var folders: [Int]
+
+    public init(entries: [Int] = [], folders: [Int] = []) {
+        self.entries = entries
+        self.folders = folders
+    }
 }
 
 /// A kept text, PDF or book, opened.
@@ -28,18 +41,21 @@ public enum Kept: Sendable {
     case book(sections: [BookSection], title: String, position: Int)
 }
 
-/// The texts kept on this device: what the reader pasted or opened, and how
-/// far each was read. A PDF is kept as its file, with what Reader has made
+/// The texts kept on this device: what the reader pasted or opened, in which
+/// folder, and how far each was read. A PDF is kept as its file, with what Reader has made
 /// of each of its pages so far; a book as its sections. All of it is files
 /// in one folder: a list of the entries, a text, a PDF or a book for each,
 /// and a folder of pages for a PDF.
 public actor Library {
     private nonisolated let folder: URL
     private var entries: [Entry]
+    private var folders: [Folder]
     private var nextId: Int
 
     private struct Index: Codable {
         var entries: [Entry]
+        /// None in a library kept before there were folders.
+        var folders: [Folder]?
         var nextId: Int
     }
 
@@ -54,6 +70,7 @@ public actor Library {
             (try? Data(contentsOf: folder.appending(path: "index.json")))
             .flatMap { try? Self.decoder.decode(Index.self, from: $0) }
         entries = index?.entries ?? []
+        folders = index?.folders ?? []
         nextId = index?.nextId ?? 1
     }
 
@@ -69,7 +86,7 @@ public actor Library {
     }()
 
     private func save() {
-        if let data = try? Self.encoder.encode(Index(entries: entries, nextId: nextId)) {
+        if let data = try? Self.encoder.encode(Index(entries: entries, folders: folders, nextId: nextId)) {
             try? data.write(to: folder.appending(path: "index.json"), options: [.atomic])
         }
     }
@@ -143,6 +160,46 @@ public actor Library {
         entries.sorted { $0.updated > $1.updated }
     }
 
+    /// The kept texts, the latest first, and their folders, as of one moment.
+    public func all() -> (entries: [Entry], folders: [Folder]) { (list(), folders) }
+
+    // The folder something new goes in: the one named, unless it is gone.
+    private func stillThere(_ folder: Int?) -> Int? {
+        folders.contains { $0.id == folder } ? folder : nil
+    }
+
+    /// Makes a folder in another, or at the top.
+    public func addFolder(_ name: String, in parent: Int?, now: Date = .now) -> Int {
+        let id = nextId
+        nextId += 1
+        let parent = stillThere(parent)
+        folders.append(
+            Folder(id: id, name: folders.freeName(name, in: parent), parent: parent, created: now))
+        save()
+        return id
+    }
+
+    public func renameFolder(_ id: Int, _ name: String) {
+        guard let index = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[index].name = folders.freeName(name, in: folders[index].parent, own: id)
+        save()
+    }
+
+    /// Puts texts and folders in a folder, or at the top.
+    public func move(_ items: Items, to folder: Int?) {
+        guard stillThere(folder) == folder else { return }
+        for index in entries.indices where items.entries.contains(entries[index].id) {
+            entries[index].folder = folder
+        }
+        // One after another, since each takes a name there.
+        for id in items.folders where folders.canMove(id, to: folder) {
+            guard let index = folders.firstIndex(where: { $0.id == id }) else { continue }
+            folders[index].name = folders.freeName(folders[index].name, in: folder, own: id)
+            folders[index].parent = folder
+        }
+        save()
+    }
+
     public func entry(_ id: Int) -> Entry? {
         entries.first { $0.id == id }
     }
@@ -158,9 +215,11 @@ public actor Library {
         change(id) { $0.title = title.slice(0, Self.titleLength) }
     }
 
-    /// Keeps a text, as a new entry or in place of the entry `id`. A folder
-    /// of the pictures it came with is moved to the library with it.
-    public func keepText(_ id: Int?, _ text: String, pictures: URL? = nil, now: Date = .now) -> Int {
+    /// Keeps a text, as a new entry in a folder or in place of the entry
+    /// `id`. The pictures it came with are moved to the library with it.
+    public func keepText(
+        _ id: Int?, _ text: String, pictures: URL? = nil, folder: Int? = nil, now: Date = .now
+    ) -> Int {
         let described = Self.describe(text)
         guard let id, let before = entry(id) else {
             let created = nextId
@@ -169,7 +228,7 @@ public actor Library {
                 Entry(
                     id: created, title: described.title, preview: described.preview,
                     length: described.length, created: now, updated: now, progress: 0, kind: .text,
-                    pages: nil, position: 0))
+                    pages: nil, position: 0, folder: stillThere(folder)))
             try? text.write(to: textFile(created), atomically: true, encoding: .utf8)
             keepPictures(created, pictures)
             save()
@@ -195,8 +254,11 @@ public actor Library {
         return id
     }
 
-    /// Keeps a PDF as a new entry, named `title`. The file is copied.
-    public func keepPdf(_ file: URL, title: String, pages: Int, now: Date = .now) throws -> Int {
+    /// Keeps a PDF as a new entry, named `title`, in a folder. The file is
+    /// copied.
+    public func keepPdf(
+        _ file: URL, title: String, pages: Int, folder: Int? = nil, now: Date = .now
+    ) throws -> Int {
         let id = nextId
         try FileManager.default.copyItem(at: file, to: pdfFile(id))
         nextId += 1
@@ -204,14 +266,16 @@ public actor Library {
         entries.append(
             Entry(
                 id: id, title: title.slice(0, Self.titleLength), preview: "", length: size, created: now,
-                updated: now, progress: 0, kind: .pdf, pages: pages, position: 0))
+                updated: now, progress: 0, kind: .pdf, pages: pages, position: 0,
+                folder: stillThere(folder)))
         save()
         return id
     }
 
-    /// Keeps a book as a new entry, with the folder of its pictures.
+    /// Keeps a book as a new entry in a folder, with its pictures.
     public func keepBook(
-        title: String, author: String?, sections: [BookSection], pictures: URL? = nil, now: Date = .now
+        title: String, author: String?, sections: [BookSection], pictures: URL? = nil, folder: Int? = nil,
+        now: Date = .now
     ) throws -> Int {
         let id = nextId
         try JSONEncoder().encode(sections).write(to: bookFile(id), options: [.atomic])
@@ -221,7 +285,8 @@ public actor Library {
             Entry(
                 id: id, title: title.slice(0, Self.titleLength), preview: author ?? "",
                 length: sections.reduce(0) { $0 + $1.text.units }, created: now, updated: now, progress: 0,
-                kind: .book, pages: sections.filter { !$0.continued }.count, position: 0))
+                kind: .book, pages: sections.filter { !$0.continued }.count, position: 0,
+                folder: stillThere(folder)))
         save()
         return id
     }
@@ -300,19 +365,28 @@ public actor Library {
         }
     }
 
-    public func remove(_ id: Int) {
-        let files = FileManager.default
-        entries.removeAll { $0.id == id }
-        try? files.removeItem(at: textFile(id))
-        try? files.removeItem(at: pdfFile(id))
-        try? files.removeItem(at: pagesFolder(id))
-        try? files.removeItem(at: bookFile(id))
-        try? files.removeItem(at: pictures(of: id))
+    /// Removes texts, and folders with everything in them. Returns the
+    /// numbers of the texts removed.
+    @discardableResult
+    public func remove(_ items: Items) -> [Int] {
+        let gone = items.folders.reduce(into: Set<Int>()) { $0.formUnion(folders.within($1)) }
+        let removed = entries.filter { entry in
+            items.entries.contains(entry.id) || entry.folder.map(gone.contains) == true
+        }.map(\.id)
+        entries.removeAll { removed.contains($0.id) }
+        folders.removeAll { gone.contains($0.id) }
         save()
+        let files = FileManager.default
+        for id in removed {
+            for kept in [textFile(id), pdfFile(id), pagesFolder(id), bookFile(id), pictures(of: id)] {
+                try? files.removeItem(at: kept)
+            }
+        }
+        return removed
     }
 
     public func removeAll() {
-        for entry in entries { remove(entry.id) }
+        remove(Items(entries: entries.map(\.id), folders: folders.map(\.id)))
     }
 
     /// Every kept text and book, as one file to save. A PDF is its own file
@@ -320,13 +394,15 @@ public actor Library {
     public func exportTexts() -> String {
         struct Exported: Encodable {
             let title: String
+            /// The folder it is in, after those that one is in.
+            let folder: [String]
             let created: Date
             let updated: Date
             let text: String
         }
         let texts = list().filter { $0.kind != .pdf }.map { entry in
             Exported(
-                title: entry.title, created: entry.created, updated: entry.updated,
+                title: entry.title, folder: folders.path(to: entry.folder).map(\.name), created: entry.created, updated: entry.updated,
                 text: entry.kind == .book
                     ? (sections(entry.id) ?? []).map(\.text).joined(separator: "\n\n")
                     : (try? String(contentsOf: textFile(entry.id), encoding: .utf8)) ?? "")

@@ -78,6 +78,10 @@ function canvasMeasure(): Measure {
 // every PDF opened; built with the app, so that it is served as a script.
 let worker: Worker | null = null
 
+// PDF.js opens nothing while its worker is closing a PDF, so the next waits
+// for the last to be closed.
+let closed: Promise<unknown> = Promise.resolve()
+
 const sizeOf = (proxy: PDFPageProxy): PageSize => {
   const { width, height } = proxy.getViewport({ scale: 1 })
   return { width, height }
@@ -173,6 +177,7 @@ export async function openPdf(file: Blob): Promise<Pdf> {
     type: "module",
   })
   pdfjs.GlobalWorkerOptions.workerPort = worker
+  await closed
 
   // The file is read from where the browser keeps it, piece by piece as
   // PDF.js asks, so that a long book is never in memory whole.
@@ -334,7 +339,7 @@ export async function openPdf(file: Blob): Promise<Pdf> {
       return entries.filter((entry) => entry.title !== "")
     },
     close() {
-      void doc.loadingTask.destroy()
+      closed = Promise.allSettled([closed, doc.loadingTask.destroy()])
     },
   }
 }
