@@ -1,13 +1,17 @@
 import {
+  BookOpen,
   FileText,
   Gauge,
+  Globe,
   Highlighter,
   Keyboard,
   Languages as LanguagesIcon,
   LibraryBig,
+  ListFilter,
   type LucideIcon,
   Pause,
   Play,
+  ScanText,
   SkipBack,
   SkipForward,
   Square,
@@ -113,10 +117,9 @@ export function Landing() {
               Up to four times the normal speed, changed while it reads, with
               the pitch kept and no waiting between sentences.
             </Point>
-            <Point icon={FileText} title="Books, documents and PDFs">
-              EPUB, Kindle, Word and saved web pages open as text, a long book
-              chapter by chapter. A PDF is read in the order of its columns, and
-              a scanned page or a photo of one is recognised on your device.
+            <Point icon={ListFilter} title="It knows what to skip">
+              Page numbers, running heads and reference numbers are not read. A
+              table is read row by row, with the names of its columns.
             </Point>
             <Point
               icon={LanguagesIcon}
@@ -126,13 +129,73 @@ export function Landing() {
               you when another voice suits a text better.
             </Point>
             <Point icon={LibraryBig} title="A library that stays with you">
-              Your texts, and how far you got in each, are kept in your browser.
+              Your texts and how far you got in each are kept in your browser,
+              in folders of your own.
             </Point>
             <Point icon={Keyboard} title="Made for long texts">
               Markdown is laid out as a document, every action has a key, and
               the page follows the reading.
             </Point>
           </div>
+        </div>
+      </section>
+
+      <section className="border-t">
+        <div className="mx-auto max-w-5xl px-6 py-14 md:py-20">
+          <div className="grid gap-x-12 gap-y-4 md:grid-cols-[1fr_1.6fr]">
+            <h2 {...said} className={HEADING}>
+              It opens the files you have
+            </h2>
+            <p {...said} className={BODY}>
+              Books, documents, PDFs and saved web pages are opened in your
+              browser and never uploaded. Books locked by their seller,
+              spreadsheets and Pages files cannot be opened.
+            </p>
+          </div>
+          <ul className="mt-10 grid gap-4 md:grid-cols-2">
+            <Format
+              icon={BookOpen}
+              title="Books"
+              kinds={["EPUB", "MOBI", "AZW", "AZW3", "PRC", "FB2"]}
+            >
+              Read chapter by chapter, with the book&rsquo;s own table of
+              contents and its pictures.
+            </Format>
+            <Format
+              icon={ScanText}
+              title="PDFs and scans"
+              kinds={["PDF", "JPG", "PNG", "WebP"]}
+            >
+              Shown as printed and read in the order of the columns. The words
+              of a scanned page, or of a photo of one, are recognised on your
+              device.
+            </Format>
+            <Format
+              icon={FileText}
+              title="Documents"
+              kinds={["DOCX", "DOC", "ODT", "RTF", "PPTX", "ODP"]}
+            >
+              Word, OpenDocument and PowerPoint files are laid out with their
+              headings, lists and tables.
+            </Format>
+            <Format
+              icon={Globe}
+              title="Web pages and plain text"
+              kinds={[
+                "HTML",
+                "MHTML",
+                "WEBARCHIVE",
+                "MD",
+                "TXT",
+                "EML",
+                "SRT",
+                "VTT",
+              ]}
+            >
+              A saved page is cut down to its article. Markdown, emails and
+              subtitles open too.
+            </Format>
+          </ul>
         </div>
       </section>
 
@@ -229,6 +292,44 @@ function Point({
         {children}
       </p>
     </div>
+  )
+}
+
+// A family of files Reader opens, with the endings of their names.
+function Format({
+  icon: Icon,
+  title,
+  kinds,
+  children,
+}: {
+  icon: LucideIcon
+  title: string
+  kinds: string[]
+  children: ReactNode
+}) {
+  return (
+    <li className="flex flex-col gap-2 rounded-xl border bg-card p-5 sm:p-6">
+      <Icon className="mb-1 size-6 text-primary" aria-hidden="true" />
+      <h3 {...said} className="text-lg font-medium">
+        {title}
+      </h3>
+      <p {...said} className="text-foreground/75">
+        {children}
+      </p>
+      <ul
+        aria-label={`Kinds of file: ${title}`}
+        className="mt-auto flex flex-wrap gap-1.5 pt-4"
+      >
+        {kinds.map((kind) => (
+          <li
+            key={kind}
+            className="rounded-md bg-primary/8 px-2 py-0.5 text-sm font-medium text-primary dark:bg-primary/16 dark:text-foreground"
+          >
+            {kind}
+          </li>
+        ))}
+      </ul>
+    </li>
   )
 }
 
