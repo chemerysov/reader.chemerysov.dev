@@ -133,10 +133,13 @@ public struct Preferences: Sendable, Equatable {
     public var choice: VoiceChoice
     /// The language of the texts, or nil to tell it from each text.
     public var language: Language?
+    /// What is shown but not said.
+    public var skips: Skips
 
-    public init(choice: VoiceChoice, language: Language? = nil) {
+    public init(choice: VoiceChoice, language: Language? = nil, skips: Skips = .none) {
         self.choice = choice
         self.language = language
+        self.skips = skips
     }
 }
 

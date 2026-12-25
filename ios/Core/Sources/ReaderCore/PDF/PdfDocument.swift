@@ -27,7 +27,7 @@ public struct PageVision: Sendable {
 public final class PdfDocument {
     // Raised whenever a page would be made into text differently, so that
     // what was kept of it before is made again.
-    private static let version = 1
+    private static let version = 2
     // A page with fewer letters than this written in its file is a picture
     // of a page, and is recognised.
     private static let written = 12

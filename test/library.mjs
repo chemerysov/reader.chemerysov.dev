@@ -79,6 +79,8 @@ check(
   new URL(page.url()).pathname === "/app/",
   "the library is the app's first page"
 )
+// The list is drawn a moment after the heading.
+await library.locator("li").nth(1).waitFor()
 const titles = await library.locator("li > button:first-child").allInnerTexts()
 check(
   titles.length === 2 &&

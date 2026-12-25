@@ -341,7 +341,8 @@ public final class SpeechPlayer {
         if !state.pending, let language = state.language, preferences.language == before.language {
             let catalog = Catalog.shared
             if catalog.voice(for: before.choice, language: language).ref
-                == catalog.voice(for: preferences.choice, language: language).ref
+                == catalog.voice(for: preferences.choice, language: language).ref,
+                before.skips == preferences.skips
             {
                 return
             }

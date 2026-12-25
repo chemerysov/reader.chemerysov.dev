@@ -1,7 +1,8 @@
 // The PDFs the checks read, made here so that none is borrowed: a paper in
 // two columns with a chart, a table, a footnote and running heads; the same
 // paper as pictures of its pages, slightly askew, as a scan is, and that scan
-// with a line of text stamped on it; and a long
+// with a line of text stamped on it; a report whose tables have no rules
+// around their cells, with a chart and numbered sources; and a long
 // book with a table of contents. With them, for the checks of other kinds of
 // file: a novel as an EPUB, long enough to be opened as a book, a picture of
 // a page, and the files of `test/fixtures/import/`. They are made once, with
@@ -17,7 +18,7 @@ import { chromium } from "playwright"
 
 const KEPT = resolve("node_modules/.cache/reader-fixtures")
 // Raised when the fixtures change, so that old ones are made again.
-const VERSION = 7
+const VERSION = 8
 
 /** What the paper says, for the checks to look for. */
 export const PAPER = {
@@ -159,6 +160,113 @@ const paper = `<!doctype html><html lang="en"><meta charset="utf-8">
     <p>[1] ${PAPER.reference}</p>
     <p>[2] Nobody, B. (2025). Another book that does not exist either.</p>
   </div>
+  <div class="number">2</div>
+</div>
+</body></html>`
+
+/** What the report says, for the checks to look for. */
+export const REPORT = {
+  title: "Selling Kits Abroad",
+  opening:
+    "Toy sales in the twelve countries rose in 2025 [7]. Building sets rose faster,",
+  marked: "their sixth year of growth in a row.",
+  rows: [
+    "Rule Product safety [20] What it requires A kit for ages 14 and over is an ordinary product under this rule.",
+    "Relief for a small seller None. The operator can be a paid service",
+    "Rule Consumer rights [36] What it requires Fourteen days to withdraw without a reason",
+    "Rule Guarantee What it requires At least two years Relief for a small seller None",
+  ],
+  caption: "Figure 1. Demand per person in four markets.",
+  chartLabel: "Sweden",
+  after: "Demand is highest in the north, where spending is higher.",
+  account: [
+    "Revenue 2024 £m 389.9 2023 £m 364.3",
+    "Administrative expenses 2024 £m (133.6) 2023 £m (106.3)",
+    "Profit before tax 2024 £m 258.4 2023 £m 259.7",
+  ],
+  pairs: ["Germany A packaging register entry", "Italy A fee for pictures"],
+}
+
+// A report as a browser prints one: tables with no rules but a faint line
+// under each row, their cells running over several lines; a chart of bars;
+// numbers in brackets and raised that point to its sources.
+const report = `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>${REPORT.title}</title><style>
+  @page { size: 8.27in 11.69in; margin: 0; }
+  * { box-sizing: border-box; }
+  html { font-family: Helvetica, Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; }
+  body { margin: 0; }
+  .page { position: relative; width: 8.27in; height: 11.69in; padding: 0.9in;
+    overflow: hidden; page-break-after: always; background: white; }
+  h1 { font-size: 19pt; margin: 0 0 10pt; }
+  h2 { font-size: 13pt; margin: 14pt 0 6pt; }
+  p { margin: 0 0 8pt; }
+  .ref { font-size: 0.78em; color: #777; }
+  sup { font-size: 6.5pt; line-height: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 9pt; line-height: 1.35;
+    margin: 4pt 0 9pt; }
+  th { text-align: left; font-weight: 600; border-bottom: 1pt solid #191919;
+    padding: 4pt 6pt 4pt 0; vertical-align: bottom; }
+  td { border-bottom: 0.5pt solid #d9d9d9; padding: 4pt 6pt 4pt 0; vertical-align: top; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .account td, .account th { border: 0; padding: 1pt 6pt 1pt 0; }
+  .account .gap td { padding-top: 7pt; }
+  .caption { font-size: 9.5pt; margin: 10pt 0 4pt; }
+  svg text { font-size: 8pt; }
+  .number { position: absolute; bottom: 0.45in; right: 0.9in; font-size: 9pt; color: #777; }
+</style><body>
+<div class="page">
+  <h1>${REPORT.title}</h1>
+  <p>${REPORT.opening} ${REPORT.marked}<sup>2</sup> Buyers are no longer mainly
+  children <span class="ref">[9, 10]</span>, and the largest market is the home one.</p>
+  <h2>1. Rules for sellers</h2>
+  <table>
+    <thead><tr><th>Rule</th><th>What it requires</th><th>Relief for a small seller</th></tr></thead>
+    <tbody>
+    <tr><td>Product safety <span class="ref">[20]</span></td><td>A kit for ages 14 and over is an
+      ordinary product under this rule. An operator in the union must be named on the pack,
+      with a postal and an electronic address.</td><td>None. The operator can be a paid service</td></tr>
+    <tr><td>Consumer rights <span class="ref">[36]</span></td><td>Fourteen days to withdraw without a
+      reason</td><td>Goods made to the buyer's order are excluded</td></tr>
+    <tr><td>Guarantee</td><td>At least two years</td><td>None</td></tr>
+    </tbody>
+  </table>
+  <p>Each rule is taken from the act itself and not from a summary of it.</p>
+  <h2>2. Demand</h2>
+  <p class="caption"><b>Figure 1.</b> Demand per person in four markets.</p>
+  <svg viewBox="0 0 460 120" width="6.4in" height="1.67in">
+    <text x="78" y="20" text-anchor="end">Germany</text><rect x="84" y="10" width="192" height="13" fill="#2a78d6"/><text x="282" y="20">96</text>
+    <text x="78" y="42" text-anchor="end">Austria</text><rect x="84" y="32" width="176" height="13" fill="#2a78d6"/><text x="266" y="42">88</text>
+    <text x="78" y="64" text-anchor="end">Sweden</text><rect x="84" y="54" width="164" height="13" fill="#2a78d6"/><text x="254" y="64">82</text>
+    <text x="78" y="86" text-anchor="end">Ireland</text><rect x="84" y="76" width="152" height="13" fill="#2a78d6"/><text x="242" y="86">76</text>
+    <text x="84" y="110" text-anchor="middle">0</text><text x="184" y="110" text-anchor="middle">50</text>
+    <text x="284" y="110" text-anchor="middle">100</text><text x="384" y="110" text-anchor="middle">150</text>
+  </svg>
+  <p style="margin-top: 10pt">${REPORT.after} Low online buying is one more reason to reach
+  the south through places and shops.</p>
+  <div class="number">1</div>
+</div>
+<div class="page">
+  <h2>3. Income statement</h2>
+  <table class="account">
+    <tr><th></th><th class="n">2024<br>£m</th><th class="n">2023<br>£m</th></tr>
+    <tr><td>Revenue</td><td class="n">389.9</td><td class="n">364.3</td></tr>
+    <tr><td>Administrative expenses</td><td class="n">(133.6)</td><td class="n">(106.3)</td></tr>
+    <tr><td>Operating profit</td><td class="n">256.3</td><td class="n">258.0</td></tr>
+    <tr class="gap"><td>Financial income</td><td class="n">2.6</td><td class="n">2.1</td></tr>
+    <tr><td>Financial expenses</td><td class="n">(0.5)</td><td class="n">(0.4)</td></tr>
+    <tr><td>Profit before tax</td><td class="n">258.4</td><td class="n">259.7</td></tr>
+  </table>
+  <p>The figures above are invented, as every figure in this report is.</p>
+  <h2>4. Points of national law</h2>
+  <table>
+    <tr><th>Country</th><th>Point</th></tr>
+    <tr><td>Germany</td><td>A packaging register entry before the first parcel, with no least
+      quantity, and a representative for sellers without a branch in the country.</td></tr>
+    <tr><td>Italy</td><td>A fee for pictures of state-owned heritage, even when copyright has ended.</td></tr>
+    <tr><td>France</td><td>French in offers, packs and instructions.</td></tr>
+  </table>
+  <p>The last sentence of the report closes it.</p>
   <div class="number">2</div>
 </div>
 </body></html>`
@@ -305,6 +413,14 @@ async function make() {
       }
     })
     await page.pdf({ ...pdf, path: join(KEPT, "stamped.pdf") })
+
+    await page.setContent(report, { waitUntil: "load" })
+    await page.pdf({
+      width: "8.27in",
+      height: "11.69in",
+      printBackground: true,
+      path: join(KEPT, "report.pdf"),
+    })
 
     await page.setContent(book(), { waitUntil: "load" })
     await page.pdf({

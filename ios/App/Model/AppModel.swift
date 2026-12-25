@@ -186,7 +186,7 @@ final class AppModel {
     private func readsOf(_ chosen: Settings) -> Reads {
         Reads(
             captions: chosen.readCaptions, footnotes: chosen.readFootnotes, tables: chosen.readTables,
-            references: chosen.readReferences)
+            references: chosen.readReferences, marks: chosen.readMarks)
     }
 
     func refresh() async {

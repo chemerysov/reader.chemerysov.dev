@@ -112,6 +112,31 @@ const cell = (word: Word, dx: number, dy: number) =>
   `${word.text}:${Math.round(word.x / 4) + dx}:${Math.round(word.y / 4) + dy}`
 
 /**
+ * Whether a word with the same letters stands where this one does, among
+ * those seen. The two may be set in fonts of different heights, so their
+ * tops need not agree.
+ */
+function repeats(seen: ReadonlyMap<string, Word[]>, word: Word): boolean {
+  for (const dx of [-1, 0, 1]) {
+    for (const dy of [-1, 0, 1]) {
+      for (const other of seen.get(cell(word, dx, dy)) ?? []) {
+        const shared =
+          Math.min(other.y + other.h, word.y + word.h) -
+          Math.max(other.y, word.y)
+        if (
+          Math.abs(other.x - word.x) < word.size * 0.15 &&
+          Math.abs(other.w - word.w) < word.size * 0.3 &&
+          shared > Math.min(other.h, word.h) * 0.6
+        ) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+/**
  * The words of a page, in the order the file has them. `toPage` is the matrix
  * that takes the file's space to the page as it is shown, its top left corner
  * at the origin.
@@ -126,22 +151,7 @@ export function wordsOf(
   // A letter drawn twice in the same place, as some files make bold type,
   // is one letter.
   const seen = new Map<string, Word[]>()
-  const isRepeat = (word: Word) => {
-    for (const dx of [-1, 0, 1]) {
-      for (const dy of [-1, 0, 1]) {
-        for (const other of seen.get(cell(word, dx, dy)) ?? []) {
-          if (
-            Math.abs(other.x - word.x) < word.size * 0.15 &&
-            Math.abs(other.y - word.y) < word.size * 0.15 &&
-            Math.abs(other.w - word.w) < word.size * 0.3
-          ) {
-            return true
-          }
-        }
-      }
-    }
-    return false
-  }
+  const isRepeat = (word: Word) => repeats(seen, word)
   let last: Piece | null = null
   for (const run of runs) {
     for (const piece of piecesOf(run, styles[run.fontName], toPage, measure)) {
@@ -183,5 +193,15 @@ export function wordsOf(
       last = piece
     }
   }
-  return words
+  // A word drawn twice, letter by letter, as type with an outline around it
+  // is: once is enough.
+  const drawn = new Map<string, Word[]>()
+  return words.filter((word) => {
+    if (repeats(drawn, word)) {
+      return false
+    }
+    const key = cell(word, 0, 0)
+    drawn.set(key, [...(drawn.get(key) ?? []), word])
+    return true
+  })
 }

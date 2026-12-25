@@ -112,6 +112,14 @@ public struct PageRegion: Codable, Equatable, Sendable {
     }
 }
 
+/// A table: its rows from the top, each row's cells from the left, each
+/// cell's lines. A cell with nothing in it has no lines.
+public struct PageTable: Codable, Equatable, Sendable {
+    public var rows: [[[PageLine]]]
+    /// Whether its first row names the columns.
+    public var header: Bool
+}
+
 public struct PageBlock: Codable, Equatable, Sendable {
     public var x: Double
     public var y: Double
@@ -119,14 +127,17 @@ public struct PageBlock: Codable, Equatable, Sendable {
     public var h: Double
     public var kind: PageKind
     public var lines: [PageLine]
+    /// The rows and columns of a table, where they could be told.
+    public var table: PageTable?
 
-    init(_ box: Box, kind: PageKind, lines: [PageLine]) {
+    init(_ box: Box, kind: PageKind, lines: [PageLine], table: PageTable? = nil) {
         x = box.x
         y = box.y
         w = box.w
         h = box.h
         self.kind = kind
         self.lines = lines
+        self.table = table
     }
 }
 
@@ -153,12 +164,15 @@ public struct Reads: Equatable, Sendable {
     public var footnotes: Bool
     public var tables: Bool
     public var references: Bool
+    /// The raised numbers that point to a note or a source.
+    public var marks: Bool
 
-    public init(captions: Bool, footnotes: Bool, tables: Bool, references: Bool) {
+    public init(captions: Bool, footnotes: Bool, tables: Bool, references: Bool, marks: Bool = false) {
         self.captions = captions
         self.footnotes = footnotes
         self.tables = tables
         self.references = references
+        self.marks = marks
     }
 }
 

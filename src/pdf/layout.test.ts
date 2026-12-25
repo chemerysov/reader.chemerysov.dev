@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import { layOut, linesOf } from "./layout"
+import { layOut } from "./layout"
+import { CASES, line, paragraph } from "./layout.cases"
+import { linesOf } from "./lines"
 import { pageText } from "./text"
-import type { Block, Region, Word } from "./types"
+import type { Block, Region } from "./types"
 
 const PAGE = { width: 600, height: 800 }
 const READS = {
@@ -10,23 +12,7 @@ const READS = {
   footnotes: false,
   tables: false,
   references: false,
-}
-
-/** Words set as a line of text, each letter half its size wide. */
-function line(text: string, x: number, y: number, size = 10): Word[] {
-  const words: Word[] = []
-  let at = x
-  for (const word of text.split(" ")) {
-    const w = word.length * size * 0.5
-    words.push({ text: word, x: at, y, w, h: size * 1.1, size })
-    at += w + size * 0.3
-  }
-  return words
-}
-
-/** Lines of text one under another, as a paragraph is set. */
-function paragraph(lines: string[], x: number, y: number, size = 10): Word[] {
-  return lines.flatMap((text, row) => line(text, x, y + row * size * 1.3, size))
+  marks: false,
 }
 
 const said = (blocks: Block[], reads = READS) => pageText(blocks, reads).spoken
@@ -64,6 +50,12 @@ describe("lines", () => {
     expect(only?.words.find((word) => word.text === "shown")?.raised).toBe(
       undefined
     )
+    // As a browser prints one: five sixths of the size, a little higher.
+    const printed = line("made in Vietnam.", 50, 200, 18)
+    printed.push({ text: "1", x: 197, y: 195.8, w: 6, h: 15.75, size: 15 })
+    expect(
+      linesOf(printed)[0]?.words.find((word) => word.text === "1")?.raised
+    ).toBe(true)
   })
 })
 
@@ -184,24 +176,99 @@ describe("layout by geometry", () => {
   })
 
   it("reads a table row by row, and only when asked", () => {
-    const rows = [
-      ["Model", "Top-1", "Top-5"],
-      ["Plain", "28.5", "10.0"],
-      ["Residual", "25.0", "7.8"],
-    ]
-    const blocks = layOut(
-      rows.flatMap((cells, row) =>
-        cells.flatMap((cell, column) =>
-          line(cell, 60 + column * 150, 300 + row * 14)
-        )
-      ),
-      PAGE,
-      null
-    )
+    const blocks = laid("a short table of names and figures")
     expect(blocks.map((block) => block.kind)).toEqual(["table"])
     expect(said(blocks)).toBe("")
-    expect(said(blocks, { ...READS, tables: true })).toBe(
-      "Model Top-1 Top-5 Plain 28.5 10.0 Residual 25.0 7.8"
+    expect(said(blocks, TABLES)).toBe(
+      "Model: Plain; Top-1: 28.5; Top-5: 10.0.\n\nModel: Residual; Top-1: 25.0; Top-5: 7.8."
+    )
+  })
+})
+
+const TABLES = { ...READS, tables: true }
+const laid = (name: string) => {
+  const found = CASES.find((each) => each.name === name)!
+  return layOut(found.words, PAGE, found.regions)
+}
+
+describe("tables", () => {
+  const RULES = [
+    "Rule: Product safety [20]; What it requires: A kit for ages 14 and over is an ordinary product under this rule. An operator must be named on the pack. Relief for a small seller: None. The operator can be a paid service.",
+    "Rule: Consumer rights [36]; What it requires: Fourteen days to withdraw without a reason. Relief for a small seller: Goods made to order are excluded (Article 16(c)).",
+    "Rule: Guarantee; What it requires: At least two years; Relief for a small seller: None.",
+  ]
+
+  it("reads cells that run over lines, with no rule drawn, under their names", () => {
+    const blocks = laid(
+      "a table of wrapped cells without rules, under a heading"
+    )
+    expect(blocks.map((block) => block.kind)).toEqual([
+      "paragraph_title",
+      "table",
+      "text",
+    ])
+    expect(said(blocks, TABLES).split("\n\n")).toEqual([
+      "7.1 Rules for sellers",
+      ...RULES,
+      "Each rule is taken from the act itself and not from a summary of it, which the notes at the end set out.",
+    ])
+  })
+
+  it("finds the rows and columns of a table the layout model told", () => {
+    const blocks = laid("the same table told by the layout model")
+    expect(blocks.map((block) => block.kind)).toEqual([
+      "paragraph_title",
+      "table",
+    ])
+    expect(said(blocks, TABLES).split("\n\n").slice(1)).toEqual(RULES)
+  })
+
+  it("reads each line of an account as a row, under names of two lines", () => {
+    const blocks = laid(
+      "an account, its lines in groups, under names of two lines"
+    )
+    const table = blocks.find((block) => block.kind === "table")?.table
+    expect(table?.header).toBe(true)
+    expect(table?.rows.length).toBe(7)
+    expect(said(blocks, TABLES).split("\n\n").slice(0, 3)).toEqual([
+      "Income statement",
+      "Revenue; 2024 £m: 389.9; 2023 £m: 364.3.",
+      "Administrative expenses; 2024 £m: (133.6); 2023 £m: (106.3).",
+    ])
+  })
+
+  it("keeps apart columns whose names nearly touch", () => {
+    const blocks = laid("names wider than the figures under them")
+    expect(said(blocks, TABLES).split("\n\n")[0]).toBe(
+      "Market: Germany; People, m: 83.5; Spending per person, $000: 33.1; VAT, %: 19."
+    )
+  })
+
+  it("reads two columns as a name and what is said of it", () => {
+    const blocks = laid("a table of two columns")
+    expect(said(blocks, TABLES).split("\n\n")).toEqual([
+      "Country: Point.",
+      "Germany: A packaging register entry before the first parcel, with no least quantity.",
+      "Italy: A fee for pictures of state-owned heritage.",
+      "France: French in offers, packs and instructions.",
+    ])
+  })
+
+  it("takes neither columns of text nor a list for a table", () => {
+    const columns = laid("two columns of text whose paragraphs break together")
+    expect(columns.some((block) => block.kind === "table")).toBe(false)
+    expect(said(columns, TABLES)).toMatch(
+      /^The first column .* a little below it\.\n\nThe second column /s
+    )
+    const list = laid("a list with its numbers in a column of their own")
+    expect(list.some((block) => block.kind === "table")).toBe(false)
+  })
+
+  it("leaves out a chart told by its axis, and keeps what is around it", () => {
+    const blocks = laid("a chart, its labels and its axis")
+    expect(blocks.find((block) => block.kind === "chart")?.lines.length).toBe(5)
+    expect(said(blocks, TABLES)).toBe(
+      "Figure 2. Demand per person in four markets.\n\nDemand is highest in the north, where spending is higher and the hobby is older."
     )
   })
 })
@@ -309,5 +376,6 @@ describe("the spoken text of a page", () => {
     const marked = blockOf("text", ["as shown 3 before."], 200)
     marked.lines[0]!.words[2]!.raised = true
     expect(said([contents, marked])).toBe("Chapter One 12\n\nas shown before.")
+    expect(said([marked], { ...READS, marks: true })).toBe("as shown 3 before.")
   })
 })

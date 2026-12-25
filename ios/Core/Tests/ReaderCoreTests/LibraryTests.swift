@@ -108,7 +108,7 @@ private func folder() -> URL {
         #expect(settings.theme == .dark)
         #expect(settings.typeface == .sans)
         #expect(!settings.follow)
-        #expect(!settings.readTables)
+        #expect(settings.readTables)
         #expect(settings.readCaptions)
         // And comes back as it was written.
         let again = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings))

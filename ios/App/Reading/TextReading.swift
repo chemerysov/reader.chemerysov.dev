@@ -61,11 +61,61 @@ struct ShownText {
     let runs: [ShownRun]
     let spokenLength: Int
 
-    init(_ document: TextDocument, look: TextLook, pictures: URL? = nil) {
+    /// `width` is how wide the column of text is: a table whose columns fit
+    /// in it side by side is set as columns, each cell under the one above.
+    init(_ document: TextDocument, look: TextLook, pictures: URL? = nil, width: Double = 0) {
         let result = NSMutableAttributedString()
         var runs: [ShownRun] = []
         let primary = UIColor.label
         let muted = UIColor.secondaryLabel
+
+        // The tab stops of each row whose table is set as columns: one for
+        // the rule before a column and one for the column itself.
+        var columns: [Int: [NSTextTab]] = [:]
+        let bar = ("│" as NSString).size(withAttributes: [.font: look.font()]).width
+        let around = look.size * 0.6
+        var first = 0
+        while first < document.blocks.count {
+            guard case .row = document.blocks[first].kind else {
+                first += 1
+                continue
+            }
+            // A table runs to the next row that names columns.
+            var end = first + 1
+            while end < document.blocks.count, case .row(header: false) = document.blocks[end].kind {
+                end += 1
+            }
+            let rows = document.blocks[first..<end]
+            var widths = [Double](repeating: 0, count: rows.map(\.cells.count).max() ?? 0)
+            for row in rows {
+                let header = row.kind == .row(header: true)
+                for (column, cell) in row.cells.enumerated() {
+                    let wide = cell.reduce(0.0) { sum, inline in
+                        // A picture takes the room it is given, which a
+                        // column cannot promise.
+                        guard inline.picture == nil else { return .infinity }
+                        let font = look.font(
+                            scale: inline.code ? 0.9 : 1, weight: header || inline.bold ? .semibold : .regular,
+                            italic: inline.italic, mono: inline.code)
+                        return sum + (inline.text as NSString).size(withAttributes: [.font: font]).width
+                    }
+                    widths[column] = max(widths[column], ceil(wide) + 1)
+                }
+            }
+            let indent = look.size * (1.5 * Double(rows[first].depth) + 1.0 * Double(rows[first].quote))
+            var stops: [NSTextTab] = []
+            var at = indent
+            for wide in widths.dropLast() {
+                at += wide + around
+                stops.append(NSTextTab(textAlignment: .left, location: at))
+                at += bar + around
+                stops.append(NSTextTab(textAlignment: .left, location: at))
+            }
+            if widths.count > 1, at + (widths.last ?? 0) <= width {
+                for index in first..<end { columns[index] = stops }
+            }
+            first = end
+        }
 
         // A picture stands by itself when its block holds nothing else but
         // the words that describe it, which then go under it.
@@ -132,6 +182,7 @@ struct ShownText {
             case .row:
                 style = look.paragraph(indent: indent)
                 style.paragraphSpacing = look.size * 0.25
+                if let stops = columns[index] { style.tabStops = stops }
             case .rule, .paragraph:
                 style = look.paragraph(indent: indent)
             }
@@ -163,7 +214,8 @@ struct ShownText {
                     var gap = base
                     gap[.font] = look.font()
                     gap[.foregroundColor] = UIColor.tertiaryLabel
-                    result.append(NSAttributedString(string: "  │  ", attributes: gap))
+                    result.append(
+                        NSAttributedString(string: columns[index] == nil ? "  │  " : "\t│\t", attributes: gap))
                 }
                 let single = alone(block)
                 for inline in cell {
@@ -358,7 +410,7 @@ struct ReadingTextView: UIViewRepresentable {
         if coordinator.document != document || coordinator.look != look || coordinator.base != base
             || coordinator.pictures != pictures
         {
-            let shown = ShownText(document, look: look, pictures: pictures)
+            let shown = ShownText(document, look: look, pictures: pictures, width: coordinator.column)
             // The same share of the way down, as the text is set anew;
             // another section opens at its top.
             let room = view.contentSize.height - view.bounds.height
@@ -418,6 +470,8 @@ struct ReadingTextView: UIViewRepresentable {
         private var link: CADisplayLink?
         var line: CGFloat?
         private var laidOut: CGFloat = 0
+        /// How wide the column of text is, once the view is laid out.
+        var column = 0.0
         /// The white between the lines of the text, which the look sets.
         private var spacing: CGFloat { CGFloat((look?.size ?? 17) * 0.5) }
         private weak var drawn: Highlights?
@@ -483,6 +537,24 @@ struct ReadingTextView: UIViewRepresentable {
             if width != laidOut, let look {
                 let insets = look.insets(in: width, bottom: bottom)
                 if view.textContainerInset != insets { view.textContainerInset = insets }
+                // A table is set as columns where they fit in the column of
+                // text, which is as wide as it is only now.
+                let column = max(0, width - insets.left - insets.right)
+                if column != self.column {
+                    self.column = column
+                    if let document, document.blocks.contains(where: { $0.kind == .row(header: true) }) {
+                        let shown = ShownText(document, look: look, pictures: pictures, width: column)
+                        let offset = view.contentOffset
+                        self.shown = shown
+                        lit = nil
+                        view.attributedText = shown.attributed
+                        view.layoutIfNeeded()
+                        view.contentOffset = offset
+                        // What is lit is found in the text as it is now set,
+                        // on the next frame.
+                        return
+                    }
+                }
             }
             footer?.settle(in: view)
             guard next?.sentence != lit?.sentence || next?.word != lit?.word || width != laidOut else { return }
@@ -696,6 +768,10 @@ final class Highlights: UIView {
         super.init(frame: frame)
         isOpaque = false
         isUserInteractionEnabled = false
+        // Its colours differ between the light theme and the dark one.
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Highlights, _) in
+            view.setNeedsDisplay()
+        }
     }
 
     @available(*, unavailable)
@@ -714,7 +790,7 @@ final class Highlights: UIView {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         context.translateBy(x: -frame.minX, y: -frame.minY)
         for (rects, colour) in [(sentence, UIColor(Color.sentence)), (word, UIColor(Color.word))] {
-            context.setFillColor(colour.cgColor)
+            context.setFillColor(colour.resolvedColor(with: traitCollection).cgColor)
             for line in rects {
                 context.addPath(UIBezierPath(roundedRect: line.insetBy(dx: -2, dy: 0), cornerRadius: 3).cgPath)
             }

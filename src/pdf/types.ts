@@ -51,7 +51,22 @@ export type Kind = (typeof KINDS)[number]
 /** A part of a page the layout model found, in the order it is read. */
 export type Region = Box & { kind: Kind }
 
-export type Block = Box & { kind: Kind; lines: Line[] }
+/**
+ * A table: its rows from the top, each row's cells from the left, each
+ * cell's lines. A cell with nothing in it has no lines.
+ */
+export type Table = {
+  rows: Line[][][]
+  /** Whether its first row names the columns. */
+  header: boolean
+}
+
+export type Block = Box & {
+  kind: Kind
+  lines: Line[]
+  /** The rows and columns of a table, where they could be told. */
+  table?: Table
+}
 
 export type PageAnalysis = {
   /** The version of the analysis, so that a kept one can be told as old. */
@@ -73,6 +88,8 @@ export type Reads = {
   footnotes: boolean
   tables: boolean
   references: boolean
+  /** The raised numbers that point to a note or a source. */
+  marks: boolean
 }
 
 /** Each page's places in the whole document start this far apart. */

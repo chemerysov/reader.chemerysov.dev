@@ -103,6 +103,7 @@ const readsOf = (chosen: Settings): Reads => ({
   footnotes: chosen.readFootnotes,
   tables: chosen.readTables,
   references: chosen.readReferences,
+  marks: chosen.readMarks,
 })
 
 /** Whether a file is a PDF, by how it starts when its name does not say. */
@@ -392,7 +393,8 @@ export function App() {
 
   // How a PDF is read follows the settings. A reading under way is of the
   // pages as they were, so it ends.
-  const { readCaptions, readFootnotes, readTables, readReferences } = chosen
+  const { readCaptions, readFootnotes, readTables, readReferences, readMarks } =
+    chosen
   const layoutModel = usesLayoutModel(chosen.pageLayout)
   const applied = useRef<PdfDocument | null>(null)
   useEffect(() => {
@@ -405,6 +407,7 @@ export function App() {
         footnotes: readFootnotes,
         tables: readTables,
         references: readReferences,
+        marks: readMarks,
       })
       doc.setLayout(layoutModel)
     }
@@ -416,6 +419,7 @@ export function App() {
     readFootnotes,
     readTables,
     readReferences,
+    readMarks,
     layoutModel,
   ])
 

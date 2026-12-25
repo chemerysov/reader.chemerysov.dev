@@ -6,10 +6,17 @@ import type { Preferences } from "./messages"
 import { startWorker } from "./speaker"
 import { SpeechPlayer } from "./speech-player"
 
-const preferencesOf = ({ voice, voices, language }: Settings): Preferences => ({
+const preferencesOf = ({
+  voice,
+  voices,
+  language,
+  readMarks,
+  readBrackets,
+}: Settings): Preferences => ({
   voice,
   byLanguage: voices,
   language,
+  skips: { marks: !readMarks, brackets: !readBrackets },
 })
 
 let player: SpeechPlayer | null = null
@@ -33,7 +40,9 @@ function getPlayer(): SpeechPlayer {
       if (
         next.voice !== known.voice ||
         next.voices !== known.voices ||
-        next.language !== known.language
+        next.language !== known.language ||
+        next.readMarks !== known.readMarks ||
+        next.readBrackets !== known.readBrackets
       ) {
         created.setPreferences(preferencesOf(next))
       }

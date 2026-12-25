@@ -643,6 +643,47 @@ await page.keyboard.press("n")
 await field.waitFor()
 check((await field.inputValue()) === "", "N starts a new text")
 
+// The numbers that point to a source are shown and not read; what stands in
+// brackets is read until the settings say otherwise.
+await field.fill(
+  "Sets rose 18% [7] in a year (the sixth in a row). Revenue too."
+)
+await page.keyboard.press("Escape")
+await view.waitFor()
+await page.keyboard.press("Space")
+await page.getByText("1 / 2").waitFor({ timeout: 60_000 })
+const unmarked = await heard()
+check(
+  !unmarked.words.some((word) => word.includes("7")) &&
+    unmarked.words.includes("sixth") &&
+    (await view.innerText()).includes("[7]"),
+  `a number that points to a source is shown and not read (${unmarked.words.join(" ")})`
+)
+/** Turns a setting over and reads the text again from its start. */
+async function readWith(setting) {
+  await page.keyboard.press("s")
+  await page.getByRole("heading", { name: "Settings" }).waitFor()
+  await page.getByRole("switch", { name: setting }).click()
+  await page.keyboard.press("s")
+  await view.waitFor()
+  await page.keyboard.press("Space")
+  await page.getByText("1 / 2").waitFor({ timeout: 60_000 })
+  return heard()
+}
+const marked = await readWith("Read reference numbers")
+check(
+  marked.words.some((word) => word.includes("7")) &&
+    marked.words.includes("sixth"),
+  `the settings have such a number read (${marked.words.join(" ")})`
+)
+const bare = await readWith("Read text in brackets")
+check(
+  !bare.words.some((word) => word.includes("7")) &&
+    !bare.words.includes("sixth") &&
+    bare.words.includes("Revenue"),
+  `and leave out what stands in brackets (${bare.words.join(" ")})`
+)
+
 if (errors.length > 0) fail(`errors: ${errors.join(" | ")}`)
 await context.close()
 own?.close()

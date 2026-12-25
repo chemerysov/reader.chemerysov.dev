@@ -250,6 +250,18 @@ export function SettingsPage({
             checked={chosen.follow}
             onChange={(follow) => set({ follow })}
           />
+          <Toggle
+            label="Read reference numbers"
+            info="The numbers that point to a note or a source, such as [1] or a raised 1."
+            checked={chosen.readMarks}
+            onChange={(readMarks) => set({ readMarks })}
+          />
+          <Toggle
+            label="Read text in brackets"
+            info="What stands in ( ) or [ ]."
+            checked={chosen.readBrackets}
+            onChange={(readBrackets) => set({ readBrackets })}
+          />
         </Section>
 
         <Section title="PDFs">

@@ -46,6 +46,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var readFootnotes: Bool
     public var readTables: Bool
     public var readReferences: Bool
+    /// What of any text is read: the numbers that point to a note or a
+    /// source, and what stands in brackets.
+    public var readMarks: Bool
+    public var readBrackets: Bool
 
     public static let defaults = Settings(
         // A phone speaks Kitten's smallest model without falling behind;
@@ -53,13 +57,13 @@ public struct Settings: Codable, Equatable, Sendable {
         voice: VoiceRef(model: .kittenNano, voice: "eleanor"), voices: [:], language: nil,
         theme: .system, typeface: .sans, highlightWord: true, highlightSentence: true, follow: true,
         keepTexts: true, pageLayout: .auto, readCaptions: true, readFootnotes: false,
-        readTables: false, readReferences: false)
+        readTables: true, readReferences: false, readMarks: false, readBrackets: true)
 
     public init(
         voice: VoiceRef, voices: [Language: VoiceRef], language: Language?, theme: Theme,
         typeface: Typeface, highlightWord: Bool, highlightSentence: Bool, follow: Bool,
         keepTexts: Bool, pageLayout: PageLayout, readCaptions: Bool, readFootnotes: Bool,
-        readTables: Bool, readReferences: Bool
+        readTables: Bool, readReferences: Bool, readMarks: Bool, readBrackets: Bool
     ) {
         self.voice = voice
         self.voices = voices
@@ -75,6 +79,8 @@ public struct Settings: Codable, Equatable, Sendable {
         self.readFootnotes = readFootnotes
         self.readTables = readTables
         self.readReferences = readReferences
+        self.readMarks = readMarks
+        self.readBrackets = readBrackets
     }
 
     /// Settings from what was stored, each kept only if it still makes
@@ -106,13 +112,20 @@ public struct Settings: Codable, Equatable, Sendable {
         pageLayout = value(.pageLayout, defaults.pageLayout)
         readCaptions = value(.readCaptions, defaults.readCaptions)
         readFootnotes = value(.readFootnotes, defaults.readFootnotes)
-        readTables = value(.readTables, defaults.readTables)
+        // Tables were left out until they could be read cell by cell: what
+        // was kept before then says nothing of whether the reader wants
+        // them.
+        readTables = values.contains(.readMarks) ? value(.readTables, defaults.readTables) : defaults.readTables
         readReferences = value(.readReferences, defaults.readReferences)
+        readMarks = value(.readMarks, defaults.readMarks)
+        readBrackets = value(.readBrackets, defaults.readBrackets)
     }
 
     /// How a text is spoken, as the player takes it.
     public var preferences: Preferences {
-        Preferences(choice: VoiceChoice(voice: voice, byLanguage: voices), language: language)
+        Preferences(
+            choice: VoiceChoice(voice: voice, byLanguage: voices), language: language,
+            skips: Skips(marks: !readMarks, brackets: !readBrackets))
     }
 }
 

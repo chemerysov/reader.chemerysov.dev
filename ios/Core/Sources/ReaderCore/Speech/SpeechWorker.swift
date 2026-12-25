@@ -69,7 +69,7 @@ public final class SpeechWorker: Speaker, @unchecked Sendable {
     // Touched only by the tasks of the queue, one at a time.
     private let sessions = Sessions()
     private var current: (key: String, engine: any Engine)?
-    private var reading: (requestId: Int, engine: any Engine, language: Language, native: Bool)?
+    private var reading: (requestId: Int, engine: any Engine, language: Language, native: Bool, skips: Skips)?
 
     public init(store: ModelStore, espeak: Espeak, hear: @escaping @Sendable (FromSpeaker) -> Void) {
         self.store = store
@@ -221,7 +221,9 @@ public final class SpeechWorker: Speaker, @unchecked Sendable {
                     post(
                         .chunks(
                             requestId: requestId, part: part,
-                            chunks: Chunks.chunks(of: text, language: reading.language, from: from, to: to),
+                            chunks: Chunks.chunks(
+                                of: text, language: reading.language, from: from, to: to,
+                                skips: reading.skips),
                             language: reading.language, native: reading.native))
                 }
             }
@@ -232,11 +234,12 @@ public final class SpeechWorker: Speaker, @unchecked Sendable {
         supersede(setup)
         enqueue { [self] in
             guard let engine = await prepare(setup, download: true) else { return }
-            reading = (requestId, engine, language, native)
+            reading = (requestId, engine, language, native, preferences.skips)
             post(
                 .chunks(
                     requestId: requestId, part: part,
-                    chunks: Chunks.chunks(of: text, language: language, from: from, to: to),
+                    chunks: Chunks.chunks(
+                        of: text, language: language, from: from, to: to, skips: preferences.skips),
                     language: language, native: native))
         }
     }

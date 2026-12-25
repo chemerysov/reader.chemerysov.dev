@@ -45,6 +45,10 @@ export type Settings = {
   readFootnotes: boolean
   readTables: boolean
   readReferences: boolean
+  /** What of any text is read: the numbers that point to a note or a
+   * source, and what stands in brackets. */
+  readMarks: boolean
+  readBrackets: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -63,8 +67,10 @@ export const DEFAULTS: Settings = {
   pageLayout: "auto",
   readCaptions: true,
   readFootnotes: false,
-  readTables: false,
+  readTables: true,
   readReferences: false,
+  readMarks: false,
+  readBrackets: true,
 }
 
 const KEY = "reader-settings"
@@ -101,6 +107,8 @@ type Flag =
   | "readFootnotes"
   | "readTables"
   | "readReferences"
+  | "readMarks"
+  | "readBrackets"
 
 /** Settings from what was stored, each kept only if it still makes sense. */
 function parse(stored: string | null): Settings {
@@ -143,8 +151,12 @@ function parse(stored: string | null): Settings {
       oneOf(value["pageLayout"], ["auto", "model", "geometry"]) ?? "auto",
     readCaptions: flag("readCaptions"),
     readFootnotes: flag("readFootnotes"),
-    readTables: flag("readTables"),
+    // Tables were left out until they could be read cell by cell: what was
+    // kept before then says nothing of whether the reader wants them.
+    readTables: "readMarks" in value ? flag("readTables") : DEFAULTS.readTables,
     readReferences: flag("readReferences"),
+    readMarks: flag("readMarks"),
+    readBrackets: flag("readBrackets"),
   }
 }
 

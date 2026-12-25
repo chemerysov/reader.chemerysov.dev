@@ -5,6 +5,7 @@ import { sentencesOf, type Span } from "@/lib/segments"
 
 import { languageOfSentence } from "./detect"
 import type { Language } from "./languages"
+import { NO_SKIPS, silenced, type Skips } from "./skips"
 
 /** A piece of the text, where it starts in it, and the language it is in. */
 export type Chunk = { text: string; start: number; language: Language }
@@ -78,19 +79,22 @@ export function splitLong(
 
 /**
  * The chunks of the text from `from` to `to`, sentence by sentence, each
- * marked with its language, given the language of the text as a whole.
+ * marked with its language, given the language of the text as a whole. What
+ * `skips` leaves out is blank in them.
  */
 export function chunksOf(
   text: string,
   language: Language,
   from = 0,
-  to = text.length
+  to = text.length,
+  skips: Skips = NO_SKIPS
 ): Chunk[] {
+  const said = silenced(text, skips)
   return (
     sentencesOf(text, from, to)
       .flatMap((sentence) => splitLong(text, sentence))
       .map(({ start, end }) => {
-        const piece = text.slice(start, end)
+        const piece = said.slice(start, end)
         return {
           text: piece,
           start,

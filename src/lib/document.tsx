@@ -13,6 +13,7 @@ import { Fragment, type ReactNode } from "react"
 import { Picture } from "@/components/picture"
 
 import { pictureOf } from "./pictures"
+import { afterCell, afterName, isHeaded, SAID } from "./tables"
 
 export type TextDocument = {
   /** Whether the text was rendered as Markdown. */
@@ -74,6 +75,8 @@ class Spoken {
   text = ""
   /** Where the text starts in the whole it is a part of. */
   #base: number
+  /** What is shown meanwhile is not read. */
+  #silent = false
 
   constructor(base: number) {
     this.#base = base
@@ -83,6 +86,9 @@ class Spoken {
   run(value: string, key: number): ReactNode {
     if (value === "") {
       return null
+    }
+    if (this.#silent) {
+      return <Fragment key={key}>{value}</Fragment>
     }
     const at = this.#base + this.text.length
     this.text += value
@@ -100,10 +106,25 @@ class Spoken {
     }
   }
 
-  /** Separates the cells of a table row. */
-  pause() {
-    if (this.text !== "" && !/[\s,]$/.test(this.text)) {
-      this.text += ", "
+  /** Says words that are not shown, such as the name of a table's column. */
+  say(value: string) {
+    this.text += value
+  }
+
+  /** Sets what comes next apart from what was said, within a line. */
+  gap() {
+    if (this.text !== "" && !/\s$/.test(this.text)) {
+      this.text += " "
+    }
+  }
+
+  /** Shows what `make` renders without any of it being read. */
+  unsaid<T>(make: () => T): T {
+    this.#silent = true
+    try {
+      return make()
+    } finally {
+      this.#silent = false
     }
   }
 }
@@ -170,23 +191,67 @@ const TASK =
   "-ml-[1.4em] mr-[0.45em] inline-block size-[0.95em] align-[-0.15em]"
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" }
 
+/** The words of a node as they are shown, without their marks. */
+function plain(node: Nodes): string {
+  if (node.type === "text" || node.type === "inlineCode") {
+    return node.value
+  }
+  if (node.type === "image" || node.type === "imageReference") {
+    return node.alt ?? ""
+  }
+  return "children" in node ? node.children.map(plain).join("") : ""
+}
+
+// A table is read row by row, each cell after the name of its column where
+// the first row names them; that row is then shown and not read.
 function table(node: Table, key: number, context: Context): ReactNode {
   const { spoken } = context
+  const texts = node.children.map((row) =>
+    row.children.map((cell) => plain(cell).trim())
+  )
+  const names = isHeaded(texts) ? (texts[0] ?? []) : null
+  const columns = Math.max(...texts.map((row) => row.length))
   const rows = node.children.map((row, index) => {
-    spoken.line()
     const header = index === 0
+    const silent = header && names !== null
+    if (!silent) {
+      spoken.line()
+    }
     const Cell = header ? "th" : "td"
+    const said = texts[index] ?? []
+    const last = said.findLastIndex((text) => text !== "")
     return (
       <tr key={start(row, index)}>
         {row.children.map((cell, column) => {
-          spoken.pause()
           const align = node.align?.[column] ?? "left"
+          const text = said[column] ?? ""
+          const shown = () => render(cell.children, context)
+          let content: ReactNode
+          if (silent) {
+            content = spoken.unsaid(shown)
+          } else if (text === "") {
+            content = shown()
+          } else {
+            const name = names?.[column] ?? ""
+            spoken.gap()
+            if (SAID.test(name)) {
+              spoken.say(`${name}${afterName(name)} `)
+            }
+            content = shown()
+            spoken.say(
+              afterCell(text, {
+                last: column === last,
+                named: names !== null,
+                columns,
+              })
+            )
+          }
           return (
             <Cell
               key={start(cell, column)}
               className={`${CELL} ${ALIGN[align]} ${header ? "bg-muted/50 font-semibold" : ""}`}
             >
-              {render(cell.children, context)}
+              {content}
             </Cell>
           )
         })}

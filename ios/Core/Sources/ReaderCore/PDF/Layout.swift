@@ -24,18 +24,18 @@ public enum Layout {
 
     /// The value a share of the way up the values in order: half is the
     /// median.
-    private static func ranked(_ values: [Double], _ share: Double) -> Double {
+    static func ranked(_ values: [Double], _ share: Double) -> Double {
         guard !values.isEmpty else { return 0 }
         let inOrder = values.sorted()
         return inOrder[Int((Double(inOrder.count - 1) * share).rounded(.down))]
     }
 
-    private static func median(_ values: [Double]) -> Double { ranked(values, 0.5) }
+    static func median(_ values: [Double]) -> Double { ranked(values, 0.5) }
 
     /// The white between the lines of running text among these rows: the
     /// gaps between most of them, not the wide ones that set parts of a page
     /// apart.
-    private static func leading(_ rows: [PageLine]) -> Double {
+    static func leading(_ rows: [PageLine]) -> Double {
         max(0, ranked(zip(rows.dropFirst(), rows).map { $0.y - ($1.y + $1.h) }, 0.25))
     }
 
@@ -76,11 +76,17 @@ public enum Layout {
         }
         return open.map { line -> PageLine in
             var inOrder = line.words.stablySorted { $0.x < $1.x }
-            let size = median(inOrder.map(\.size))
+            // The size of its words: of two words, the larger, so that a
+            // raised figure after the last word of a line is still told as
+            // one.
+            let sizes = inOrder.map(\.size).sorted()
+            let size = sizes.isEmpty ? 0 : sizes[sizes.count / 2]
             let middle = (line.top + line.bottom) / 2
             for index in inOrder.indices {
                 let word = inOrder[index]
-                if inOrder.count > 1, word.size < size * 0.8, word.y + word.h / 2 < middle - size * 0.1,
+                // A browser sets its raised figures at five sixths of the
+                // size.
+                if inOrder.count > 1, word.size < size * 0.88, word.y + word.h / 2 < middle - size * 0.1,
                     mark.test(word.text)
                 {
                     inOrder[index].raised = true
@@ -91,10 +97,10 @@ public enum Layout {
         }.stablySorted { $0.y < $1.y }
     }
 
-    private typealias Interval = (from: Double, to: Double)
+    typealias Interval = (from: Double, to: Double)
 
     /// The stretches from `left` to `right` that none of the words covers.
-    private static func free(of words: [PageWord], _ left: Double, _ right: Double) -> [Interval] {
+    static func free(of words: [PageWord], _ left: Double, _ right: Double) -> [Interval] {
         var free: [Interval] = []
         var at = left
         for word in words.stablySorted({ $0.x < $1.x }) {
@@ -105,7 +111,7 @@ public enum Layout {
         return free
     }
 
-    private static func intersect(_ first: [Interval], _ second: [Interval]) -> [Interval] {
+    static func intersect(_ first: [Interval], _ second: [Interval]) -> [Interval] {
         var both: [Interval] = []
         var i = 0
         var j = 0
@@ -124,7 +130,7 @@ public enum Layout {
 
     /// The white space that runs down between columns of the rows: free in
     /// every row, wide enough, and with words to both sides of it.
-    private static func gutters(of rows: ArraySlice<PageLine>, _ free: [Interval], _ wide: Double)
+    static func gutters(of rows: ArraySlice<PageLine>, _ free: [Interval], _ wide: Double)
         -> [Interval]
     {
         let words = rows.flatMap(\.words)
@@ -137,12 +143,71 @@ public enum Layout {
 
     private struct Leaf {
         var rows: [PageLine]
-        var table: Bool
+        var table: PageTable?
     }
 
-    /// Cuts words into the stretches read one after another: a stretch of
-    /// rows with white space running down between its columns is read
-    /// column by column, each cut the same way in turn.
+    private static func size(of row: PageLine) -> Double { median(row.words.map(\.size)) }
+
+    /// The tables among the rows, each with the rows it is made of. A table
+    /// is looked for wherever white runs down through a stretch of rows,
+    /// however narrow, and is one only if its rows and columns bear it out.
+    private static func tables(in rows: [PageLine], _ apart: Double) -> [FoundTable] {
+        let extent = Box.around(rows.map(\.box))
+        let right = extent.x + extent.w
+        let frees = rows.map { free(of: $0.words, extent.x, right) }
+        var found: [FoundTable] = []
+        var i = 0
+        while i < rows.count {
+            var common = frees[i]
+            var size = size(of: rows[i])
+            var any = !gutters(of: rows[i...i], common, size * gutter).isEmpty
+            var end = i
+            var j = i + 1
+            while j < rows.count {
+                if rows[j].y - (rows[j - 1].y + rows[j - 1].h) > apart { break }
+                size = min(size, Self.size(of: rows[j]))
+                let next = intersect(common, frees[j])
+                let has = !gutters(of: rows[i...j], next, size * gutter).isEmpty
+                if !has, any { break }
+                common = next
+                if has {
+                    any = true
+                    end = j
+                } else if j - i > 3 {
+                    break
+                }
+                j += 1
+            }
+            let table = end > i ? table(of: Array(rows[i...end]), sure: false) : nil
+            // A line close above it that keeps to the same columns shows
+            // that the rows are the end of columns of text, not a table.
+            var carriedOn = false
+            if let table, i + table.from >= 1, found.last?.to != i + table.from {
+                let above = rows[i + table.from - 1]
+                let first = rows[i + table.from]
+                carriedOn =
+                    first.y - (above.y + above.h) <= Self.size(of: first) * 0.6
+                    && table.gutters.contains { gutter in
+                        above.words.contains { $0.x + $0.w <= gutter.from + 0.5 }
+                            && above.words.contains { $0.x >= gutter.to - 0.5 }
+                    }
+            }
+            if let table, !carriedOn {
+                found.append(
+                    FoundTable(
+                        table: table.table, from: i + table.from, to: i + table.to, gutters: table.gutters))
+                i += table.to
+            } else {
+                i += 1
+            }
+        }
+        return found
+    }
+
+    /// Cuts words into the stretches read one after another: a table is
+    /// read row by row, and a stretch of rows with white space running down
+    /// between its columns is read column by column, each cut the same way
+    /// in turn.
     private static func flow(_ words: [PageWord], _ em: Double, depth: Int = 0) -> [Leaf] {
         let rows = lines(of: words)
         guard !rows.isEmpty else { return [] }
@@ -154,16 +219,25 @@ public enum Layout {
         // White deeper than this between two rows sets parts of the page
         // apart.
         let apart = max(em * 2, leading(rows) * 2.2)
+        let tables = depth > 6 ? [] : tables(in: rows, apart)
         var leaves: [Leaf] = []
         var plain: [PageLine] = []
         func closePlain() {
             if !plain.isEmpty {
-                leaves.append(Leaf(rows: plain, table: false))
+                leaves.append(Leaf(rows: plain, table: nil))
                 plain = []
             }
         }
         var i = 0
         while i < rows.count {
+            if let table = tables.first(where: { $0.from == i }) {
+                closePlain()
+                leaves.append(Leaf(rows: Array(rows[i..<table.to]), table: table.table))
+                i = table.to
+                continue
+            }
+            // Columns end where the next table begins.
+            let limit = tables.first { $0.from > i }?.from ?? rows.count
             // The longest run of rows from here on that shares a gutter. A
             // wide stretch of white across the page ends it: what is below
             // is another part of the page.
@@ -171,7 +245,7 @@ public enum Layout {
             var end = i
             var found = gutters(of: rows[i...i], common, wide)
             var j = i + 1
-            while j < rows.count {
+            while j < limit {
                 if rows[j].y - (rows[j - 1].y + rows[j - 1].h) > apart { break }
                 let next = intersect(common, frees[j])
                 let now = gutters(of: rows[i...j], next, wide)
@@ -193,8 +267,7 @@ public enum Layout {
                 continue
             }
             closePlain()
-            let band = Array(rows[i...end])
-            let within = band.flatMap(\.words)
+            let within = rows[i...end].flatMap(\.words)
             var strips: [[PageWord]] = found.enumerated().map { index, gutter in
                 within.filter { word in
                     word.x + word.w <= gutter.from + 0.5
@@ -202,19 +275,8 @@ public enum Layout {
                 }
             }
             strips.append(within.filter { $0.x >= found[found.count - 1].to - 0.5 })
-            strips = strips.filter { !$0.isEmpty }
-            // Three columns or more of a few words a cell, most cells
-            // filled, are a table, which is read row by row.
-            let filled = strips.reduce(0) { $0 + lines(of: $1).count }
-            let cells = Double(strips.count * band.count)
-            if strips.count >= 3, band.count >= 3, Double(filled) >= cells * 0.6,
-                Double(within.count) / cells <= 5
-            {
-                leaves.append(Leaf(rows: band, table: true))
-            } else {
-                for strip in strips {
-                    leaves += flow(strip, em, depth: depth + 1)
-                }
+            for strip in strips where !strip.isEmpty {
+                leaves += flow(strip, em, depth: depth + 1)
             }
             i = end + 1
         }
@@ -259,7 +321,7 @@ public enum Layout {
         #"^[-–—\s|]*(?:page\s*)?(?:\d{1,4}|[ivxlc]{1,7})(?:\s*(?:of|/)\s*\d{1,4})?[-–—\s|]*$"#,
         [.caseInsensitive])
     // How the caption of a figure or a table opens.
-    private static let caption = Pattern(
+    static let caption = Pattern(
         #"^(?:fig(?:ure)?|table|chart|exhibit|plate)\.?\s+\d+[.:\s]"#, [.caseInsensitive])
     private static let footnoteStart = Pattern(#"^(?:\d{1,3}|[*†‡§¶])[^\s]*"#)
 
@@ -326,12 +388,25 @@ public enum Layout {
         return paragraphs
     }
 
-    private static func byGeometry(_ words: [PageWord], _ page: Page) -> [PageBlock] {
-        let body = bodySize(words)
+    private static func byGeometry(_ all: [PageWord], _ page: Page) -> [PageBlock] {
+        let body = bodySize(all)
         var blocks: [PageBlock] = []
+        // The labels of a chart are no part of the text around it.
+        let every = lines(of: all)
+        func key(_ word: PageWord) -> String { "\(word.text)\u{0}\(word.x)\u{0}\(word.y)\u{0}\(word.w)" }
+        var charted: Set<String> = []
+        for chart in charts(in: every, body) {
+            let rows = chart.map { every[$0] }
+            blocks.append(PageBlock(.around(rows.map(\.box)), kind: .chart, lines: rows))
+            for row in rows {
+                charted.formUnion(row.words.map(key))
+            }
+        }
+        let words = all.filter { !charted.contains(key($0)) }
         for leaf in flow(words, body) {
-            if leaf.table {
-                blocks.append(PageBlock(.around(leaf.rows.map(\.box)), kind: .table, lines: leaf.rows))
+            if let table = leaf.table {
+                blocks.append(
+                    PageBlock(.around(leaf.rows.map(\.box)), kind: .table, lines: leaf.rows, table: table))
                 continue
             }
             for lines in paragraphs(of: leaf.rows) {
@@ -385,10 +460,20 @@ public enum Layout {
                 inside[best].append(word)
             }
         }
-        var blocks = held.enumerated().map { index, region in
-            PageBlock(
-                Box(x: region.x, y: region.y, w: region.w, h: region.h), kind: region.kind,
-                lines: lines(of: inside[index]))
+        var blocks = held.enumerated().flatMap { index, region -> [PageBlock] in
+            let lines = lines(of: inside[index])
+            let box = Box(x: region.x, y: region.y, w: region.w, h: region.h)
+            guard region.kind == .table, let found = table(of: lines, sure: true) else {
+                return [PageBlock(box, kind: region.kind, lines: lines)]
+            }
+            // What stands above or below the rows of a table within its
+            // region, such as a title, is read as lines.
+            func outside(_ lines: ArraySlice<PageLine>) -> [PageBlock] {
+                lines.isEmpty ? [] : [PageBlock(.around(lines.map(\.box)), kind: .table, lines: Array(lines))]
+            }
+            return outside(lines[..<found.from])
+                + [PageBlock(box, kind: .table, lines: lines, table: found.table)]
+                + outside(lines[found.to...])
         }
         // A stretch of text the model missed goes after the block above it.
         for missed in byGeometry(left, page) {

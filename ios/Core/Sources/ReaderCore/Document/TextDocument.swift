@@ -114,6 +114,8 @@ private struct Builder {
     let lines: [String]
     var spoken = ""
     var blocks: [Block] = []
+    /// What is shown meanwhile is not read.
+    var silent = false
 
     // MARK: Is it Markdown at all
 
@@ -164,8 +166,8 @@ private struct Builder {
     /// A run of text that is read, marked with where it starts.
     private mutating func run(_ value: String, _ style: Style, code: Bool = false) -> Inline? {
         guard !value.isEmpty else { return nil }
-        var inline = Inline(value, at: spoken.units)
-        spoken += value
+        var inline = Inline(value, at: silent ? nil : spoken.units)
+        if !silent { spoken += value }
         inline.bold = style.bold
         inline.italic = style.italic
         inline.strike = style.strike
@@ -182,12 +184,24 @@ private struct Builder {
         }
     }
 
-    private static let spaceOrComma = Pattern(#"[\s,]$"#)
+    private static let spaceAtEnd = Pattern(#"\s$"#)
 
-    /// Separates the cells of a table row.
-    private mutating func pause() {
-        if !spoken.isEmpty, !Self.spaceOrComma.test(spoken) {
-            spoken += ", "
+    /// Sets what comes next apart from what was said, within a line.
+    private mutating func gap() {
+        if !spoken.isEmpty, !Self.spaceAtEnd.test(spoken) {
+            spoken += " "
+        }
+    }
+
+    /// The words of a node as they are shown, without their marks.
+    private func plain(_ node: any Markup) -> String {
+        switch node {
+        case let text as Markdown.Text: return text.string
+        case let code as InlineCode: return code.code
+        case let image as Markdown.Image: return image.plainText
+        case let html as InlineHTML: return html.rawHTML
+        case is SoftBreak: return "\n"
+        default: return node.children.map(plain).joined()
         }
     }
 
@@ -238,18 +252,42 @@ private struct Builder {
             // HTML is shown as typed rather than run.
             line()
             add(.paragraph, [[run(html.rawHTML.trimmedEnd(), Style())].compactMap { $0 }])
+        // A table is read row by row, each cell after the name of its column
+        // where the first row names them; that row is then shown and not
+        // read.
         case let table as Markdown.Table:
             line()
             let rows: [(any Markup, Bool)] =
                 [(table.head, true)] + table.body.children.map { ($0, false) }
-            for (row, header) in rows {
-                line()
+            let texts = rows.map { row, _ in row.children.map { plain($0).trimmed() } }
+            let names = Tables.isHeaded(texts) ? texts[0] : nil
+            let columns = texts.map(\.count).max() ?? 0
+            for (index, (row, header)) in rows.enumerated() {
+                let unread = header && names != nil
+                if !unread { line() }
+                let said = texts[index]
+                let last = said.lastIndex { !$0.isEmpty }
                 var cells: [[Inline]] = []
-                for cell in row.children {
-                    pause()
+                for (column, cell) in row.children.enumerated() {
                     var style = Style()
                     style.bold = header
-                    cells.append(inlines(cell, style))
+                    let text = said[column]
+                    if unread {
+                        silent = true
+                        cells.append(inlines(cell, style))
+                        silent = false
+                    } else if text.isEmpty {
+                        cells.append(inlines(cell, style))
+                    } else {
+                        let name = names.flatMap { column < $0.count ? $0[column] : nil } ?? ""
+                        gap()
+                        if Tables.said.test(name) {
+                            spoken += "\(name)\(Tables.afterName(name)) "
+                        }
+                        cells.append(inlines(cell, style))
+                        spoken += Tables.afterCell(
+                            text, last: column == last, named: names != nil, columns: columns)
+                    }
                 }
                 add(.row(header: header), cells, marker: nil)
             }

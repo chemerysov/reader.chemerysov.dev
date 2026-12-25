@@ -76,6 +76,8 @@ struct SettingsView: View {
                 Toggle("Highlight the word", isOn: $store.settings.highlightWord)
                 Toggle("Highlight the sentence", isOn: $store.settings.highlightSentence)
                 Toggle("Follow the reading", isOn: $store.settings.follow)
+                Toggle("Read reference numbers", isOn: $store.settings.readMarks)
+                Toggle("Read text in brackets", isOn: $store.settings.readBrackets)
             }
             Section("PDFs") {
                 Toggle("Read captions", isOn: $store.settings.readCaptions)

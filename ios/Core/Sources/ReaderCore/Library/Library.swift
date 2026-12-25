@@ -104,7 +104,13 @@ public actor Library {
 
     /// A text's first line, without the marks Markdown puts on a heading.
     public static func title(of text: String) -> String {
-        let line = pictures.replace(text, with: "").trimmed().components(separatedBy: "\n").first ?? ""
+        let first = pictures.replace(text, with: "").trimmed().components(separatedBy: "\n").first ?? ""
+        // The row a table opens with is named by its cells.
+        let line =
+            first.hasPrefix("|")
+            ? first.components(separatedBy: "|").map { $0.trimmed() }.filter { !$0.isEmpty }
+                .joined(separator: ", ")
+            : first
         let title = emphasisMarks.replace(headingMarks.replace(line, with: ""), with: "")
         return title.units > titleLength ? "\(title.slice(0, titleLength).trimmedEnd())…" : title
     }

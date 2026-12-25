@@ -96,6 +96,8 @@ struct ReaderScreen: View {
             }
             AppearanceMenu()
             VoiceStatus()
+            Button("Settings", systemImage: "gearshape") { model.path.append(.settings) }
+                .accessibilityIdentifier("settings")
         }
     }
 

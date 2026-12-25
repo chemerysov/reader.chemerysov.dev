@@ -14,6 +14,10 @@ export * as phonemes from "../../src/speech/phonemes"
 export * as files from "../../src/speech/files"
 export * as documents from "../../src/lib/document"
 export * as library from "../../src/lib/library"
+export * as skips from "../../src/speech/skips"
+export * as layout from "../../src/pdf/layout"
+export * as pageTexts from "../../src/pdf/text"
+export * as pages from "../../src/pdf/layout.cases"
 
 import { readFile } from "node:fs/promises"
 

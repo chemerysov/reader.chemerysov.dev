@@ -2,171 +2,89 @@
 // regions the layout model found, or else by geometry alone, which tells
 // columns from the white space that runs down between them.
 
-import { sorted } from "@/lib/sorted"
+import { chartsIn } from "./charts"
+import {
+  boxOf,
+  freeOf,
+  guttersOf,
+  intersect,
+  type Interval,
+  leading,
+  linesOf,
+  median,
+} from "./lines"
+import { type FoundTable, GUTTER, tableOf } from "./table"
+import type { Block, Kind, Line, Region, Table, Word } from "./types"
 
-import type { Block, Box, Kind, Line, Region, Word } from "./types"
+type Leaf = { rows: Line[]; table: Table | null }
 
-/** The value a share of the way up the values in order: half is the median. */
-const ranked = (values: number[], share: number): number => {
-  if (values.length === 0) {
-    return 0
-  }
-  const inOrder = sorted(values, (a, b) => a - b)
-  return inOrder[Math.floor((inOrder.length - 1) * share)] ?? 0
-}
-
-const median = (values: number[]): number => ranked(values, 0.5)
-
-/**
- * The white between the lines of running text among these rows: the gaps
- * between most of them, not the wide ones that set parts of a page apart.
- */
-const leading = (rows: readonly Line[]): number =>
-  Math.max(
-    0,
-    ranked(
-      rows.slice(1).map((row, i) => row.y - (rows[i]!.y + rows[i]!.h)),
-      0.25
-    )
-  )
-
-export function boxOf(boxes: readonly Box[]): Box {
-  let left = Infinity
-  let top = Infinity
-  let right = -Infinity
-  let bottom = -Infinity
-  for (const box of boxes) {
-    left = Math.min(left, box.x)
-    top = Math.min(top, box.y)
-    right = Math.max(right, box.x + box.w)
-    bottom = Math.max(bottom, box.y + box.h)
-  }
-  return boxes.length === 0
-    ? { x: 0, y: 0, w: 0, h: 0 }
-    : { x: left, y: top, w: right - left, h: bottom - top }
-}
-
-// A mark raised beside a word: a footnote's number, a sign.
-const MARK = /^[\d*†‡§¶,\-–]{1,4}$|^[a-z]$/
+const sizeOf = (row: Line) => median(row.words.map((word) => word.size))
 
 /**
- * The lines of words that stand side by side, from the top down, each from
- * left to right. A small word raised above its line is marked as such.
+ * The tables among the rows, each with the rows it is made of. A table is
+ * looked for wherever white runs down through a stretch of rows, however
+ * narrow, and is one only if its rows and columns bear it out.
  */
-export function linesOf(words: readonly Word[]): Line[] {
-  const open: { top: number; bottom: number; words: Word[] }[] = []
-  for (const word of sorted(words, (a, b) => a.y + a.h / 2 - (b.y + b.h / 2))) {
-    // The line it overlaps by half its own height or more.
-    let best: (typeof open)[number] | null = null
-    let most = 0
-    for (let i = open.length - 1; i >= 0 && i >= open.length - 6; i--) {
-      const line = open[i]!
-      const overlap =
-        Math.min(line.bottom, word.y + word.h) - Math.max(line.top, word.y)
-      if (overlap > most) {
-        most = overlap
-        best = line
-      }
-    }
-    if (best !== null && most >= Math.min(word.h, best.bottom - best.top) / 2) {
-      best.words.push(word)
-      // The line is as tall as its tallest word, not as all of them
-      // together: a raised mark must not join it to the line above.
-      if (word.h > best.bottom - best.top) {
-        best.top = word.y
-        best.bottom = word.y + word.h
-      }
-    } else {
-      open.push({ top: word.y, bottom: word.y + word.h, words: [word] })
-    }
-  }
-  return sorted(
-    open.map((line): Line => {
-      const inOrder = sorted(line.words, (a, b) => a.x - b.x)
-      const size = median(inOrder.map((word) => word.size))
-      const middle = (line.top + line.bottom) / 2
-      for (const word of inOrder) {
-        if (
-          inOrder.length > 1 &&
-          word.size < size * 0.8 &&
-          word.y + word.h / 2 < middle - size * 0.1 &&
-          MARK.test(word.text)
-        ) {
-          word.raised = true
-        }
-      }
-      const { x, y, w, h } = boxOf(inOrder)
-      return { x, y, w, h, words: inOrder }
-    }),
-    (a, b) => a.y - b.y
-  )
-}
-
-type Interval = [from: number, to: number]
-
-/** The stretches from `left` to `right` that none of the words covers. */
-function freeOf(
-  words: readonly Word[],
-  left: number,
-  right: number
-): Interval[] {
-  const free: Interval[] = []
-  let at = left
-  for (const word of sorted(words, (a, b) => a.x - b.x)) {
-    if (word.x > at) {
-      free.push([at, word.x])
-    }
-    at = Math.max(at, word.x + word.w)
-  }
-  if (right > at) {
-    free.push([at, right])
-  }
-  return free
-}
-
-function intersect(a: readonly Interval[], b: readonly Interval[]): Interval[] {
-  const both: Interval[] = []
+function tablesIn(rows: readonly Line[], apart: number): FoundTable[] {
+  const extent = boxOf(rows)
+  const right = extent.x + extent.w
+  const frees = rows.map((row) => freeOf(row.words, extent.x, right))
+  const found: FoundTable[] = []
   let i = 0
-  let j = 0
-  while (i < a.length && j < b.length) {
-    const from = Math.max(a[i]![0], b[j]![0])
-    const to = Math.min(a[i]![1], b[j]![1])
-    if (to > from) {
-      both.push([from, to])
+  while (i < rows.length) {
+    let common = frees[i]!
+    let size = sizeOf(rows[i]!)
+    let any = guttersOf([rows[i]!], common, size * GUTTER).length > 0
+    let end = i
+    for (let j = i + 1; j < rows.length; j++) {
+      if (rows[j]!.y - (rows[j - 1]!.y + rows[j - 1]!.h) > apart) {
+        break
+      }
+      size = Math.min(size, sizeOf(rows[j]!))
+      const next = intersect(common, frees[j]!)
+      const has =
+        guttersOf(rows.slice(i, j + 1), next, size * GUTTER).length > 0
+      if (!has && any) {
+        break
+      }
+      common = next
+      if (has) {
+        any = true
+        end = j
+      } else if (j - i > 3) {
+        break
+      }
     }
-    if (a[i]![1] < b[j]![1]) {
+    const table = end > i ? tableOf(rows.slice(i, end + 1), false) : null
+    // A line close above it that keeps to the same columns shows that the
+    // rows are the end of columns of text, not a table.
+    const above = table === null ? undefined : rows[i + table.from - 1]
+    const first = table === null ? undefined : rows[i + table.from]
+    const carriedOn =
+      table !== null &&
+      above !== undefined &&
+      first !== undefined &&
+      found.at(-1)?.to !== i + table.from &&
+      first.y - (above.y + above.h) <= sizeOf(first) * 0.6 &&
+      table.gutters.some(
+        ([start, stop]) =>
+          above.words.some((word) => word.x + word.w <= start + 0.5) &&
+          above.words.some((word) => word.x >= stop - 0.5)
+      )
+    if (table === null || carriedOn) {
       i++
     } else {
-      j++
+      found.push({ ...table, from: i + table.from, to: i + table.to })
+      i += table.to
     }
   }
-  return both
+  return found
 }
 
 /**
- * The white space that runs down between columns of the rows: free in every
- * row, wide enough, and with words to both sides of it.
- */
-function guttersOf(
-  rows: readonly Line[],
-  free: readonly Interval[],
-  wide: number
-): Interval[] {
-  const words = rows.flatMap((row) => row.words)
-  return free.filter(
-    ([from, to]) =>
-      to - from >= wide &&
-      words.some((word) => word.x + word.w <= from + 0.5) &&
-      words.some((word) => word.x >= to - 0.5)
-  )
-}
-
-type Leaf = { rows: Line[]; table: boolean }
-
-/**
- * Cuts words into the stretches read one after another: a stretch of rows
- * with white space running down between its columns is read column by
- * column, each cut the same way in turn.
+ * Cuts words into the stretches read one after another: a table is read row
+ * by row, and a stretch of rows with white space running down between its
+ * columns is read column by column, each cut the same way in turn.
  */
 function flow(words: readonly Word[], em: number, depth = 0): Leaf[] {
   const rows = linesOf(words)
@@ -180,23 +98,33 @@ function flow(words: readonly Word[], em: number, depth = 0): Leaf[] {
   const frees = rows.map((row) => freeOf(row.words, left, right))
   // White deeper than this between two rows sets parts of the page apart.
   const apart = Math.max(em * 2, leading(rows) * 2.2)
+  const tables = depth > 6 ? [] : tablesIn(rows, apart)
   const leaves: Leaf[] = []
   let plain: Line[] = []
   const closePlain = () => {
     if (plain.length > 0) {
-      leaves.push({ rows: plain, table: false })
+      leaves.push({ rows: plain, table: null })
       plain = []
     }
   }
   let i = 0
   while (i < rows.length) {
+    const table = tables.find((each) => each.from === i)
+    if (table !== undefined) {
+      closePlain()
+      leaves.push({ rows: rows.slice(i, table.to), table: table.table })
+      i = table.to
+      continue
+    }
+    // Columns end where the next table begins.
+    const limit = tables.find((each) => each.from > i)?.from ?? rows.length
     // The longest run of rows from here on that shares a gutter. A wide
     // stretch of white across the page ends it: what is below is another
     // part of the page.
     let common = frees[i]!
     let end = i
     let gutters: Interval[] = guttersOf(rows.slice(i, i + 1), common, wide)
-    for (let j = i + 1; j < rows.length; j++) {
+    for (let j = i + 1; j < limit; j++) {
       if (rows[j]!.y - (rows[j - 1]!.y + rows[j - 1]!.h) > apart) {
         break
       }
@@ -220,8 +148,7 @@ function flow(words: readonly Word[], em: number, depth = 0): Leaf[] {
       continue
     }
     closePlain()
-    const band = rows.slice(i, end + 1)
-    const within = band.flatMap((row) => row.words)
+    const within = rows.slice(i, end + 1).flatMap((row) => row.words)
     const strips = [
       ...gutters.map(([from], index) =>
         within.filter(
@@ -232,20 +159,8 @@ function flow(words: readonly Word[], em: number, depth = 0): Leaf[] {
       ),
       within.filter((word) => word.x >= gutters.at(-1)![1] - 0.5),
     ].filter((strip) => strip.length > 0)
-    // Three columns or more of a few words a cell, most cells filled, are
-    // a table, which is read row by row.
-    const filled = strips.reduce((sum, strip) => sum + linesOf(strip).length, 0)
-    if (
-      strips.length >= 3 &&
-      band.length >= 3 &&
-      filled >= strips.length * band.length * 0.6 &&
-      within.length / (strips.length * band.length) <= 5
-    ) {
-      leaves.push({ rows: band, table: true })
-    } else {
-      for (const strip of strips) {
-        leaves.push(...flow(strip, em, depth + 1))
-      }
+    for (const strip of strips) {
+      leaves.push(...flow(strip, em, depth + 1))
     }
     i = end + 1
   }
@@ -361,12 +276,30 @@ function paragraphsOf(rows: readonly Line[]): Line[][] {
   return paragraphs
 }
 
-function byGeometry(words: readonly Word[], page: Page): Block[] {
-  const body = bodySize(words)
+function byGeometry(all: readonly Word[], page: Page): Block[] {
+  const body = bodySize(all)
   const blocks: Block[] = []
+  // The labels of a chart are no part of the text around it.
+  const every = linesOf(all)
+  const charted = new Set<Word>()
+  for (const chart of chartsIn(every, body)) {
+    const rows = chart.map((index) => every[index]!)
+    blocks.push({ ...boxOf(rows), kind: "chart", lines: rows })
+    for (const row of rows) {
+      for (const word of row.words) {
+        charted.add(word)
+      }
+    }
+  }
+  const words = all.filter((word) => !charted.has(word))
   for (const leaf of flow(words, body)) {
-    if (leaf.table) {
-      blocks.push({ ...boxOf(leaf.rows), kind: "table", lines: leaf.rows })
+    if (leaf.table !== null) {
+      blocks.push({
+        ...boxOf(leaf.rows),
+        kind: "table",
+        lines: leaf.rows,
+        table: leaf.table,
+      })
       continue
     }
     for (const lines of paragraphsOf(leaf.rows)) {
@@ -398,6 +331,13 @@ const SLACK = 2
 // together, as a paragraph it missed is.
 const MISSED_WORDS = 12
 
+/**
+ * What stands above or below the rows of a table within its region, such as
+ * a title: read as lines.
+ */
+const outside = (lines: Line[]): Block[] =>
+  lines.length === 0 ? [] : [{ ...boxOf(lines), kind: "table", lines }]
+
 function byRegions(
   words: readonly Word[],
   regions: readonly Region[],
@@ -428,10 +368,17 @@ function byRegions(
       inside[best]!.push(word)
     }
   }
-  const blocks: Block[] = held.map((region, index) => {
+  const blocks: Block[] = held.flatMap((region, index): Block[] => {
     const lines = linesOf(inside[index]!)
     const { x, y, w, h } = region
-    return { x, y, w, h, kind: region.kind, lines }
+    const found = region.kind === "table" ? tableOf(lines, true) : null
+    if (found === null) {
+      return [{ x, y, w, h, kind: region.kind, lines }]
+    }
+    return outside(lines.slice(0, found.from)).concat(
+      { x, y, w, h, kind: "table", lines, table: found.table },
+      outside(lines.slice(found.to))
+    )
   })
   // A stretch of text the model missed goes after the block above it.
   for (const missed of byGeometry(left, page)) {

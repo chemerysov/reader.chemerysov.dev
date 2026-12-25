@@ -433,7 +433,12 @@ export class SpeechPlayer {
     ) {
       const was = voiceFor(before, language).ref
       const now = voiceFor(preferences, language).ref
-      if (was.model === now.model && was.voice === now.voice) {
+      if (
+        was.model === now.model &&
+        was.voice === now.voice &&
+        preferences.skips.marks === before.skips.marks &&
+        preferences.skips.brackets === before.skips.brackets
+      ) {
         return
       }
     }

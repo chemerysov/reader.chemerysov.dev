@@ -79,13 +79,15 @@ public enum Chunks {
 
     /// The chunks of the text from `from` to `to`, sentence by sentence, each
     /// marked with its language, given the language of the text as a whole.
+    /// What `skips` leaves out is blank in them.
     public static func chunks(
-        of text: String, language: Language, from: Int = 0, to: Int? = nil
+        of text: String, language: Language, from: Int = 0, to: Int? = nil, skips: Skips = .none
     ) -> [Chunk] {
-        Segments.sentences(of: text, from: from, to: to)
+        let said = skips.silenced(text)
+        return Segments.sentences(of: text, from: from, to: to)
             .flatMap { splitLong(text, $0) }
             .map { span in
-                let piece = text.slice(span.start, span.end)
+                let piece = said.slice(span.start, span.end)
                 return Chunk(
                     text: piece, start: span.start,
                     language: Detect.language(ofSentence: piece, in: language))

@@ -6,7 +6,8 @@ import { keepPage, keptPage } from "@/lib/library"
 import type { Part, SpeechPlayer } from "@/speech/speech-player"
 
 import type { OutlineEntry, PageSize, Pdf, Written } from "./engine"
-import { furnitureKey, layOut, linesOf } from "./layout"
+import { furnitureKey, layOut } from "./layout"
+import { linesOf } from "./lines"
 import { type PageText, pageText } from "./text"
 import {
   baseOf,
@@ -27,7 +28,7 @@ export type Vision = {
 
 // Raised whenever a page would be made into text differently, so that what
 // was kept of it before is made again.
-const VERSION = 1
+const VERSION = 2
 // A page with fewer letters than this written in its file is a picture of a
 // page, and is recognised.
 const WRITTEN = 12

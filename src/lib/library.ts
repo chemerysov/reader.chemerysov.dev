@@ -78,7 +78,15 @@ const PICTURES = /^(?:\s*!\[[^\]]*\]\([^)]*\))+/
 
 /** A text's first line, without the marks Markdown puts on a heading. */
 export function titleOf(text: string): string {
-  const line = text.replace(PICTURES, "").trim().split("\n", 1)[0] ?? ""
+  const first = text.replace(PICTURES, "").trim().split("\n", 1)[0] ?? ""
+  // The row a table opens with is named by its cells.
+  const line = first.startsWith("|")
+    ? first
+        .split("|")
+        .map((cell) => cell.trim())
+        .filter((cell) => cell !== "")
+        .join(", ")
+    : first
   const title = line.replace(/^[#>\-*\s]+/, "").replace(/[*_`]/g, "")
   return title.length > TITLE_LENGTH
     ? `${title.slice(0, TITLE_LENGTH).trimEnd()}…`

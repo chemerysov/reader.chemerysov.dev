@@ -61,6 +61,10 @@
   --input: oklch(0.92 0.003 286);
   --ring: oklch(0.55 0.16 277);
   --radius: 0.5rem;
+  /* The sentence being read and the word in it: the accent, thin enough to
+     read through. */
+  --lit-sentence: oklch(0.55 0.16 277 / 10%);
+  --lit-word: oklch(0.55 0.16 277 / 28%);
 }
 
 :root[data-theme="dark"] {
@@ -78,6 +82,9 @@
   --muted: oklch(0.23 0.006 286);
   --muted-foreground: oklch(0.66 0.012 286);
   --accent: oklch(0.23 0.006 286);
+  /* Stronger on a dark ground, where a thin wash cannot be seen. */
+  --lit-sentence: oklch(0.62 0.15 277 / 40%);
+  --lit-word: oklch(0.62 0.15 277 / 75%);
   --accent-foreground: oklch(0.96 0.002 286);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 8%);
@@ -130,11 +137,11 @@
 }
 
 ::highlight(reader-sentence) {
-  background-color: color-mix(in oklab, var(--primary) 10%, transparent);
+  background-color: var(--lit-sentence);
 }
 
 ::highlight(reader-word) {
-  background-color: color-mix(in oklab, var(--primary) 28%, transparent);
+  background-color: var(--lit-word);
   color: var(--foreground);
 }
 
@@ -147,7 +154,7 @@
 /* The picture of the reader on the landing page (src/site/landing.tsx): a
    sentence lit up, and the word being heard moving along it. */
 .reading-sentence {
-  background-color: color-mix(in oklab, var(--primary) 10%, transparent);
+  background-color: var(--lit-sentence);
   border-radius: 0.2em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -160,7 +167,7 @@
 
 @keyframes reading-word {
   0% {
-    background-color: color-mix(in oklab, var(--primary) 28%, transparent);
+    background-color: var(--lit-word);
   }
   8.33%,
   100% {
@@ -211,7 +218,7 @@
     animation: none;
   }
   .reading-sentence > :nth-child(5) > .reading-word {
-    background-color: color-mix(in oklab, var(--primary) 28%, transparent);
+    background-color: var(--lit-word);
   }
 }
 

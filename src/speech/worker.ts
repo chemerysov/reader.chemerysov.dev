@@ -19,6 +19,7 @@ import {
 import { detectLanguage } from "./detect"
 import type { Language } from "./languages"
 import type { FromWorker, Preferences, ToWorker } from "./messages"
+import type { Skips } from "./skips"
 
 function post(message: FromWorker, transfer: Transferable[] = []) {
   self.postMessage(message, transfer)
@@ -205,6 +206,7 @@ let reading: {
   engine: Engine
   language: Language
   native: boolean
+  skips: Skips
 } | null = null
 
 async function handle(message: ToWorker) {
@@ -244,7 +246,7 @@ async function handle(message: ToWorker) {
               type: "chunks",
               requestId,
               part,
-              chunks: chunksOf(text, reading.language, from, to),
+              chunks: chunksOf(text, reading.language, from, to, reading.skips),
               language: reading.language,
               native: reading.native,
             })
@@ -254,6 +256,7 @@ async function handle(message: ToWorker) {
         return
       }
       const language = languageOf(text, preferences)
+      const { skips } = preferences
       const { setup, native } = await setupFor(preferences, language)
       supersede(setup)
       enqueue(async () => {
@@ -261,12 +264,12 @@ async function handle(message: ToWorker) {
         if (engine === null) {
           return
         }
-        reading = { requestId, engine, language, native }
+        reading = { requestId, engine, language, native, skips }
         post({
           type: "chunks",
           requestId,
           part,
-          chunks: chunksOf(text, language, from, to),
+          chunks: chunksOf(text, language, from, to, skips),
           language,
           native,
         })

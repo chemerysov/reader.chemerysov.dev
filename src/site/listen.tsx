@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { DEFAULT_VOICE } from "@/speech/catalog"
+import { NO_SKIPS } from "@/speech/skips"
 import { SpeechPlayer } from "@/speech/speech-player"
 
 import { Listening } from "./listening"
@@ -28,7 +29,7 @@ if (current && start !== null && main !== null) {
   root.className = "absolute inset-x-0 top-0"
   document.body.append(root)
   const player = new SpeechPlayer(
-    { voice: DEFAULT_VOICE, byLanguage: {}, language: "en" },
+    { voice: DEFAULT_VOICE, byLanguage: {}, language: "en", skips: NO_SKIPS },
     "auto",
     startRecording
   )

@@ -4,12 +4,15 @@ import type { Device, VoiceChoice } from "./catalog"
 import type { Chunk } from "./chunks"
 import type { Setup } from "./files"
 import type { Language } from "./languages"
+import type { Skips } from "./skips"
 import type { WordTiming } from "./timing"
 
 /** What the reader has set that decides how a text is spoken. */
 export type Preferences = VoiceChoice & {
   /** The language of the texts, or "auto" to tell it from each text. */
   language: Language | "auto"
+  /** What is shown but not said. */
+  skips: Skips
 }
 
 export type ToWorker =

@@ -11,7 +11,7 @@
 import { join } from "node:path"
 
 import { serve } from "../tools/serve.mjs"
-import { BOOK, fixtures, PAPER } from "./fixtures.mjs"
+import { BOOK, fixtures, PAPER, REPORT } from "./fixtures.mjs"
 import { open } from "./voices.mjs"
 
 const layout = process.env.LAYOUT ?? "model"
@@ -479,6 +479,47 @@ check(
   "a file that is not a PDF says so"
 )
 
+// A report's tables are read row by row, each cell after the name of its
+// column, though no rule is drawn around their cells, and its chart is left
+// out, with the layout model and without it.
+await pick("report.pdf")
+await view.waitFor()
+await hasWords(0)
+const report = await wordsOf(0)
+const rows = REPORT.rows.map((row) => report.indexOf(row))
+check(
+  rows.every((place, i) => place !== -1 && (i === 0 || place > rows[i - 1])),
+  `a table with no rules is read row by row, each cell after its column's name (${rows.join(" ")})`
+)
+check(
+  report.includes(REPORT.caption) &&
+    report.includes(REPORT.after) &&
+    !report.includes(REPORT.chartLabel) &&
+    !/\b50 100 150\b/.test(report),
+  "its chart is left out, labels and axis, and its caption is read"
+)
+check(
+  report.includes("2025 [7]") && !/row\. 2\b/.test(report),
+  "a number in brackets stays on the page, and a raised one is not laid over it"
+)
+await page
+  .locator('[data-page="1"]')
+  .evaluate((sheet) => sheet.scrollIntoView())
+await hasWords(1)
+const second = await wordsOf(1)
+check(
+  REPORT.account.every((row) => second.includes(row)),
+  "the lines of an account are rows of their own, under names of two lines"
+)
+check(
+  REPORT.pairs.every((pair) => second.includes(pair)),
+  "a table of two columns is read as a name and what is said of it"
+)
+// WebKit reports a load cut short by a new address as an error.
+await page.waitForLoadState("networkidle")
+await page.goto(`${base}/app/`, { waitUntil: "load" })
+await page.getByRole("heading", { name: "Library" }).waitFor()
+
 // A PDF is removed with all that was kept of it.
 const keptOf = () =>
   page.evaluate(
@@ -498,7 +539,13 @@ const keptOf = () =>
       })
   )
 const before = await keptOf()
-for (const name of ["The Long Book", "stamped", "scan", PAPER.title]) {
+for (const name of [
+  REPORT.title,
+  "The Long Book",
+  "stamped",
+  "scan",
+  PAPER.title,
+]) {
   await library
     .getByRole("button", { name: new RegExp(`^Remove ${name}`) })
     .click()
@@ -507,7 +554,7 @@ for (const name of ["The Long Book", "stamped", "scan", PAPER.title]) {
 await page.getByText("Books, documents, web pages").waitFor()
 const after = await keptOf()
 check(
-  before.files === 4 &&
+  before.files === 5 &&
     before.pages > 3 &&
     after.files === 0 &&
     after.pages === 0,

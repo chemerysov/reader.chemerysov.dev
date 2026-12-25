@@ -29,6 +29,41 @@ private let vision = PageVision(recognise: Recognition.words(on:))
         return true
     }
 
+    /// A report as a browser prints one: its tables have no rules around
+    /// their cells, which run over several lines.
+    @Test func readsTablesWithoutRules() async throws {
+        let document = try open(
+            "report.pdf", reads: Reads(captions: true, footnotes: false, tables: true, references: false))
+        let first = try await document.textOf(0).spoken
+        #expect(
+            inOrder(
+                first,
+                [
+                    "Rule: Product safety [20]; What it requires: A kit for ages 14 and over is an ordinary product under this rule.",
+                    "Relief for a small seller: None. The operator can be a paid service.",
+                    "Rule: Consumer rights [36]; What it requires: Fourteen days to withdraw without a reason.",
+                    "Rule: Guarantee; What it requires: At least two years; Relief for a small seller: None.",
+                    "Each rule is taken from the act itself",
+                ]), "each row, cell by cell, after the names of the columns: \(first)")
+        // Its chart is left out, labels and axis, and what follows is read.
+        #expect(!first.contains("Sweden") && !first.contains("100 150"))
+        #expect(first.contains("Demand per person in four markets.") && first.contains("Demand is highest in the north"))
+        // A raised number that points to a source is not read; one in
+        // brackets is left to the voice's settings.
+        #expect(first.contains("in a row. Buyers") && first.contains("2025 [7]."))
+        let second = try await document.textOf(1).spoken
+        #expect(
+            inOrder(
+                second,
+                [
+                    "Revenue; 2024 £m: 389.9; 2023 £m: 364.3.",
+                    "Administrative expenses; 2024 £m: (133.6); 2023 £m: (106.3).",
+                    "Profit before tax; 2024 £m: 258.4; 2023 £m: 259.7.",
+                    "Country: Point.",
+                    "Italy: A fee for pictures of state-owned heritage, even when copyright has ended.",
+                ]), "the lines of an account, and a table of two columns: \(second)")
+    }
+
     @Test func readsColumnsInOrder() async throws {
         let document = try open("paper.pdf")
         #expect(document.pages == 2)

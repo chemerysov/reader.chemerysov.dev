@@ -30,6 +30,10 @@ const {
     files,
     documents,
     library,
+    skips,
+    layout,
+    pageTexts,
+    pages,
   },
 } = await runnerImport("/ios/tools/web.ts", {
   configFile: false,
@@ -264,6 +268,9 @@ const MARKDOWN = [
   "A [link](https://example.com/page) and an ![image of a cat](cat.png), then a bare https://example.com address.",
   "![](picture:1.jpg#600x400)\n\n# A book\n\nWords, ![a sign](picture:2.png#20x20) and more.\n\n![The map of the coast](picture:3.jpg#1200x911)\n\nAfter the map.",
   "| Voice | Speed |\n| --- | ---: |\n| Marigold | 2x |\n| Otis | 1.5x |\n\nAfter the table.",
+  "| Market | People, m | Spending |\n|---|---:|---:|\n| Germany | 83.5 | 33.1 |\n| Malta | | 21.6 |\n| **France** | 69.0 | `26.5` |",
+  "| Rule | What it requires | Relief |\n|---|---|---|\n| Product safety | A kit for ages 14 and over is an ordinary product. An operator must be named. | None |\n| Guarantee | At least two years | None. Longer in some states |",
+  "| Oak | 12 | 30 |\n|---|---|---|\n| Elm | 9 | 22 |\n\n| Can it be chosen? | Whose law | Note |\n|---|---|---|\n| No | The buyer's, wherever the seller is | See [32] |\n| Yes | The one the contract names, in every case | |",
   "```js\nconst a = 1\nconsole.log(a)\n```\n\nText after code.",
   "- [x] done\n- [ ] not done\n\nA line  \nbroken hard.",
   "Plain text.\nWith two lines.\n\n    And an indented one.\n\nNothing here is Markdown, not even 1999. That year.",
@@ -275,7 +282,69 @@ const MARKDOWN = [
   "",
 ]
 
+// Texts with marks that point to a note or a source, and with brackets.
+const MARKED = [
+  "Sets rose 18% [7]. Revenue rose too.³ The market [11, 10, 12] . That",
+  "as shown [4–6], and [a] here[note 2]; a claim[citation needed] and a note[^1].",
+  "the [sic] spelling of [1998] papers, the claim¹ holds.²³ An area of 5 m² and 10² items†",
+  "as was found.3 Then came more,12 and “so on.”4\nSee Fig.3 and No.5 of 2019.5 and version.2024 too",
+  "A kit (of 300 bricks) costs £60 [see below]. Outer (with (inner) parts) text.",
+  "f(x) under Article 16(c) applies. An open (bracket\nthat never) closes",
+  "Growth held [7]. (See the appendix.) It ended.² Читання (вголос) допомагає.[3]",
+  long,
+]
+const PAGE = { width: 600, height: 800 }
+const READS = {
+  captions: true,
+  footnotes: false,
+  tables: true,
+  references: false,
+  marks: false,
+}
+
 await write(`${FIXTURES}/parity.json`, {
+  skips: MARKED.flatMap((text) =>
+    [
+      { marks: true, brackets: false },
+      { marks: false, brackets: true },
+      { marks: true, brackets: true },
+    ].map((each) => ({
+      text,
+      ...each,
+      said: skips.silenced(text, each),
+      chunks: chunks.chunksOf(text, "en", 0, text.length, each),
+    }))
+  ),
+  layout: pages.CASES.map(({ name, words, regions }) => {
+    // As they are before the layout marks the raised ones among them.
+    const given = structuredClone(words)
+    const blocks = layout.layOut(words, PAGE, regions)
+    const text = pageTexts.pageText(blocks, READS)
+    return {
+      name,
+      words: given,
+      regions,
+      kinds: blocks.map((block) => block.kind),
+      tables: blocks.flatMap((block) =>
+        block.table === undefined
+          ? []
+          : [
+              {
+                header: block.table.header,
+                rows: block.table.rows.map((row) =>
+                  row.map((cell) =>
+                    cell
+                      .map((line) => line.words.map((w) => w.text).join(" "))
+                      .join(" ")
+                  )
+                ),
+              },
+            ]
+      ),
+      spoken: text.spoken,
+      places: text.places.map(({ at, end }) => [at, end]),
+    }
+  }),
   markdown: MARKDOWN.map((text) => {
     const { markdown, spoken } = documents.toDocument(text)
     return { text, markdown, spoken }

@@ -147,6 +147,28 @@ struct Parity: Decodable {
     let markdown: [Marked]
     let titles: [Titled]
     let normalizeEnglish: [[String]]
+    struct Skipped: Decodable {
+        let text: String
+        let marks: Bool
+        let brackets: Bool
+        let said: String
+        let chunks: [ChunkCase]
+    }
+    struct Laid: Decodable {
+        struct Table: Decodable, Equatable {
+            let header: Bool
+            let rows: [[String]]
+        }
+        let name: String
+        let words: [PageWord]
+        let regions: [PageRegion]?
+        let kinds: [String]
+        let tables: [Table]
+        let spoken: String
+        let places: [[Int]]
+    }
+    let skips: [Skipped]
+    let layout: [Laid]
     let runs: [Runs]
     let detect: [Detected]
     let sentences: [Sentences]
@@ -189,6 +211,38 @@ private func short(_ text: String) -> String {
                     #expect(document.spoken.slice(at, at + inline.text.units) == inline.text)
                 }
             }
+        }
+    }
+
+    @Test func skips() {
+        for each in parity.skips {
+            let skips = Skips(marks: each.marks, brackets: each.brackets)
+            #expect(skips.silenced(each.text) == each.said, "what is left to say of \(short(each.text))")
+            let chunks = Chunks.chunks(of: each.text, language: .english, skips: skips)
+            #expect(chunks.map(\.text) == each.chunks.map(\.text), "chunks of \(short(each.text))")
+            #expect(chunks.map(\.start) == each.chunks.map(\.start))
+        }
+    }
+
+    @Test func layout() {
+        let reads = Reads(captions: true, footnotes: false, tables: true, references: false)
+        for each in parity.layout {
+            let blocks = Layout.layOut(
+                each.words, page: Layout.Page(width: 600, height: 800), regions: each.regions)
+            #expect(blocks.map(\.kind.rawValue) == each.kinds, "the blocks of \(each.name)")
+            let tables = blocks.compactMap(\.table).map { table in
+                Parity.Laid.Table(
+                    header: table.header,
+                    rows: table.rows.map { row in
+                        row.map { cell in
+                            cell.map { $0.words.map(\.text).joined(separator: " ") }.joined(separator: " ")
+                        }
+                    })
+            }
+            #expect(tables == each.tables, "the tables of \(each.name)")
+            let text = PageText(blocks: blocks, reads: reads)
+            #expect(text.spoken == each.spoken, "what is read of \(each.name)")
+            #expect(text.places.map { [$0.at, $0.end] } == each.places)
         }
     }
 

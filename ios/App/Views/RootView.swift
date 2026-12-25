@@ -52,9 +52,18 @@ struct RootView: View {
 
 extension Color {
     static let accent = Color("AccentColor")
-    /// The sentence being read, and the word in it.
-    static let sentence = Color.accent.opacity(0.10)
-    static let word = Color.accent.opacity(0.28)
+    /// The sentence being read, and the word in it: the accent, thin enough
+    /// to read through, and stronger on a dark ground, where a thin wash
+    /// cannot be seen.
+    static let sentence = Color(lit(light: 0.10, dark: 0.40))
+    static let word = Color(lit(light: 0.28, dark: 0.75))
+
+    private static func lit(light: Double, dark: Double) -> UIColor {
+        UIColor { traits in
+            (UIColor(named: "AccentColor") ?? .tintColor).resolvedColor(with: traits)
+                .withAlphaComponent(traits.userInterfaceStyle == .dark ? dark : light)
+        }
+    }
 }
 
 /// An amount of megabytes as shown, in gigabytes from a thousand up.
