@@ -517,8 +517,46 @@ check(
 )
 // WebKit reports a load cut short by a new address as an error.
 await page.waitForLoadState("networkidle")
+
+// A PDF whose title is the name of the file a browser printed it from is
+// named by its own file, when it is opened and where it was kept before.
+await pick("quarterly-notes.pdf")
+await view.waitFor()
+await hasWords(0)
+check(
+  (await page.title()) === "quarterly-notes · Reader",
+  `a title that is a file's name gives way to the PDF's own name (${await page.title()})`
+)
+await page.waitForLoadState("networkidle")
+await page.evaluate(
+  () =>
+    new Promise((resolve) => {
+      const request = indexedDB.open("reader")
+      request.onsuccess = () => {
+        const db = request.result
+        const entries = db
+          .transaction(["entries"], "readwrite")
+          .objectStore("entries")
+        const all = entries.getAll()
+        all.onsuccess = () => {
+          const entry = all.result.find(
+            (each) => each.title === "quarterly-notes"
+          )
+          entries.put({ ...entry, title: "preview.html" }).onsuccess = () => {
+            db.close()
+            resolve()
+          }
+        }
+      }
+    })
+)
 await page.goto(`${base}/app/`, { waitUntil: "load" })
 await page.getByRole("heading", { name: "Library" }).waitFor()
+await library.getByRole("button", { name: /^Remove quarterly-notes/ }).waitFor()
+check(
+  (await library.getByText("preview.html").count()) === 0,
+  "one kept under such a title before is named anew"
+)
 
 // A PDF is removed with all that was kept of it.
 const keptOf = () =>
@@ -540,6 +578,7 @@ const keptOf = () =>
   )
 const before = await keptOf()
 for (const name of [
+  "quarterly-notes",
   REPORT.title,
   "The Long Book",
   "stamped",
@@ -554,7 +593,7 @@ for (const name of [
 await page.getByText("Books, documents, web pages").waitFor()
 const after = await keptOf()
 check(
-  before.files === 5 &&
+  before.files === 6 &&
     before.pages > 3 &&
     after.files === 0 &&
     after.pages === 0,

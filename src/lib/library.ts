@@ -8,6 +8,7 @@ import { Dexie, liveQuery, type Table } from "dexie"
 import { useEffect, useState } from "react"
 
 import type { Section } from "@/import"
+import { givenTitle, nameOfFile } from "@/pdf/title"
 import type { PageAnalysis } from "@/pdf/types"
 
 /** A kept text, without the text itself, as the library lists it. */
@@ -197,6 +198,34 @@ export async function keepPdf(
   )
 }
 
+/**
+ * Names the PDFs kept under a title that says nothing, such as the name of
+ * the file a browser printed them from, by the names of their own files.
+ */
+async function nameKeptPdfs(): Promise<void> {
+  const unnamed = await library.entries
+    .filter((entry) => entry.kind === "pdf" && givenTitle(entry.title) === null)
+    .toArray()
+  for (const entry of unnamed) {
+    // oxlint-disable-next-line no-await-in-loop -- A few at most, once.
+    const kept = await library.files.get(entry.id)
+    if (kept?.file instanceof File && kept.file.name !== "") {
+      const title = nameOfFile(kept.file.name).slice(0, TITLE_LENGTH)
+      if (title !== entry.title) {
+        // oxlint-disable-next-line no-await-in-loop -- A few at most, once.
+        await library.entries.update(entry.id, { title })
+      }
+    }
+  }
+}
+
+let naming: Promise<void> | null = null
+/** Once in a visit, before anything kept is listed or opened. */
+const named = () =>
+  (naming ??= nameKeptPdfs().catch(() => {
+    // A browser that keeps no database has nothing to name.
+  }))
+
 /** Keeps the pictures of a kept text or book. */
 export async function keepPictures(id: number, pictures: PictureFiles) {
   // Not for an entry removed meanwhile.
@@ -257,6 +286,7 @@ export type Kept =
 
 /** A kept text and where its last reading stopped, or null if it is gone. */
 export async function openText(id: number): Promise<Kept | null> {
+  await named()
   const [entry, body] = await Promise.all([
     library.entries.get(id),
     library.bodies.get(id),
@@ -391,6 +421,7 @@ export async function exportTexts(): Promise<string> {
 export function useEntries(): Entry[] | null {
   const [entries, setEntries] = useState<Entry[] | null>(null)
   useEffect(() => {
+    void named()
     const subscription = liveQuery(() =>
       // oxlint-disable-next-line unicorn/no-array-reverse -- Dexie's own, of a query.
       library.entries.orderBy("updated").reverse().toArray()

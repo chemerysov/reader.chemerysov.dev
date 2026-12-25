@@ -167,6 +167,11 @@ struct Parity: Decodable {
         let spoken: String
         let places: [[Int]]
     }
+    struct Given: Decodable {
+        let given: String
+        let title: String?
+    }
+    let pdfTitles: [Given]
     let skips: [Skipped]
     let layout: [Laid]
     let runs: [Runs]
@@ -211,6 +216,12 @@ private func short(_ text: String) -> String {
                     #expect(document.spoken.slice(at, at + inline.text.units) == inline.text)
                 }
             }
+        }
+    }
+
+    @Test func pdfTitles() {
+        for each in parity.pdfTitles {
+            #expect(PdfFile.given(each.given) == each.title, "the title a PDF gives as \(each.given)")
         }
     }
 

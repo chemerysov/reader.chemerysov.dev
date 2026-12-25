@@ -2,7 +2,8 @@
 // two columns with a chart, a table, a footnote and running heads; the same
 // paper as pictures of its pages, slightly askew, as a scan is, and that scan
 // with a line of text stamped on it; a report whose tables have no rules
-// around their cells, with a chart and numbered sources; and a long
+// around their cells, with a chart and numbered sources; a page whose title
+// is the name of the file it was printed from; and a long
 // book with a table of contents. With them, for the checks of other kinds of
 // file: a novel as an EPUB, long enough to be opened as a book, a picture of
 // a page, and the files of `test/fixtures/import/`. They are made once, with
@@ -18,7 +19,7 @@ import { chromium } from "playwright"
 
 const KEPT = resolve("node_modules/.cache/reader-fixtures")
 // Raised when the fixtures change, so that old ones are made again.
-const VERSION = 8
+const VERSION = 9
 
 /** What the paper says, for the checks to look for. */
 export const PAPER = {
@@ -421,6 +422,14 @@ async function make() {
       printBackground: true,
       path: join(KEPT, "report.pdf"),
     })
+
+    // A page printed from a file that has no title of its own: the browser
+    // writes the file's name in as the PDF's title.
+    await page.setContent(
+      `<!doctype html><title>preview.html</title><p>${fill(4)}</p>`,
+      { waitUntil: "load" }
+    )
+    await page.pdf({ ...pdf, path: join(KEPT, "quarterly-notes.pdf") })
 
     await page.setContent(book(), { waitUntil: "load" })
     await page.pdf({

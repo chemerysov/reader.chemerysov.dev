@@ -292,6 +292,15 @@ final class AppModel {
             case let .pdf(file, title, position):
                 do {
                     let opened = try await Task.detached { try PdfFile(url: file) }.value
+                    // One kept under a title that says nothing, such as the
+                    // name of the file a browser printed it from, is named
+                    // by how it opens.
+                    var title = title
+                    if PdfFile.given(title) == nil, let name = opened.opening {
+                        title = name
+                        await library.rename(id, name)
+                        await refresh()
+                    }
                     putPdf(opened, title, id, position)
                     path = [.text]
                 } catch {

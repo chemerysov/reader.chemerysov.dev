@@ -77,6 +77,7 @@ import { pageZooms, textSizes, zoomed } from "@/lib/text-size"
 import { PdfDocument } from "@/pdf/document"
 import { openPdf, type Pdf, PdfError } from "@/pdf/engine"
 import { isPicture, pictureAsPdf } from "@/pdf/picture"
+import { nameOfFile } from "@/pdf/title"
 import { baseOf, pageOf, type Reads } from "@/pdf/types"
 import { usesLayoutModel, useVision, vision } from "@/pdf/vision"
 import type { Language } from "@/speech/languages"
@@ -679,9 +680,7 @@ export function App() {
         opened?.kind === "picture" || (opened === null && !(await isPdf(file)))
       const source = pictured ? await pictureAsPdf(file) : file
       const pdfFile = await openPdf(source)
-      const title =
-        pdfFile.title ??
-        (file.name.replace(/\.[a-z0-9]{1,5}$/i, "") || "Untitled")
+      const title = pdfFile.title ?? nameOfFile(file.name)
       // Kept first, so that its pages are kept with it as they are read.
       const id = chosen.keepTexts
         ? await keepPdf(source, title, pdfFile.pages).catch(() => null)

@@ -63,11 +63,41 @@ public final class PdfFile: @unchecked Sendable {
         pages = document.pageCount
     }
 
-    /// The title the file gives itself, if it gives one.
+    // The endings of the files documents are made from.
+    private static let fileName = Pattern(
+        #"\.(?:html?|xhtml|php|aspx?|docx?|docm|dotx?|rtf|odt|pages|txt|md|tex|dvi|ps|eps|indd|qxd|pdf|pptx?|key|odp|xlsx?|csv|ai|psd|svg|png|jpe?g|tiff?)$"#,
+        [.caseInsensitive])
+    // A name given to what was never named.
+    private static let unnamed = Pattern(
+        #"^(?:untitled(?:[\s_-]*\d+)?(?:\sdocument)?|(?:document|presentation|slide|book|sheet)\s?\d+|(?:microsoft|ms)\s(?:word|powerpoint|excel)\b.*|about:blank)$"#,
+        [.caseInsensitive])
+    // Where a page was printed from.
+    private static let address = Pattern(
+        #"^(?:[a-z][a-z0-9+.-]*://|(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:/|$)|/|[a-z]:\\)"#,
+        [.caseInsensitive])
+
+    /// The title a file gives itself, or nil where it gives none worth
+    /// showing: programs write one in for want of a title, such as the name
+    /// of the file they printed. A port of the web app's `title.ts`.
+    public static func given(_ given: String?) -> String? {
+        let title = (given ?? "").trimmed()
+        return title.units <= 2 || fileName.test(title) || unnamed.test(title) || address.test(title)
+            ? nil : title
+    }
+
+    /// The title the file gives itself, if it gives one that says something.
     public var title: String? {
         lock.withLock {
-            let title = (document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String)?.trimmed()
-            return title?.isEmpty == false ? title : nil
+            Self.given(document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String)
+        }
+    }
+
+    /// The first line printed on its first page, which names a file kept
+    /// under a title that says nothing.
+    public var opening: String? {
+        lock.withLock {
+            document.page(at: 0)?.string?.components(separatedBy: .newlines).map { $0.trimmed() }
+                .first { $0.units > 2 }
         }
     }
 

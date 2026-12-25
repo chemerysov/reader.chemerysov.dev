@@ -153,6 +153,11 @@ public actor Library {
         save()
     }
 
+    /// Gives an entry another name.
+    public func rename(_ id: Int, _ title: String) {
+        change(id) { $0.title = title.slice(0, Self.titleLength) }
+    }
+
     /// Keeps a text, as a new entry or in place of the entry `id`. A folder
     /// of the pictures it came with is moved to the library with it.
     public func keepText(_ id: Int?, _ text: String, pictures: URL? = nil, now: Date = .now) -> Int {

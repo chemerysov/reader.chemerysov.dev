@@ -9,6 +9,7 @@ import "./polyfills"
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist"
 
 import type { Word } from "./types"
+import { givenTitle } from "./title"
 import { type Measure, type TextRun, wordsOf } from "./words"
 
 // PDF.js's own files, which `tools/pdfjs.ts` puts beside the app: the
@@ -166,10 +167,6 @@ const isReference = (value: unknown): value is { num: number; gen: number } =>
   "num" in value &&
   "gen" in value
 
-// A title a program wrote in for want of one says nothing.
-const NO_TITLE =
-  /^(?:untitled|microsoft word\b.*|.*\.(?:docx?|pdf|tex|dvi|indd))$/i
-
 export async function openPdf(file: Blob): Promise<Pdf> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs")
   worker ??= new Worker(new URL("./pdf-worker.ts", import.meta.url), {
@@ -223,11 +220,9 @@ export async function openPdf(file: Blob): Promise<Pdf> {
   let title: string | null = null
   try {
     const { info } = await doc.getMetadata()
-    const given: unknown =
+    title = givenTitle(
       typeof info === "object" && "Title" in info ? info.Title : null
-    if (typeof given === "string" && given.trim().length > 2) {
-      title = NO_TITLE.test(given.trim()) ? null : given.trim()
-    }
+    )
   } catch {
     // A file without a title is named after itself.
   }

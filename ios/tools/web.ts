@@ -18,6 +18,7 @@ export * as skips from "../../src/speech/skips"
 export * as layout from "../../src/pdf/layout"
 export * as pageTexts from "../../src/pdf/text"
 export * as pages from "../../src/pdf/layout.cases"
+export * as pdfTitles from "../../src/pdf/title"
 
 import { readFile } from "node:fs/promises"
 

@@ -6,6 +6,7 @@ import SwiftUI
 struct ReaderScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.horizontalSizeClass) private var width
     @State private var barHeight = 96.0
 
     private var look: TextLook {
@@ -42,6 +43,9 @@ struct ReaderScreen: View {
         }
         .navigationTitle(model.title ?? "New text")
         .navigationBarTitleDisplayMode(.inline)
+        // A phone's bar has no room for the name beside its buttons, as the
+        // website's has none; the way back still carries it.
+        .toolbar(removing: width == .compact ? .title : nil)
         .toolbar { toolbar }
         .sheet(isPresented: Bindable(model).pagesOpen) {
             if let pdf = model.pdf {

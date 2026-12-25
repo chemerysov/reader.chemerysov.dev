@@ -34,6 +34,7 @@ const {
     layout,
     pageTexts,
     pages,
+    pdfTitles,
   },
 } = await runnerImport("/ios/tools/web.ts", {
   configFile: false,
@@ -302,7 +303,38 @@ const READS = {
   marks: false,
 }
 
+// Titles as PDFs give them: some say something, some were written in by a
+// program for want of one.
+const GIVEN = [
+  "Selling Kits Abroad",
+  "Introduction to Node.js",
+  "Version 2.0 of the plan",
+  "  Padded  ",
+  "preview.html",
+  "report-final.docx",
+  "Microsoft Word - report.docx",
+  "slides.PPTX",
+  "Untitled",
+  "untitled-3",
+  "Untitled document",
+  "Document1",
+  "Presentation 2",
+  "about:blank",
+  "http://localhost:8011/app/",
+  "localhost:6012/report",
+  "127.0.0.1:5500/index",
+  "file:///Users/someone/page",
+  "/tmp/out",
+  "C:\\Users\\someone\\out",
+  "ab",
+  "",
+]
+
 await write(`${FIXTURES}/parity.json`, {
+  pdfTitles: GIVEN.map((given) => ({
+    given,
+    title: pdfTitles.givenTitle(given),
+  })),
   skips: MARKED.flatMap((text) =>
     [
       { marks: true, brackets: false },
