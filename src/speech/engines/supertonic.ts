@@ -4,6 +4,7 @@
 
 import type { Tensor } from "onnxruntime-web"
 
+import { straightened } from "../apostrophes"
 import { languagesOf, modelOf } from "../catalog"
 import type { Language } from "../languages"
 import { alignWords } from "../timing"
@@ -51,7 +52,7 @@ const REPLACED: [RegExp, string][] = [
 ]
 
 function clean(text: string): string {
-  let result = text.normalize("NFKD")
+  let result = straightened(text).normalize("NFKD")
   for (const [from, to] of REPLACED) {
     result = result.replace(from, to)
   }

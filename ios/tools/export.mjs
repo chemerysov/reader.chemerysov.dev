@@ -161,6 +161,8 @@ const TEXTS = [
   "   \n\n  ",
   "One.",
   "no capital here. still two sentences? yes! OK.",
+  // The apostrophe as different programs write it.
+  "The companyʼs plan, the consumer’s choice, the state′s tax, donʼt, it＇s, we`ll and the city ’s own; lʼhomme, компʼютер.",
 ]
 
 const sentenceCases = TEXTS.map((text) => ({

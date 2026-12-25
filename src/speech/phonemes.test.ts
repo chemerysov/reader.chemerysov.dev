@@ -50,6 +50,9 @@ describe("runsOf", () => {
   })
 })
 
+const possessives = (mark: string) =>
+  `The consumer${mark}s choice, the company${mark}s plan: don${mark}t.`
+
 describe("phonemize", () => {
   // misaki, which the models were trained with, gives exactly this.
   it("writes English as the models were trained to hear it", async () => {
@@ -60,6 +63,22 @@ describe("phonemize", () => {
       )
     ).toBe(
       "həlˈO wˈɜɹld, dˈɑktəɹ smˈɪθ pˈAd twˈɛlv dˈɑləɹz ænd fˈɪfti sˈɛnts ɪn twˈɛnti twˈɛnti fˈɔɹ. hˌW ɑɹ ju tədˈA?"
+    )
+  })
+
+  it("knows an apostrophe however it is written", async () => {
+    const said = await phonemize(possessives("'"), "en")
+    expect(said).toBe("ðə kənsˈuməɹz ʧˈYs, ðə kˈʌmpəniz plˈæn: dˈOnt.")
+    for (const mark of "’‘ʼʹʻʽˈ′´`＇‛ꞌ՚\u0092") {
+      // oxlint-disable-next-line no-await-in-loop -- eSpeak NG speaks one language at a time.
+      expect(await phonemize(possessives(mark), "en"), mark).toBe(said)
+    }
+    expect(await phonemize(possessives("\u200B’"), "en")).toBe(said)
+    expect(
+      await phonemize("The company ’s plan, the company’ s plan", "en")
+    ).toBe("ðə kˈʌmpəniz plˈæn, ðə kˈʌmpəniz plˈæn")
+    expect(await phonemize("lʼhomme, dʼabord", "fr")).toBe(
+      await phonemize("l'homme, d'abord", "fr")
     )
   })
 

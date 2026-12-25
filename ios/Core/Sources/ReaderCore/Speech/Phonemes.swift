@@ -72,6 +72,8 @@ public struct Phonemizer: Sendable {
     private static let miss = Pattern(#"\b(?:Ms\.|MS\.(?= [A-Z]))"#)
     private static let missus = Pattern(#"\b(?:Mrs\.|MRS\.(?= [A-Z]))"#)
     private static let etc = Pattern(#"\betc\.(?! [A-Z])"#, [.caseInsensitive])
+    // "company 's", as text taken from a page may have it.
+    private static let apart = Pattern(#"(\p{L})(?: ['’]|['’] )s\b"#)
     private static let yeah = Pattern(#"\b(y)eah?\b"#, [.caseInsensitive])
     private static let timeOfDay = Pattern(#"\b(?:[1-9]|1[0-2]):[0-5]\d\b(?!:)"#)
     private static let years = Pattern(#"\b\d{4}s?\b(?![.,:]\d)"#)
@@ -95,6 +97,7 @@ public struct Phonemizer: Sendable {
         result = miss.replace(result, with: "Miss")
         result = missus.replace(result, with: "Mrs")
         result = etc.replace(result, with: "etc")
+        result = apart.replace(result, with: "$1's")
         result = yeah.replace(result, with: "$1e'a")
         // A time of day, unless it is part of a longer run of figures.
         let whole = result
@@ -315,7 +318,8 @@ public struct Phonemizer: Sendable {
     /// The phonemes of a piece of text in a language, with its punctuation
     /// kept for the model to pause at.
     public func phonemize(_ text: String, language: Language, british: Bool = false) throws -> String {
-        let clean = Self.normalize(language == .english ? Self.normalizeEnglish(text) : text)
+        let written = Apostrophes.straightened(text)
+        let clean = Self.normalize(language == .english ? Self.normalizeEnglish(written) : written)
         var parts: [String] = []
         var from = 0
         func speak(_ to: Int) throws {

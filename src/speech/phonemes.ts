@@ -4,6 +4,7 @@
 // rewritten the way misaki rewrites it. The English text is first put in
 // words as kokoro-js does (Apache-2.0, github.com/hexgrad/kokoro).
 
+import { straightened } from "./apostrophes"
 import { toPhonemes } from "./espeak/espeak"
 import { detectLanguage } from "./detect"
 import { type Language, LANGUAGES } from "./languages"
@@ -64,6 +65,8 @@ export function normalizeEnglish(text: string): string {
       .replace(/\b(?:Ms\.|MS\.(?= [A-Z]))/g, "Miss")
       .replace(/\b(?:Mrs\.|MRS\.(?= [A-Z]))/g, "Mrs")
       .replace(/\betc\.(?! [A-Z])/gi, "etc")
+      // "company 's", as text taken from a page may have it.
+      .replace(/(\p{L})(?: ['’]|['’] )s\b/gu, "$1's")
       .replace(/\b(y)eah?\b/gi, "$1e'a")
       // A time of day, unless it is part of a longer run of figures.
       .replace(
@@ -337,7 +340,10 @@ export async function phonemize(
   language: Language,
   british = false
 ): Promise<string> {
-  const clean = normalize(language === "en" ? normalizeEnglish(text) : text)
+  const written = straightened(text)
+  const clean = normalize(
+    language === "en" ? normalizeEnglish(written) : written
+  )
   const parts: string[] = []
   let from = 0
   const speak = async (to: number) => {
