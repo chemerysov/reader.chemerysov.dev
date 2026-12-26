@@ -242,4 +242,46 @@ private func loudness(_ samples: [Float]) -> Double {
         }
         #expect(player.state.status == .ready)
     }
+
+    /// A step back goes to the sentence before, however much of a sentence
+    /// was heard, also before the place a reading began at and over the
+    /// start of its part; a paused reading stays paused.
+    @MainActor @Test func stepsBack() async throws {
+        let output = FakeOutput()
+        let player = SpeechPlayer(
+            preferences: Preferences(choice: VoiceChoice(voice: VoiceRef(model: .kittenNano, voice: "eleanor"))),
+            speed: 1, output: output
+        ) { hear in SpeechWorker(store: models, espeak: espeak, hear: hear) }
+        let texts = ["One opens here. One goes on. One ends.", "Two opens here. Two goes on. Two ends."]
+        func part(_ at: Int) -> Part? {
+            texts.indices.contains(at) ? Part(text: texts[at], base: at * 1000) : nil
+        }
+        func starts(_ at: Int, _ words: String) -> Int { at * 1000 + texts[at].offset(of: words, from: 0)! }
+        let next: Within.Next = { part($0 / 1000 + 1) }
+        let from = texts[1].offset(of: "Two goes", from: 0)!
+        player.read(
+            texts[1], span: Span(start: from, end: texts[1].units),
+            within: Within(base: 1000, before: .init(part: { part($0 / 1000 - 1) }, next: next)))
+        func wait(_ place: Int) async throws {
+            for _ in 0..<1500 where player.place() != place || player.state.buffering {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(player.place() == place)
+        }
+        try await wait(starts(1, "Two goes"))
+        // Most of the sentence is heard.
+        output.advance(0.9)
+        player.step(-1)
+        try await wait(starts(1, "Two opens"))
+        player.step(-1)
+        try await wait(starts(0, "One ends"))
+        player.pause()
+        player.step(-1)
+        #expect(player.place() == starts(0, "One goes") && player.state.status == .paused)
+        player.resume()
+        player.step(1)
+        player.step(1)
+        try await wait(starts(1, "Two opens"))
+        #expect(player.state.status == .playing)
+    }
 }

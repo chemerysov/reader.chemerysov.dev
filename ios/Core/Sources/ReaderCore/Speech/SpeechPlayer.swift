@@ -85,11 +85,28 @@ public struct Within {
     public var base: Int
     /// Given for a reading that goes on beyond its text: the part after the
     /// one that starts at `base`, or nil after the last.
-    public var next: (@MainActor (_ base: Int) async throws -> Part?)?
+    public var next: Next?
+    /// Given where the whole has parts before the text.
+    public var before: Before?
 
-    public init(base: Int, next: (@MainActor (_ base: Int) async throws -> Part?)? = nil) {
+    public typealias Next = @MainActor (_ base: Int) async throws -> Part?
+
+    /// The part before the one at a base, or nil before the first, and what
+    /// comes after it when it is read.
+    public struct Before {
+        public var part: Next
+        public var next: Next
+
+        public init(part: @escaping Next, next: @escaping Next) {
+            self.part = part
+            self.next = next
+        }
+    }
+
+    public init(base: Int, next: Next? = nil, before: Before? = nil) {
         self.base = base
         self.next = next
+        self.before = before
     }
 }
 
@@ -151,7 +168,11 @@ public final class SpeechPlayer {
         /// Where the last part known ends in the whole.
         var end: Int
         /// What gives the parts after the first.
-        var next: (@MainActor (_ base: Int) async throws -> Part?)?
+        var next: Within.Next?
+        /// What gives the part before the first.
+        var before: Within.Before?
+        /// The part before the first was asked for and has not come yet.
+        var returning = false
         /// Parts may still come.
         var open: Bool
         /// The next part was asked for and has not come yet.
@@ -217,8 +238,11 @@ public final class SpeechPlayer {
         begin(text, nil, sample: true, anew: false, nil)
     }
 
-    /// `anew` generates the speech again, as a change of voice needs.
-    private func begin(_ text: String, _ span: Span?, sample: Bool, anew: Bool, _ within: Within?) {
+    /// `anew` generates the speech again, as a change of voice needs. `whole`
+    /// takes in what stands before the span too, to be stepped back to.
+    private func begin(
+        _ text: String, _ span: Span?, sample: Bool, anew: Bool, _ within: Within?, whole: Bool = false
+    ) {
         let base = within?.base ?? 0
         let from = span?.start ?? 0
         let to = span?.end ?? text.units
@@ -243,7 +267,7 @@ public final class SpeechPlayer {
         readings += 1
         reading = Reading(
             parts: [Part(text: text, base: base)], start: base + from, end: base + to, next: next,
-            open: next != nil, id: readings)
+            before: within?.before, open: next != nil, id: readings)
         stale = false
         session += 1
         // With the voice loaded, the reading is under way at once, though its
@@ -257,7 +281,7 @@ public final class SpeechPlayer {
         state.sample = sample
         state.finished = false
         speaker?.read(
-            requestId: session, part: 0, text: text, from: from, to: to, preferences: preferences)
+            requestId: session, part: 0, text: text, from: whole ? 0 : from, to: to, preferences: preferences)
     }
 
     public func pause() {
@@ -307,15 +331,14 @@ public final class SpeechPlayer {
     /// Goes a sentence back or forward in the reading.
     public func step(_ direction: Int) {
         guard state.status == .playing || state.status == .paused else { return }
-        // Back within the first moments of a sentence goes to the one
-        // before; later, to its own start.
-        var begun = 0.0
-        if let current = scheduled.first, current.index == played {
-            begun = current.offset + (output.currentTime - current.at) * current.speed
-        }
-        let to = played + (direction == -1 && begun > 1.5 ? 0 : direction)
-        if to < chunks.count {
-            seek(max(0, to))
+        let to = played + direction
+        if to < 0 {
+            stepBefore()
+        } else if chunks.isEmpty {
+            // Its sentences are not known yet, a moment after it began.
+            return
+        } else if to < chunks.count {
+            seek(to)
         } else if reading?.open == true {
             // Past what is known of a document, whose next part is waited
             // for.
@@ -323,6 +346,52 @@ public final class SpeechPlayer {
         } else {
             stop()
         }
+    }
+
+    /// Where the last sentence of a text starts, or nil where it has none.
+    private static func lastSentence(of text: String) -> Int? {
+        Segments.sentences(of: text).last { sayable.test(text.slice($0.start, $0.end)) }?.start
+    }
+    private static let sayable = Pattern(#"[\p{L}\p{N}]"#)
+
+    /// Goes to the sentence before the one the reading began with.
+    private func stepBefore() {
+        guard let reading, let part = reading.parts.first, !reading.returning else { return }
+        let first = chunks.first?.chunk.start ?? reading.start
+        if let last = Self.lastSentence(of: part.text.slice(0, max(0, first - part.base))) {
+            begin(
+                at: last, of: part, to: reading.next == nil ? reading.end - part.base : part.text.units,
+                next: reading.next)
+            return
+        }
+        guard let before = reading.before else {
+            seek(0)
+            return
+        }
+        // The end of the part before.
+        self.reading?.returning = true
+        let id = reading.id
+        Task { [weak self] in
+            let found = try? await before.part(part.base)
+            guard let self, self.reading?.id == id else { return }
+            self.reading?.returning = false
+            // Unless the reading has been stepped on meanwhile.
+            guard played == 0 else { return }
+            guard let found, let start = Self.lastSentence(of: found.text) else {
+                seek(0)
+                return
+            }
+            begin(at: start, of: found, to: found.text.units, next: before.next)
+        }
+    }
+
+    /// Starts the reading under way again from an earlier place.
+    private func begin(at start: Int, of part: Part, to end: Int, next: Within.Next?) {
+        let paused = state.status == .paused
+        begin(
+            part.text, Span(start: start, end: end), sample: false, anew: true,
+            Within(base: part.base, next: next, before: reading?.before), whole: true)
+        if paused { pause() }
     }
 
     /// Plays at `speed` from now on, the audio already scheduled included:
@@ -377,7 +446,7 @@ public final class SpeechPlayer {
         begin(
             part.text,
             Span(start: start, end: reading.next == nil ? reading.end - part.base : part.text.units),
-            sample: state.sample, anew: true, Within(base: part.base, next: reading.next))
+            sample: state.sample, anew: true, Within(base: part.base, next: reading.next, before: reading.before))
     }
 
     /// Lets go of the speaker, as before a model's files are removed from
@@ -471,10 +540,13 @@ public final class SpeechPlayer {
                 return
             }
             self.chunks = pieces
-            state.status = .playing
+            // What stands before the reading may be among them.
+            played = max(0, pieces.lastIndex { $0.chunk.start <= reading.start } ?? 0)
+            // It may have been paused while it waited.
+            if state.status != .paused { state.status = .playing }
             state.pending = false
             state.buffering = true
-            state.chunkIndex = 0
+            state.chunkIndex = played
             state.chunkCount = pieces.count
             state.language = language
             state.native = native

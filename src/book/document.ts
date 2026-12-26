@@ -83,12 +83,13 @@ export class BookDocument {
     )
   }
 
-  // The first section from `index` on that has anything to read.
-  #readable(index: number, until: number): number | null {
+  // The first section from `index` on that has anything to read, or the last
+  // one up to it.
+  #readable(index: number, until: number, way: 1 | -1 = 1): number | null {
     for (
       let at = index;
-      at < this.sections.length && baseOf(at) < until;
-      at++
+      at >= 0 && at < this.sections.length && baseOf(at) < until;
+      at += way
     ) {
       if (READABLE.test(this.spoken(at))) {
         return at
@@ -128,11 +129,26 @@ export class BookDocument {
         found === null ? null : { text: cut(found), base: baseOf(found) }
       )
     }
+    const before = {
+      next,
+      part: (base: number): Promise<Part | null> => {
+        const found = this.#readable(sectionOf(base) - 1, until, -1)
+        return Promise.resolve(
+          found === null
+            ? null
+            : { text: this.spoken(found), base: baseOf(found) }
+        )
+      },
+    }
     const spoken = cut(index)
     player.read(
       spoken,
       { start: Math.min(local, spoken.length), end: spoken.length },
-      { base: baseOf(index), ...(until > baseOf(index + 1) && { next }) }
+      {
+        base: baseOf(index),
+        before,
+        ...(until > baseOf(index + 1) && { next }),
+      }
     )
   }
 }

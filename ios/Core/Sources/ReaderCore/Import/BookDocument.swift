@@ -60,12 +60,13 @@ public final class BookDocument {
         }
     }
 
-    // The first section from `index` on that has anything to read.
-    private func readable(_ index: Int, until: Int) -> Int? {
+    // The first section from `index` on that has anything to read, or the
+    // last one up to it.
+    private func readable(_ index: Int, until: Int, way: Int = 1) -> Int? {
         var at = index
-        while at < sections.count, Pages.base(of: at) < until {
+        while at >= 0, at < sections.count, Pages.base(of: at) < until {
             if Self.sayable.test(spoken(at)) { return at }
-            at += 1
+            at += way
         }
         return nil
     }
@@ -92,9 +93,16 @@ public final class BookDocument {
             guard let self, let found = readable(Pages.page(of: base) + 1, until: until) else { return nil }
             return Part(text: cut(found), base: Pages.base(of: found))
         }
+        let before = Within.Before(
+            part: { [weak self] base in
+                guard let self, let found = readable(Pages.page(of: base) - 1, until: until, way: -1)
+                else { return nil }
+                return Part(text: spoken(found), base: Pages.base(of: found))
+            }, next: next)
         let text = cut(index)
         player.read(
             text, span: Span(start: min(local, text.units), end: text.units),
-            within: Within(base: Pages.base(of: index), next: until > Pages.base(of: index + 1) ? next : nil))
+            within: Within(
+                base: Pages.base(of: index), next: until > Pages.base(of: index + 1) ? next : nil, before: before))
     }
 }

@@ -1,5 +1,5 @@
 import { handheld } from "@/lib/device"
-import type { Span } from "@/lib/segments"
+import { sentencesOf, type Span } from "@/lib/segments"
 
 import { type Device, type ModelId, voiceFor } from "./catalog"
 import type { Chunk } from "./chunks"
@@ -131,7 +131,15 @@ export type Within = {
   base: number
   /** Given for a reading that goes on beyond its text. */
   next?: Next
+  /**
+   * Given where the whole has parts before the text: the one before that at
+   * `base`, or null before the first, and what comes after it when it is
+   * read.
+   */
+  before?: Before
 }
+
+type Before = { part: Next; next: Next }
 
 /** A chunk, placed in the whole, and the part of the reading it is of. */
 type Piece = Chunk & { part: number }
@@ -145,11 +153,21 @@ type Reading = {
   end: number
   /** What gives the parts after the first. */
   next: Next | null
+  /** What gives the part before the first. */
+  before: Before | null
+  /** The part before the first was asked for and has not come yet. */
+  returning: boolean
   /** Parts may still come. */
   open: boolean
   /** The next part was asked for and has not come yet. */
   asking: boolean
 }
+
+/** Where the last sentence of a text starts, or null where it has none. */
+const lastSentence = (text: string): number | null =>
+  sentencesOf(text).findLast(({ start, end }) =>
+    /[\p{L}\p{N}]/u.test(text.slice(start, end))
+  )?.start ?? null
 
 /**
  * Reads text aloud with the speech a speaker makes, the speech worker's in the
@@ -267,13 +285,17 @@ export class SpeechPlayer {
     this.#begin(text, undefined, true)
   }
 
-  /** `anew` generates the speech again, as a change of voice needs. */
+  /**
+   * `anew` generates the speech again, as a change of voice needs. `whole`
+   * takes in what stands before the span too, to be stepped back to.
+   */
   #begin(
     text: string,
     span: Span | undefined,
     sample: boolean,
     anew = false,
-    within?: Within
+    within?: Within,
+    whole = false
   ) {
     const base = within?.base ?? 0
     const from = span?.start ?? 0
@@ -311,6 +333,8 @@ export class SpeechPlayer {
       start: base + from,
       end: base + to,
       next,
+      before: within?.before ?? null,
+      returning: false,
       open: next !== null,
       asking: false,
     }
@@ -333,7 +357,7 @@ export class SpeechPlayer {
       requestId: this.#session,
       part: 0,
       text,
-      from,
+      from: whole ? 0 : from,
       to,
       preferences: this.#preferences,
     })
@@ -397,22 +421,87 @@ export class SpeechPlayer {
     if (status !== "playing" && status !== "paused") {
       return
     }
-    const context = this.#context
-    const current = this.#scheduled[0]
-    // Back within the first moments of a sentence goes to the one before;
-    // later, to its own start.
-    const begun =
-      context !== null && current?.index === this.#played
-        ? current.offset + (context.currentTime - current.at) * current.speed
-        : 0
-    const to = this.#played + (direction === -1 && begun > 1.5 ? 0 : direction)
-    if (to < this.#chunks.length) {
-      this.#seek(Math.max(0, to))
+    const to = this.#played + direction
+    if (to < 0) {
+      this.#stepBefore()
+    } else if (this.#chunks.length === 0) {
+      // Its sentences are not known yet, a moment after it began.
+      return
+    } else if (to < this.#chunks.length) {
+      this.#seek(to)
     } else if (this.#reading?.open === true) {
       // Past what is known of a document, whose next part is waited for.
       this.#seek(this.#chunks.length)
     } else {
       this.stop()
+    }
+  }
+
+  /** Goes to the sentence before the one the reading began with. */
+  #stepBefore() {
+    const reading = this.#reading
+    const [part] = reading?.parts ?? []
+    if (reading === null || part === undefined || reading.returning) {
+      return
+    }
+    const last = lastSentence(
+      part.text.slice(0, (this.#chunks[0]?.start ?? reading.start) - part.base)
+    )
+    if (last !== null) {
+      this.#beginAt(
+        part,
+        last,
+        reading.next === null ? reading.end - part.base : part.text.length,
+        reading.next
+      )
+      return
+    }
+    const { before } = reading
+    if (before === null) {
+      this.#seek(0)
+      return
+    }
+    // The end of the part before.
+    reading.returning = true
+    void before
+      .part(part.base)
+      .catch(() => null)
+      .then((found) => {
+        if (reading !== this.#reading) {
+          return
+        }
+        reading.returning = false
+        // Unless the reading has been stepped on meanwhile.
+        if (this.#played !== 0) {
+          return
+        }
+        const start = found === null ? null : lastSentence(found.text)
+        if (found === null || start === null) {
+          this.#seek(0)
+          return
+        }
+        this.#beginAt(found, start, found.text.length, before.next)
+      })
+  }
+
+  /** Starts the reading under way again from an earlier place. */
+  #beginAt(part: Part, start: number, end: number, next: Next | null) {
+    const paused = this.#state.status === "paused"
+    const before = this.#reading?.before ?? null
+    this.#begin(
+      part.text,
+      { start, end },
+      false,
+      true,
+      {
+        base: part.base,
+        ...(next !== null && { next }),
+        ...(before !== null && { before }),
+      },
+      true
+    )
+    if (paused) {
+      this.pause()
     }
   }
 
@@ -504,6 +593,7 @@ export class SpeechPlayer {
       {
         base: part.base,
         ...(reading.next !== null && { next: reading.next }),
+        ...(reading.before !== null && { before: reading.before }),
       }
     )
   }
@@ -672,11 +762,17 @@ export class SpeechPlayer {
           return
         }
         this.#chunks = pieces
+        // What stands before the reading may be among them.
+        this.#played = Math.max(
+          0,
+          pieces.findLastIndex(({ start }) => start <= reading.start)
+        )
         this.#update({
-          status: "playing",
+          // It may have been paused while it waited.
+          status: this.#state.status === "paused" ? "paused" : "playing",
           pending: false,
           buffering: true,
-          chunkIndex: 0,
+          chunkIndex: this.#played,
           chunkCount: pieces.length,
           language: message.language,
           native: message.native,

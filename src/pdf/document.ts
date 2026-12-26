@@ -410,12 +410,20 @@ export class PdfDocument {
     return analysis
   }
 
-  /** The first page from `page` on that has anything to read, with its text. */
+  /**
+   * The first page from `page` on that has anything to read, with its text,
+   * or the last one up to it.
+   */
   async #readable(
     page: number,
-    until: number
+    until: number,
+    way: 1 | -1 = 1
   ): Promise<{ page: number; text: PageText } | null> {
-    for (let at = page; at < this.pages && baseOf(at) < until; at++) {
+    for (
+      let at = page;
+      at >= 0 && at < this.pages && baseOf(at) < until;
+      at += way
+    ) {
       // oxlint-disable-next-line no-await-in-loop -- Page after page.
       const text = await this.textOf(at)
       if (/[\p{L}\p{N}]/u.test(text.spoken)) {
@@ -464,12 +472,21 @@ export class PdfDocument {
         base: baseOf(found.page),
       }
     }
+    const before = {
+      next,
+      part: async (base: number): Promise<Part | null> => {
+        const found = await this.#readable(pageOf(base) - 1, until, -1)
+        return found === null
+          ? null
+          : { text: found.text.spoken, base: baseOf(found.page) }
+      },
+    }
     const spoken = cut(page, text.spoken)
     this.#prepare(page)
     player.read(
       spoken,
       { start: Math.min(local, spoken.length), end: spoken.length },
-      { base: baseOf(page), ...(until > baseOf(page + 1) && { next }) }
+      { base: baseOf(page), before, ...(until > baseOf(page + 1) && { next }) }
     )
   }
 

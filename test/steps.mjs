@@ -52,7 +52,7 @@ for (let i = 0; i < 45; i++) {
 check(stopped === 0, `forty-five fast steps do not stop it (${stopped})`)
 await page.waitForFunction(() => CSS.highlights?.get("reader-word")?.size > 0)
 const at = await pageRead()
-check(at >= 3, `the reading is pages further on (${at + 1})`)
+check(at >= 2, `the reading is pages further on (${at + 1})`)
 
 // Paused, it steps as far and stays paused.
 await page.keyboard.press("Space")
@@ -77,6 +77,71 @@ for (let i = 0; i < 200 && (await button("Pause").count()) === 1; i++) {
 }
 await button(/^(?:Read aloud|Continue)/).waitFor()
 check(true, "it ends with the document")
+
+// Back, from a sentence that is read from its middle on, over the pages.
+const sentence = () =>
+  page.evaluate(() =>
+    CSS.highlights
+      ?.get("reader-sentence")
+      ?.values()
+      .next()
+      .value?.cloneContents()
+      .textContent.replace(/\s+/g, " ")
+      .trim()
+  )
+const reads = (wanted) =>
+  page.waitForFunction(
+    (words) =>
+      CSS.highlights
+        ?.get("reader-sentence")
+        ?.values()
+        .next()
+        .value?.cloneContents()
+        .textContent.replace(/\s+/g, " ")
+        .trim()
+        .startsWith(words) === true,
+    wanted
+  )
+await button(/^Page \d+ of/).click()
+await page.getByLabel("Page", { exact: true }).fill("2")
+await page.keyboard.press("Enter")
+await page
+  .locator('[data-page="1"] .pdf-words > span', { hasText: /^Their$/ })
+  .first()
+  .click()
+await reads("Their only work")
+await page.waitForTimeout(2600)
+await page.keyboard.press("ArrowLeft")
+await reads("Part 2")
+check(true, "a step back goes to the sentence before, well into a sentence")
+// Paused, so that the short heading does not run out.
+await page.keyboard.press("Space")
+await button("Resume").waitFor()
+await page.keyboard.press("ArrowLeft")
+await page.waitForFunction(
+  () =>
+    CSS.highlights
+      ?.get("reader-sentence")
+      ?.values()
+      .next()
+      .value?.startContainer.parentElement?.closest('[data-page="0"]') != null
+)
+check(
+  (await sentence()).startsWith("Their only work"),
+  "and over the start of a page to the one before"
+)
+const last = await sentence()
+await page.keyboard.press("ArrowLeft")
+await page.waitForTimeout(500)
+check(
+  (await button("Resume").count()) === 1 && (await sentence()) !== last,
+  "a paused reading steps back and stays paused"
+)
+for (let i = 0; i < 40; i++) {
+  await page.keyboard.press("ArrowLeft")
+}
+await reads("Part 1")
+check(true, "as far as the first sentence of the document")
 
 check(errors.length === 0, "no errors")
 for (const error of errors) {

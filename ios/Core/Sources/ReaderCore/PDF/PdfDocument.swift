@@ -328,13 +328,13 @@ public final class PdfDocument {
     private static let sayable = Pattern(#"[\p{L}\p{N}]"#)
 
     /// The first page from `page` on that has anything to read, with its
-    /// text.
-    private func readable(_ page: Int, until: Int) async throws -> (page: Int, text: PageText)? {
+    /// text, or the last one up to it.
+    private func readable(_ page: Int, until: Int, way: Int = 1) async throws -> (page: Int, text: PageText)? {
         var at = page
-        while at < pages, Pages.base(of: at) < until {
+        while at >= 0, at < pages, Pages.base(of: at) < until {
             let text = try await textOf(at)
             if Self.sayable.test(text.spoken) { return (at, text) }
-            at += 1
+            at += way
         }
         return nil
     }
@@ -368,11 +368,18 @@ public final class PdfDocument {
             prepare(found.page)
             return Part(text: cut(found.page, found.text.spoken), base: Pages.base(of: found.page))
         }
+        let before = Within.Before(
+            part: { [weak self] base in
+                guard let self, let found = try await readable(Pages.page(of: base) - 1, until: until, way: -1)
+                else { return nil }
+                return Part(text: found.text.spoken, base: Pages.base(of: found.page))
+            }, next: next)
         let spoken = cut(page, text.spoken)
         prepare(page)
         player.read(
             spoken, span: Span(start: min(local, spoken.units), end: spoken.units),
-            within: Within(base: Pages.base(of: page), next: until > Pages.base(of: page + 1) ? next : nil))
+            within: Within(
+                base: Pages.base(of: page), next: until > Pages.base(of: page + 1) ? next : nil, before: before))
     }
 
     // Makes the pages after one ready while it is read.
