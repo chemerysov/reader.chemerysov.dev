@@ -24,7 +24,9 @@ public struct PageText: Equatable, Sendable {
         if always.contains(kind) { return true }
         switch kind {
         case .figureTitle, .visionFootnote: return reads.captions
-        case .footnote: return reads.footnotes
+        // Notes in the margin are read with the footnotes.
+        case .footnote, .asideText: return reads.footnotes
+        case .displayFormula: return reads.formulas
         case .table: return reads.tables
         case .reference, .referenceContent: return reads.references
         default: return false
@@ -150,7 +152,8 @@ public struct PageText: Equatable, Sendable {
         for (index, block) in blocks.enumerated() where Self.isRead(block.kind, reads) {
             let open = before.map { Self.prose.contains($0.kind) && !Self.closed.test($0.last) } == true
             if !Self.prose.contains(block.kind) {
-                if open, block.kind != .paragraphTitle {
+                // A formula is a part of the sentence that leads to it.
+                if open, block.kind != .paragraphTitle, block.kind != .displayFormula {
                     waiting.append(index)
                 } else {
                     sayWaiting()

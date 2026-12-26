@@ -281,6 +281,7 @@ const MARKDOWN = [
   "1999. A year opens this paragraph, which is no list.",
   "2. A list that starts at two\n3. and goes on",
   "Text with <b>tags</b> shown as typed.\n\n<div>A block of it.</div>",
+  "The stair was steep.[1] It was old.\n\n> [1] It was rebuilt in 1911.\n>\n> - Twice.\n\n> [see] a quotation that is no note\n\n![The lamp](picture:1.png#96x64)\n\nThe end.[\\*]\n\n> [\\*] Of the *first* part.",
   "Setext heading\n==============\n\nBody text under it.",
   "*",
   "",
@@ -303,6 +304,7 @@ const READS = {
   footnotes: false,
   tables: true,
   references: false,
+  formulas: false,
   marks: false,
 }
 
@@ -340,6 +342,7 @@ await write(`${FIXTURES}/parity.json`, {
   })),
   skips: MARKED.flatMap((text) =>
     [
+      { marks: false, brackets: false },
       { marks: true, brackets: false },
       { marks: false, brackets: true },
       { marks: true, brackets: true },
@@ -390,7 +393,14 @@ await write(`${FIXTURES}/parity.json`, {
   }),
   markdown: MARKDOWN.map((text) => {
     const { markdown, spoken } = documents.toDocument(text)
-    return { text, markdown, spoken }
+    // With all of it switched off that can be.
+    const { spoken: less } = documents.toDocument(text, 0, {
+      readFootnotes: false,
+      readMarks: true,
+      readPictures: false,
+      readTables: false,
+    })
+    return { text, markdown, spoken, less }
   }),
   titles: [...TEXTS, ...MARKDOWN].map((text) => ({
     text,

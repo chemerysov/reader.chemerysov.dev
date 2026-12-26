@@ -1,20 +1,41 @@
 // The page in the browser as it is read aloud: the text of its article, with
 // where each run of it is on the page, so that what is heard can be lit up
-// where it stands. What is left out is what the importers leave out of a
-// saved page (`src/import/html.ts`), and what the page itself does not show.
+// where it stands. All that the page says is read, also what stands around
+// its article and what opens under the pointer, but for what the reader has
+// switched off, what lies over the page, and what is there for no reader.
 
 import {
   CHROME,
   CHROME_NAMES,
   CHROME_ROLES,
+  EMPTY_ALT,
+  FOREIGN_NAMES,
   LINKED,
   NOTE_MARK,
   SKIPPED,
   UNSEEN_NAMES,
 } from "@/import/not-read"
 import { rangeOf, type Run } from "@/lib/runs"
-import { sentencesOf } from "@/lib/segments"
+import { sentencesOf, type Span } from "@/lib/segments"
+import type { Settings } from "@/lib/settings"
 import { afterCell, afterName, isHeaded, SAID } from "@/lib/tables"
+
+import { type Fold, Folds } from "./folded"
+
+/** What of a page is read beside its running text. */
+export type PageReads = Pick<
+  Settings,
+  | "readAround"
+  | "readButtons"
+  | "readCaptions"
+  | "readFootnotes"
+  | "readFormulas"
+  | "readHidden"
+  | "readMarks"
+  | "readPictures"
+  | "readReferences"
+  | "readTables"
+>
 
 export type PageText = {
   /** What is read, a line for each block of the page. */
@@ -22,25 +43,37 @@ export type PageText = {
   runs: Run[]
   /** What holds the text on the page. */
   root: HTMLElement
+  /** The page's article, where a reading starts and by which it scrolls. */
+  article: HTMLElement
+  /** What of the text stands around the article, as menus do. */
+  around: Span[]
+  /** What of it is folded away until it is read. */
+  folds: Fold[]
 }
 
 // Never read on a page in the browser, beside what no page is read of.
-const NEVER = new Set([
-  ...SKIPPED,
-  "hr",
-  "img",
-  "link",
-  "math",
-  "meta",
-  "meter",
-  "picture",
-  "progress",
-  "svg",
-])
+const NEVER = new Set([...SKIPPED, "hr", "link", "meta", "meter", "progress"])
 
 // A table with any of these in a cell lays the page out, or holds more than
 // cells of words: it is read as the blocks it holds.
 const BLOCKS = "table, p, div, ul, ol, dl, h1, h2, h3, h4, h5, h6, pre"
+
+// What a site names its notes and its list of sources.
+const NOTES = new Set(["endnotes", "footnote", "footnotes"])
+const SOURCES = new Set(["bibliography", "references", "reflist"])
+// Where a page writes the words of a note it opens with a script.
+const TIPS = [
+  "data-tooltip",
+  "data-tip",
+  "data-tippy-content",
+  "data-bs-title",
+  "data-original-title",
+]
+// The formula a page sets by itself, kept beside it for screen readers.
+const FORMULA = /katex-mathml|mwe-math|MathJax_Assistive|mjx-assistive/i
+const CLOSED = /[.!?:;…。！？]["”’»)\]]*\s*$/
+// A picture smaller than this, in pixels, is a sign.
+const SIGN = 40
 
 const lengths = new WeakMap<Element, number>()
 
@@ -59,20 +92,23 @@ const namesOf = (element: Element, split: RegExp) =>
     .toLowerCase()
     .split(split)
 
+/** What is meant for no reader, or for screen readers alone. */
+const isUnsaid = (element: HTMLElement) =>
+  element.getAttribute("aria-hidden") === "true" ||
+  namesOf(element, /\s+/).some((name) => UNSEEN_NAMES.has(name))
+
+/** What the page does not show for now. */
+const isShut = (element: HTMLElement, style: CSSStyleDeclaration) =>
+  element.hidden ||
+  style.display === "none" ||
+  style.visibility !== "visible" ||
+  // Under something closed, as the text of a closed `details` is. What has
+  // no box of its own, only its children's, is not asked.
+  (style.display !== "contents" && !element.checkVisibility())
+
 /** What the page keeps out of sight. */
 function unseen(element: HTMLElement, style: CSSStyleDeclaration): boolean {
-  if (
-    element.hidden ||
-    element.getAttribute("aria-hidden") === "true" ||
-    style.display === "none" ||
-    style.visibility !== "visible" ||
-    // Under something closed, as the text of a closed `details` is. What
-    // has no box of its own, only its children's, is not asked.
-    (style.display !== "contents" && !element.checkVisibility())
-  ) {
-    return true
-  }
-  if (namesOf(element, /\s+/).some((name) => UNSEEN_NAMES.has(name))) {
+  if (isUnsaid(element) || isShut(element, style)) {
     return true
   }
   if (style.position !== "absolute" && style.position !== "fixed") {
@@ -104,6 +140,27 @@ function isNoteMark(element: HTMLElement): boolean {
 const isLineNumber = (element: HTMLElement) =>
   /line-?num|lineno/i.test(element.getAttribute("class") ?? "") &&
   /^\s*\d{1,5}\s*$/.test(element.textContent ?? "")
+
+const isNamed = (element: HTMLElement, names: Set<string>, whole: number) =>
+  namesOf(element, /[^a-z0-9]+/).some((name) => names.has(name)) &&
+  // A large part of the page is its text, whatever it is called.
+  length(element) < whole * 0.3
+
+/** The page's notes, or its list of sources. */
+function apart(element: HTMLElement): keyof PageReads | null {
+  const role = element.getAttribute("role")
+  const names = namesOf(element, /\s+/)
+  if (
+    role === "doc-footnote" ||
+    role === "doc-endnotes" ||
+    names.some((name) => NOTES.has(name))
+  ) {
+    return "readFootnotes"
+  }
+  return role === "doc-bibliography" || names.some((name) => SOURCES.has(name))
+    ? "readReferences"
+    : null
+}
 
 /**
  * What stands around the article: the site's menus and the like. `named`
@@ -140,11 +197,7 @@ function isChrome(element: HTMLElement, whole: number, named: boolean) {
       }
     }
   }
-  // A large part of the page is its text, whatever it is called.
-  return (
-    namesOf(element, /[^a-z0-9]+/).some((name) => CHROME_NAMES.has(name)) &&
-    length(element) < whole * 0.3
-  )
+  return isNamed(element, CHROME_NAMES, whole)
 }
 
 /** The part of the page that is its text, where the page marks one. */
@@ -171,17 +224,48 @@ function articleOf(body: HTMLElement): HTMLElement {
 
 const plain = (cell: HTMLElement) => cell.innerText.replace(/\s+/g, " ").trim()
 
+/** The signs of a formula, one after another. */
+function signsOf(math: Element): string {
+  const signs: string[] = []
+  const walk = (element: Element) => {
+    // How the formula is written in another notation.
+    if (element.localName.startsWith("annotation")) {
+      return
+    }
+    if (element.childElementCount === 0) {
+      signs.push((element.textContent ?? "").trim())
+      return
+    }
+    for (const child of element.children) {
+      walk(child)
+    }
+  }
+  walk(math)
+  // Signs that are not drawn, such as the one between a function and what it
+  // is of.
+  return signs.filter((sign) => /[^\s\u2061-\u2064]/.test(sign)).join(" ")
+}
+
 class Walk {
   text = ""
   runs: Run[] = []
+  around: Span[] = []
+  folds: Fold[] = []
+  #reads: PageReads
   #whole: number
   #named: boolean
+  #folding = new Folds()
+  /** Inside something that stands around the article. */
+  #outside = false
+  /** Inside something folded, whose parts have no box yet. */
+  #folded = false
+  /** Notes met in the middle of a sentence, read once its block ends. */
+  #waiting: (() => void)[] = []
 
-  /** `named` leaves out, of what stands around the text, only what the
-   * page itself calls a menu, a footer or the like. */
-  constructor(whole: number, named: boolean) {
+  constructor(whole: number, reads: PageReads, named: boolean) {
     this.#whole = whole
     this.#named = named
+    this.#reads = reads
   }
 
   /** Ends the line, so that what follows is a sentence of its own. */
@@ -226,8 +310,102 @@ class Walk {
         this.run(child, keeps)
       } else if (child instanceof HTMLElement) {
         this.element(child)
+      } else if (child instanceof Element) {
+        this.drawn(child)
       }
     }
+  }
+
+  /** A formula, or a drawing the page describes. */
+  drawn(element: Element) {
+    if (element.localName === "math") {
+      this.formula(element)
+    } else if (element.getAttribute("role") === "img") {
+      this.picture(element, element.getAttribute("aria-label"))
+    }
+  }
+
+  formula(math: Element) {
+    if (!this.#reads.readFormulas) {
+      return
+    }
+    this.gap()
+    this.say(signsOf(math))
+    this.gap()
+  }
+
+  /** Says what a picture shows, where the page does not say it already. */
+  picture(element: Element, described: string | null) {
+    const words = (described ?? "").replace(/\s+/g, " ").trim()
+    const box = element.getBoundingClientRect()
+    const beside =
+      element.closest("figure, a, li, p, td, div")?.textContent ?? ""
+    if (
+      !this.#reads.readPictures ||
+      EMPTY_ALT.test(words) ||
+      beside.replace(/\s+/g, " ").includes(words) ||
+      (!this.#folded && (box.width < SIGN || box.height < SIGN))
+    ) {
+      return
+    }
+    this.aside(() => this.say(words))
+  }
+
+  /**
+   * Says what is no part of the sentence around it as a line of its own:
+   * here, or where the sentence is still open, after its block.
+   */
+  aside(say: () => void) {
+    const set = () => {
+      this.line()
+      say()
+      this.line()
+    }
+    if (
+      this.text === "" ||
+      this.text.endsWith("\n") ||
+      CLOSED.test(this.text)
+    ) {
+      set()
+    } else {
+      this.#waiting.push(set)
+    }
+  }
+
+  /** Reads something folded, and keeps where it is. */
+  fold(element: HTMLElement, read: () => void) {
+    this.aside(() => {
+      const start = this.text.length
+      const { length: before } = this.runs
+      const was = this.#folded
+      this.#folded = true
+      read()
+      this.settle()
+      this.#folded = was
+      if (this.runs.length > before) {
+        this.folds.push({ element, start, end: this.text.length })
+      }
+    })
+  }
+
+  /** Reads what waited for the end of a block. */
+  settle() {
+    const waiting = this.#waiting
+    this.#waiting = []
+    for (const read of waiting) {
+      read()
+    }
+  }
+
+  /** Whether an element of a kind the reader may switch off is left out. */
+  #leaves(element: HTMLElement): boolean {
+    const reads = this.#reads
+    const tag = element.localName
+    if ((tag === "figcaption" || tag === "caption") && !reads.readCaptions) {
+      return true
+    }
+    const kind = apart(element)
+    return kind !== null && !reads[kind]
   }
 
   element(element: HTMLElement) {
@@ -236,22 +414,94 @@ class Walk {
       this.line()
       return
     }
-    if (NEVER.has(tag) || element.getAttribute("role") === "button") {
+    if (NEVER.has(tag)) {
       return
     }
     const style = getComputedStyle(element)
+    // Lit letters set by a script, whose signs are read from beside them.
+    const math = FORMULA.test(`${tag} ${element.getAttribute("class") ?? ""}`)
+      ? element.querySelector("math")
+      : null
+    if (math !== null) {
+      this.formula(math)
+      return
+    }
+    if (tag === "img") {
+      if (this.#folded ? !isUnsaid(element) : !unseen(element, style)) {
+        this.picture(element, element.getAttribute("alt"))
+      }
+      return
+    }
+    if (this.#folded) {
+      if (isUnsaid(element) || element.hidden || style.display === "none") {
+        return
+      }
+    } else if (unseen(element, style)) {
+      if (
+        this.#reads.readHidden &&
+        !this.#outside &&
+        !isUnsaid(element) &&
+        isShut(element, style) &&
+        this.#folding.has(element) &&
+        !isChrome(element, this.#whole, false) &&
+        !this.#leaves(element)
+      ) {
+        this.fold(element, () => this.children(element, false))
+      }
+      return
+    } else if (style.opacity === "0" && this.#folding.underPointer(element)) {
+      // Clear, until the pointer is over what it belongs to.
+      if (this.#reads.readHidden && !this.#outside) {
+        this.fold(element, () => this.children(element, false))
+      }
+      return
+    }
     if (
-      unseen(element, style) ||
       // What stays in the window as the page scrolls lies over the text.
       style.position === "fixed" ||
-      isNoteMark(element) ||
       isLineNumber(element) ||
-      isChrome(element, this.#whole, this.#named)
+      isNamed(element, FOREIGN_NAMES, this.#whole) ||
+      this.#leaves(element)
     ) {
       return
     }
+    if (isNoteMark(element)) {
+      if (this.#reads.readMarks) {
+        this.gap()
+        this.children(element, false)
+        this.gap()
+      }
+      return
+    }
+    const outside =
+      !this.#outside && isChrome(element, this.#whole, this.#named)
+    if (outside) {
+      if (!this.#reads.readAround) {
+        return
+      }
+      const start = this.text.length
+      this.#outside = true
+      this.shown(element, style)
+      this.#outside = false
+      this.around.push({ start, end: this.text.length })
+      return
+    }
+    this.shown(element, style)
+  }
+
+  /** An element in sight, with what it holds. */
+  shown(element: HTMLElement, style: CSSStyleDeclaration) {
+    const tag = element.localName
     const keeps = /^(?:pre|break-spaces)/.test(style.whiteSpace)
     const { display } = style
+    if (tag === "button" || element.getAttribute("role") === "button") {
+      this.button(element, keeps)
+      return
+    }
+    if (element instanceof HTMLDetailsElement && !element.open) {
+      this.details(element, keeps)
+      return
+    }
     if (element instanceof HTMLTableElement && this.table(element, keeps)) {
       return
     }
@@ -263,8 +513,85 @@ class Walk {
       this.line()
     }
     this.children(element, keeps)
+    this.tip(element, tag)
     if (!inline) {
+      this.settle()
       this.line()
+    }
+  }
+
+  /**
+   * A button is a line of its own, and one that opens a note is read with
+   * the note. One that is a word of the sentence around it is that word.
+   */
+  button(element: HTMLElement, keeps: boolean) {
+    const { nextSibling: next } = element
+    if (next instanceof Text && next.data.trim() !== "") {
+      this.children(element, keeps)
+      this.tip(element, "button")
+      return
+    }
+    const opens = [
+      "aria-expanded",
+      "aria-describedby",
+      "aria-details",
+      "popovertarget",
+    ].some((name) => element.hasAttribute(name))
+    if (this.#reads.readButtons || (this.#reads.readHidden && opens)) {
+      this.line()
+      this.children(element, keeps)
+      this.tip(element, "button")
+      this.line()
+    }
+  }
+
+  /** A closed section: its name, and what it holds. */
+  details(element: HTMLDetailsElement, keeps: boolean) {
+    this.line()
+    const parts = [...element.childNodes]
+    const summary = parts.find(
+      (part) => part instanceof HTMLElement && part.localName === "summary"
+    )
+    if (summary instanceof HTMLElement) {
+      this.element(summary)
+    }
+    if (this.#reads.readHidden && !this.#outside) {
+      this.fold(element, () => {
+        for (const part of parts) {
+          if (part instanceof Text) {
+            this.run(part, keeps)
+          } else if (part instanceof HTMLElement && part !== summary) {
+            this.element(part)
+          }
+        }
+      })
+    }
+    this.line()
+  }
+
+  /** The words a page shows over an element that they are written on. */
+  tip(element: HTMLElement, tag: string) {
+    if (!this.#reads.readHidden || this.#outside) {
+      return
+    }
+    if (tag === "abbr" || tag === "dfn") {
+      const full = element.title.trim()
+      // Once is enough.
+      if (full !== "" && !this.text.includes(full)) {
+        this.say(` (${full})`)
+      }
+      return
+    }
+    for (const name of TIPS) {
+      const words = (element.getAttribute(name) ?? "").trim()
+      if (
+        /\p{L}/u.test(words) &&
+        !words.includes("<") &&
+        !(element.textContent ?? "").includes(words)
+      ) {
+        this.aside(() => this.say(words))
+        return
+      }
     }
   }
 
@@ -274,6 +601,9 @@ class Walk {
    * Returns false for a table that is read as the blocks it holds.
    */
   table(table: HTMLTableElement, keeps: boolean): boolean {
+    if (!this.#reads.readTables && table.querySelector(BLOCKS) === null) {
+      return true
+    }
     const rows = [...table.rows]
     if (rows.length === 0 || table.querySelector(BLOCKS) !== null) {
       return false
@@ -302,7 +632,10 @@ class Walk {
       for (const [column, cell] of [...row.cells].entries()) {
         const text = said[column] ?? ""
         const style = getComputedStyle(cell)
-        if (text === "" || unseen(cell, style)) {
+        if (
+          text === "" ||
+          (this.#folded ? isUnsaid(cell) : unseen(cell, style))
+        ) {
           continue
         }
         const name = names?.[column] ?? ""
@@ -319,6 +652,7 @@ class Walk {
           })
         )
       }
+      this.settle()
     }
     this.line()
     return true
@@ -326,18 +660,29 @@ class Walk {
 }
 
 /** The page's text as it is read, found anew each time a reading starts. */
-export function readPage(): PageText {
-  const root = articleOf(document.body)
-  const keeps = /^(?:pre|break-spaces)/.test(getComputedStyle(root).whiteSpace)
-  let walk = new Walk(length(root), false)
-  walk.children(root, keeps)
+export function readPage(reads: PageReads): PageText {
+  const article = articleOf(document.body)
+  const root = reads.readAround ? document.body : article
+  const read = (named: boolean): PageText => {
+    const walk = new Walk(length(article), reads, named)
+    const keeps = /^(?:pre|break-spaces)/.test(
+      getComputedStyle(root).whiteSpace
+    )
+    walk.children(root, keeps)
+    walk.settle()
+    return {
+      spoken: walk.text,
+      runs: walk.runs,
+      root,
+      article,
+      around: walk.around,
+      folds: walk.folds,
+    }
+  }
+  const page = read(false)
   // A page that is a list of links, as a front page is, has no article
   // around which the links would stand: it is read as it is.
-  if (walk.runs.length === 0) {
-    walk = new Walk(length(root), true)
-    walk.children(root, keeps)
-  }
-  return { spoken: walk.text, runs: walk.runs, root }
+  return page.runs.length === 0 ? read(true) : page
 }
 
 // How far past the first run in sight a sentence that starts in sight is
@@ -351,10 +696,23 @@ const LOOKED = 4000
  */
 export function firstInSight(page: PageText, top: number): number {
   const range = new Range()
-  const first = page.runs.find((run) => {
+  const boxOf = (run: Run) => {
     range.selectNodeContents(run.node)
-    return range.getBoundingClientRect().bottom > top
-  })
+    return range.getBoundingClientRect()
+  }
+  const below = (run: Run) => boxOf(run).bottom > top
+  // The article's own text, before what stands around it.
+  const own = page.runs.find(
+    (run) =>
+      page.article.contains(run.node) &&
+      !page.around.some(({ start, end }) => run.at >= start && run.at < end) &&
+      below(run)
+  )
+  const first =
+    own !== undefined &&
+    (window.scrollY < 1 || boxOf(own).top < window.innerHeight)
+      ? own
+      : page.runs.find(below)
   if (first === undefined) {
     return 0
   }

@@ -12,8 +12,23 @@ import { Fragment, type ReactNode } from "react"
 
 import { Picture } from "@/components/picture"
 
+import { isNote } from "./notes"
 import { pictureOf } from "./pictures"
+import type { Settings } from "./settings"
 import { afterCell, afterName, isHeaded, SAID } from "./tables"
+
+/** What of a text is read beside its running text; all of it is shown. */
+export type Said = Pick<
+  Settings,
+  "readFootnotes" | "readMarks" | "readPictures" | "readTables"
+>
+
+const ALL: Said = {
+  readFootnotes: true,
+  readMarks: true,
+  readPictures: true,
+  readTables: true,
+}
 
 export type TextDocument = {
   /** Whether the text was rendered as Markdown. */
@@ -101,36 +116,40 @@ class Spoken {
 
   /** Ends the line before a block, so that it is read as a sentence. */
   line() {
-    if (this.text !== "" && !this.text.endsWith("\n")) {
+    if (!this.#silent && this.text !== "" && !this.text.endsWith("\n")) {
       this.text += "\n"
     }
   }
 
   /** Says words that are not shown, such as the name of a table's column. */
   say(value: string) {
-    this.text += value
+    if (!this.#silent) {
+      this.text += value
+    }
   }
 
   /** Sets what comes next apart from what was said, within a line. */
   gap() {
-    if (this.text !== "" && !/\s$/.test(this.text)) {
+    if (!this.#silent && this.text !== "" && !/\s$/.test(this.text)) {
       this.text += " "
     }
   }
 
   /** Shows what `make` renders without any of it being read. */
   unsaid<T>(make: () => T): T {
+    const was = this.#silent
     this.#silent = true
     try {
       return make()
     } finally {
-      this.#silent = false
+      this.#silent = was
     }
   }
 }
 
 type Context = {
   spoken: Spoken
+  said: Said
   definitions: Map<string, Definition>
 }
 
@@ -268,13 +287,37 @@ function table(node: Table, key: number, context: Context): ReactNode {
   )
 }
 
+// The notes of a text, and other kinds the reader can switch off.
+function isLeftOut(item: RootContent, said: Said): boolean {
+  switch (item.type) {
+    case "table":
+      return !said.readTables
+    case "footnoteDefinition":
+      return !said.readFootnotes
+    case "blockquote":
+      return !said.readFootnotes && isNote(plain(item))
+    default:
+      return false
+  }
+}
+
 function renderNode(
   item: RootContent,
   key: number,
   context: Context,
   tight = false
 ): ReactNode {
-  const { spoken } = context
+  const { spoken, said } = context
+  if (isLeftOut(item, said)) {
+    return spoken.unsaid(() =>
+      renderNode(item, key, { ...context, said: ALL }, tight)
+    )
+  }
+  // The words that describe a picture, shown under it or in its place.
+  const describe = (words: string) =>
+    said.readPictures
+      ? spoken.run(words, 0)
+      : spoken.unsaid(() => spoken.run(words, 0))
   switch (item.type) {
     case "paragraph": {
       spoken.line()
@@ -292,7 +335,7 @@ function renderNode(
             <Picture {...alone} described={described} among={false} />
             {described !== "" && (
               <figcaption className="mt-[0.5em] text-[0.9em] text-muted-foreground italic">
-                {spoken.run(described, 0)}
+                {describe(described)}
               </figcaption>
             )}
           </figure>
@@ -459,18 +502,23 @@ function renderNode(
           {described !== "" && (
             <span className="text-muted-foreground italic">
               {kept !== null && " "}
-              {spoken.run(described, 0)}
+              {describe(described)}
             </span>
           )}
         </Fragment>
       )
     }
-    case "footnoteReference":
+    case "footnoteReference": {
+      const label = item.label ?? item.identifier
+      if (said.readMarks) {
+        spoken.gap()
+      }
       return (
         <sup key={key} className="text-[0.75em] text-muted-foreground">
-          {item.label ?? item.identifier}
+          {said.readMarks ? spoken.run(label, 0) : label}
         </sup>
       )
+    }
     default:
       return null
   }
@@ -487,7 +535,7 @@ function render(items: RootContent[], context: Context): ReactNode[] {
   )
 }
 
-function build(text: string, base: number): TextDocument {
+function build(text: string, base: number, said: Said): TextDocument {
   const tree: Root = fromMarkdown(text, PARSE)
   if (!isMarkdown(tree, text)) {
     return {
@@ -499,23 +547,41 @@ function build(text: string, base: number): TextDocument {
   const definitions = new Map<string, Definition>()
   collectDefinitions(tree, definitions)
   const spoken = new Spoken(base)
-  const content = render(tree.children, { spoken, definitions })
+  const content = render(tree.children, { spoken, said, definitions })
   return { markdown: true, spoken: spoken.text, content }
 }
 
-let last: { text: string; base: number; document: TextDocument } | null = null
+let last: {
+  text: string
+  base: number
+  said: Said
+  document: TextDocument
+} | null = null
+
+/** Whether two settings have the same of a text read. */
+export const saysTheSame = (a: Said, b: Said) =>
+  a.readFootnotes === b.readFootnotes &&
+  a.readMarks === b.readMarks &&
+  a.readPictures === b.readPictures &&
+  a.readTables === b.readTables
 
 /**
  * The text as it is shown and read; the last one is kept. `base` is where
  * the text starts in the whole it is a part of, as a section of a book
- * does: its runs are marked with their places in the whole.
+ * does: its runs are marked with their places in the whole. `said` is what
+ * the reader has it read.
  */
-export function toDocument(text: string, base = 0): TextDocument {
-  if (last?.text !== text || last.base !== base) {
-    last = { text, base, document: build(text, base) }
+export function toDocument(text: string, base = 0, said = ALL): TextDocument {
+  if (
+    last?.text !== text ||
+    last.base !== base ||
+    !saysTheSame(last.said, said)
+  ) {
+    last = { text, base, said, document: build(text, base, said) }
   }
   return last.document
 }
 
 /** What is read of a text, without keeping how it is shown. */
-export const spokenOf = (text: string) => build(text, 0).spoken
+export const spokenOf = (text: string, said = ALL) =>
+  build(text, 0, said).spoken

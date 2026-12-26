@@ -74,14 +74,16 @@ struct SettingsView: View {
                 Toggle("Highlight the word", isOn: $store.settings.highlightWord)
                 Toggle("Highlight the sentence", isOn: $store.settings.highlightSentence)
                 Toggle("Follow the reading", isOn: $store.settings.follow)
-                Toggle("Read reference numbers", isOn: $store.settings.readMarks)
-                Toggle("Read text in brackets", isOn: $store.settings.readBrackets)
             }
-            Section("PDFs") {
-                Toggle("Read captions", isOn: $store.settings.readCaptions)
-                Toggle("Read footnotes", isOn: $store.settings.readFootnotes)
-                Toggle("Read tables", isOn: $store.settings.readTables)
-                Toggle("Read references", isOn: $store.settings.readReferences)
+            Section("What is read") {
+                Toggle("Reference numbers", isOn: $store.settings.readMarks)
+                Toggle("Text in brackets", isOn: $store.settings.readBrackets)
+                Toggle("Footnotes", isOn: $store.settings.readFootnotes)
+                Toggle("Lists of sources", isOn: $store.settings.readReferences)
+                Toggle("Tables", isOn: $store.settings.readTables)
+                Toggle("Formulas", isOn: $store.settings.readFormulas)
+                Toggle("Captions", isOn: $store.settings.readCaptions)
+                Toggle("Descriptions of pictures", isOn: $store.settings.readPictures)
             }
             Section("Storage") {
                 Toggle("Keep texts", isOn: $store.settings.keepTexts)
@@ -90,10 +92,14 @@ struct SettingsView: View {
                 LabeledContent(count == 1 ? "1 text" : "\(count) texts") {
                     HStack {
                         ShareLink("Export", item: Exported(library: model.library), preview: SharePreview("Reader texts"))
+                            .labelStyle(.titleOnly)
                             .disabled(count == 0)
                         Button("Remove all", role: .destructive) { asking = .texts }.disabled(count == 0)
                     }
                     .buttonStyle(.borderless)
+                    // The system's sharing button would take all the height
+                    // it is offered.
+                    .fixedSize()
                 }
                 ForEach(catalog.models.filter { model.keptModels[$0.id] != nil }) { each in
                     LabeledContent(each.name) {

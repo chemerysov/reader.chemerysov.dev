@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { strToU8, zipSync } from "fflate"
 import { describe, expect, it } from "vitest"
 
-import { toDocument } from "@/lib/document"
+import { spokenOf, toDocument } from "@/lib/document"
 
 import { type Host, ImportError, open } from "./index"
 import { Inline, toMarkdown } from "./markdown"
@@ -20,6 +21,12 @@ const host: Host = {
       return null
     }
   },
+}
+
+/** A file as a text, without its name, which it is titled by. */
+function textOf(name: string, file: Uint8Array): string {
+  const opened = open(file, name, host)
+  return opened.kind === "text" ? opened.text.replace(/^# .*\n+/, "") : ""
 }
 
 const files = readdirSync(FIXTURES).filter(
@@ -98,6 +105,74 @@ describe("files of every kind", () => {
       expect(spoken).toContain("climbed ninety-four steps to the lamp room")
       expect(spoken).not.toMatch(/\*\*|\\|^#|^[-|>]/m)
     }
+  })
+
+  it("notes are kept under their marks, after what points to them", () => {
+    const NOTED = [
+      "The stair was steep.[1] It was old.",
+      "> [1] It was rebuilt in 1911.",
+      "The end.",
+    ].join("\n\n")
+
+    const w =
+      'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    const docx = zipSync({
+      "word/document.xml": strToU8(
+        `<w:document ${w}><w:body><w:p><w:r><w:t>The stair was steep.</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:t xml:space="preserve"> It was old.</w:t></w:r></w:p><w:p><w:r><w:t>The end.</w:t></w:r></w:p></w:body></w:document>`
+      ),
+      "word/footnotes.xml": strToU8(
+        `<w:footnotes ${w}><w:footnote w:type="separator" w:id="0"><w:p/></w:footnote><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> It was rebuilt in 1911.</w:t></w:r></w:p></w:footnote></w:footnotes>`
+      ),
+    })
+    expect(textOf("noted.docx", docx)).toBe(NOTED)
+
+    const odt = zipSync({
+      mimetype: strToU8("application/vnd.oasis.opendocument.text"),
+      "content.xml": strToU8(
+        `<office:document-content xmlns:office="o" xmlns:text="t"><office:body><office:text><text:p>The stair was steep.<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>It was rebuilt in 1911.</text:p></text:note-body></text:note> It was old.</text:p><text:p>The end.</text:p></office:text></office:body></office:document-content>`
+      ),
+    })
+    expect(textOf("noted.odt", odt)).toBe(NOTED)
+
+    expect(
+      textOf(
+        "noted.rtf",
+        strToU8(
+          String.raw`{\rtf1\ansi \pard The stair was steep.{\super\chftn{\footnote\pard\plain{\super\chftn} It was rebuilt in 1911.}} It was old.\par \pard The end.\par}`
+        )
+      )
+    ).toBe(NOTED)
+
+    expect(
+      textOf(
+        "noted.html",
+        strToU8(
+          `<!doctype html><html><body><p>The stair was steep.<sup><a href="#fn1">1</a></sup> It was old.</p><aside role="doc-footnote" id="fn1"><p>1. It was rebuilt in 1911. <a href="#ref1">↩</a></p></aside><p>The end.</p></body></html>`
+        )
+      )
+    ).toBe(NOTED)
+
+    // What is read of them follows the settings.
+    const all = { readMarks: true, readPictures: true, readTables: true }
+    expect(spokenOf(NOTED, { ...all, readFootnotes: true })).toBe(
+      "The stair was steep.[1] It was old.\n[1] It was rebuilt in 1911.\nThe end."
+    )
+    expect(spokenOf(NOTED, { ...all, readFootnotes: false })).toBe(
+      "The stair was steep.[1] It was old.\nThe end."
+    )
+  })
+
+  it("the name of a note that a button opens is kept with the note", () => {
+    const opened = open(
+      strToU8(
+        `<!doctype html><html><body><p>He must stay.</p><p><span><button aria-expanded="false">Who argues this</button><span>The laws do.</span></span></p><button>Share</button><p>So says <button>Crito</button>, his friend.</p></body></html>`
+      ),
+      "page.html",
+      host
+    )
+    expect(opened.kind === "text" && opened.text).toBe(
+      "# page\n\nHe must stay.\n\nWho argues this\n\nThe laws do.\n\nSo says Crito, his friend."
+    )
   })
 
   it("the pictures of a document are kept as they are in its file", () => {

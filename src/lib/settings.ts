@@ -42,7 +42,8 @@ export type Settings = {
   /** Asks before a text, a folder or a voice is removed. */
   askRemove: boolean
   pageLayout: PageLayout
-  /** What of a PDF is read aloud beside its running text. */
+  /** What of a text is read aloud beside its running text. All of it is, and
+   * what the reader does not want is switched off. */
   readCaptions: boolean
   readFootnotes: boolean
   readTables: boolean
@@ -51,6 +52,14 @@ export type Settings = {
    * source, and what stands in brackets. */
   readMarks: boolean
   readBrackets: boolean
+  readFormulas: boolean
+  /** The words that describe a picture. */
+  readPictures: boolean
+  /** What of a web page is read by the browser extension: what stands around
+   * its text, its buttons, and what only opens under the mouse or a press. */
+  readAround: boolean
+  readButtons: boolean
+  readHidden: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -69,11 +78,16 @@ export const DEFAULTS: Settings = {
   askRemove: true,
   pageLayout: "auto",
   readCaptions: true,
-  readFootnotes: false,
+  readFootnotes: true,
   readTables: true,
-  readReferences: false,
-  readMarks: false,
+  readReferences: true,
+  readMarks: true,
   readBrackets: true,
+  readFormulas: true,
+  readPictures: true,
+  readAround: true,
+  readButtons: true,
+  readHidden: true,
 }
 
 const KEY = "reader-settings"
@@ -113,6 +127,11 @@ type Flag =
   | "readReferences"
   | "readMarks"
   | "readBrackets"
+  | "readFormulas"
+  | "readPictures"
+  | "readAround"
+  | "readButtons"
+  | "readHidden"
 
 /** Settings from what was stored, each kept only if it still makes sense. */
 function parse(stored: string | null): Settings {
@@ -138,6 +157,10 @@ function parse(stored: string | null): Settings {
     const kept = value[key]
     return typeof kept === "boolean" ? kept : DEFAULTS[key]
   }
+  // What was kept before everything was read by default says nothing of
+  // whether the reader wants what was left out then.
+  const told = (key: Flag): boolean =>
+    "readPictures" in value ? flag(key) : DEFAULTS[key]
   const language = value["language"]
   return {
     voice: voiceRef(value["voice"]) ?? DEFAULTS.voice,
@@ -155,13 +178,18 @@ function parse(stored: string | null): Settings {
     pageLayout:
       oneOf(value["pageLayout"], ["auto", "model", "geometry"]) ?? "auto",
     readCaptions: flag("readCaptions"),
-    readFootnotes: flag("readFootnotes"),
+    readFootnotes: told("readFootnotes"),
     // Tables were left out until they could be read cell by cell: what was
     // kept before then says nothing of whether the reader wants them.
     readTables: "readMarks" in value ? flag("readTables") : DEFAULTS.readTables,
-    readReferences: flag("readReferences"),
-    readMarks: flag("readMarks"),
+    readReferences: told("readReferences"),
+    readMarks: told("readMarks"),
     readBrackets: flag("readBrackets"),
+    readFormulas: flag("readFormulas"),
+    readPictures: flag("readPictures"),
+    readAround: flag("readAround"),
+    readButtons: flag("readButtons"),
+    readHidden: flag("readHidden"),
   }
 }
 

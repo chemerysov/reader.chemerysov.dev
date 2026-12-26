@@ -677,12 +677,11 @@ await page.keyboard.press("Escape")
 await view.waitFor()
 await page.keyboard.press("Space")
 await page.getByText("1 / 2").waitFor({ timeout: 60_000 })
-const unmarked = await heard()
+const marked = await heard()
 check(
-  !unmarked.words.some((word) => word.includes("7")) &&
-    unmarked.words.includes("sixth") &&
-    (await view.innerText()).includes("[7]"),
-  `a number that points to a source is shown and not read (${unmarked.words.join(" ")})`
+  marked.words.some((word) => word.includes("7")) &&
+    marked.words.includes("sixth"),
+  `a number that points to a source is read (${marked.words.join(" ")})`
 )
 /** Turns a setting over and reads the text again from its start. */
 async function readWith(setting) {
@@ -695,13 +694,14 @@ async function readWith(setting) {
   await page.getByText("1 / 2").waitFor({ timeout: 60_000 })
   return heard()
 }
-const marked = await readWith("Read reference numbers")
+const unmarked = await readWith("Reference numbers")
 check(
-  marked.words.some((word) => word.includes("7")) &&
-    marked.words.includes("sixth"),
-  `the settings have such a number read (${marked.words.join(" ")})`
+  !unmarked.words.some((word) => word.includes("7")) &&
+    unmarked.words.includes("sixth") &&
+    (await view.innerText()).includes("[7]"),
+  `the settings have such a number shown and not read (${unmarked.words.join(" ")})`
 )
-const bare = await readWith("Read text in brackets")
+const bare = await readWith("Text in brackets")
 check(
   !bare.words.some((word) => word.includes("7")) &&
     !bare.words.includes("sixth") &&

@@ -9,6 +9,7 @@ import {
   Link,
   ModelRows,
   ReadingToggles,
+  ReadsSection,
   Row,
   Section,
   SpeedRow,
@@ -61,6 +62,8 @@ export function OptionsPage({ player }: { player: RemotePlayer }) {
         <ThemeRow />
         <ReadingToggles />
       </Section>
+
+      <ReadsSection page />
 
       <Section title="Storage">
         <ModelRows kept={kept} onForget={(model) => void forget(model)} />

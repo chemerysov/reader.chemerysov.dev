@@ -6,6 +6,7 @@ import { Settings as SettingsIcon } from "lucide-react"
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,12 +23,47 @@ import { inPopup, isControl, isEditable, pressReadingKey } from "@/lib/keyboard"
 import { plainText } from "@/lib/read-text"
 import type { Span } from "@/lib/segments"
 
+import { Unfolding } from "./folded"
 import { covered, type PageText, scrollerOf } from "./page-text"
 import type { ToBackground } from "./protocol"
 import type { RemotePlayer } from "./remote-player"
 
 // How long the bar says what went wrong, in milliseconds.
 const FAILURE_SHOWN = 8000
+
+// The room the bar takes at the bottom of the window, in pixels.
+const ROOM = 96
+
+/**
+ * Lets the page scroll on past its end, so that its last lines can be read
+ * clear of the bar. It lies below the page and moves nothing in it.
+ */
+function RoomBelow() {
+  const room = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const place = () => {
+      const { current } = room
+      if (current !== null) {
+        current.style.display = "none"
+        const end = document.documentElement.scrollHeight
+        current.style.top = `${end}px`
+        current.style.display = ""
+      }
+    }
+    place()
+    const resized = new ResizeObserver(place)
+    resized.observe(document.body)
+    return () => resized.disconnect()
+  }, [])
+  return (
+    <div
+      ref={room}
+      aria-hidden="true"
+      className="pointer-events-none absolute left-0 w-px"
+      style={{ height: ROOM }}
+    />
+  )
+}
 
 const SETTINGS: ToBackground = { type: "settings" }
 
@@ -55,14 +91,19 @@ export function PageReading({
     () => (page === null ? null : plainText(page.spoken)),
     [page]
   )
+  const folds = useMemo(
+    () => (page === null ? null : new Unfolding(page.folds)),
+    [page]
+  )
   const onPage = useMemo<OnPage>(() => {
-    const scroller = page === null ? null : scrollerOf(page.root)
+    const scroller = page === null ? null : scrollerOf(page.article)
     return {
       covered,
       foreign: true,
+      reveal: (start, end) => folds?.show(start, end),
       ...(scroller !== null && { scroller: () => scroller }),
     }
-  }, [page])
+  }, [page, folds])
   const bar = useRef<HTMLDivElement>(null)
   // The focus was last moved with the Tab key, not by a press.
   const tabbed = useRef(false)
@@ -73,6 +114,14 @@ export function PageReading({
   const [told, setTold] = useState(false)
   const troubled = (failed || issue !== null) && !told
   const open = reading || state.pending || troubled
+
+  // What was opened to be read is closed once the reading is over.
+  useEffect(() => {
+    if (!reading) {
+      folds?.close()
+    }
+    return () => folds?.close()
+  }, [folds, reading])
 
   function read(span?: Span) {
     if (page !== null) {
@@ -180,6 +229,7 @@ export function PageReading({
         bar={bar}
         onRead={read}
       />
+      {open && page !== null && <RoomBelow />}
       {open && (
         <section
           aria-label="Reader"

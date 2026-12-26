@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/tooltip"
 import { VoicePicker } from "@/components/voice-picker"
 import { VoiceStatus } from "@/components/voice-status"
-import { toDocument } from "@/lib/document"
+import { saysTheSame, spokenOf, toDocument } from "@/lib/document"
 import {
   hasModifier,
   inPopup,
@@ -101,6 +101,7 @@ const readsOf = (chosen: Settings): Reads => ({
   footnotes: chosen.readFootnotes,
   tables: chosen.readTables,
   references: chosen.readReferences,
+  formulas: chosen.readFormulas,
   marks: chosen.readMarks,
 })
 
@@ -184,8 +185,12 @@ export function App() {
   const textDocument = !showView
     ? null
     : book === null
-      ? toDocument(text)
-      : toDocument(book.doc.sections[section]?.text ?? "", sectionBase(section))
+      ? toDocument(text, 0, chosen)
+      : toDocument(
+          book.doc.sections[section]?.text ?? "",
+          sectionBase(section),
+          chosen
+        )
   // A book's places are places in the whole book. Made anew for each
   // section shown, which is when its words are to be found on the page again.
   const wholeBook = useMemo(
@@ -194,7 +199,7 @@ export function App() {
         ? undefined
         : partedText(book.doc.end, (index) => book.doc.spoken(index)),
     // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps
-    [book, section]
+    [book, section, chosen]
   )
   const reading =
     !state.sample && (state.status === "playing" || state.status === "paused")
@@ -236,7 +241,7 @@ export function App() {
   // Done editing focus the one they show at once, while the tap that asked is
   // still being handled, which iOS needs to raise the keyboard.
   const restoreScroll = useEffectEvent((shown: HTMLElement) => {
-    shown.scrollTop = toDocument(text).markdown
+    shown.scrollTop = toDocument(text, 0, chosen).markdown
       ? scrolled.current.share * (shown.scrollHeight - shown.clientHeight)
       : scrolled.current.top
   })
@@ -301,7 +306,7 @@ export function App() {
     put("", id, place)
     setEditing(false)
     setSection(Math.min(sectionOf(place), sections.length - 1))
-    setBook({ doc: new BookDocument(sections, id), title })
+    setBook({ doc: new BookDocument(sections, id, chosen), title })
   }
 
   // The address says which text is open: a kept one is fetched when the
@@ -393,8 +398,14 @@ export function App() {
 
   // How a PDF is read follows the settings. A reading under way is of the
   // pages as they were, so it ends.
-  const { readCaptions, readFootnotes, readTables, readReferences, readMarks } =
-    chosen
+  const {
+    readCaptions,
+    readFootnotes,
+    readTables,
+    readReferences,
+    readFormulas,
+    readMarks,
+  } = chosen
   const layoutModel = usesLayoutModel(chosen.pageLayout)
   const applied = useRef<PdfDocument | null>(null)
   useEffect(() => {
@@ -407,6 +418,7 @@ export function App() {
         footnotes: readFootnotes,
         tables: readTables,
         references: readReferences,
+        formulas: readFormulas,
         marks: readMarks,
       })
       doc.setLayout(layoutModel)
@@ -419,9 +431,26 @@ export function App() {
     readFootnotes,
     readTables,
     readReferences,
+    readFormulas,
     readMarks,
     layoutModel,
   ])
+
+  // So does how a text or a book is read.
+  const saying = useRef(chosen)
+  useEffect(() => {
+    const before = saying.current
+    saying.current = chosen
+    const other =
+      book !== null
+        ? book.doc.setSaid(chosen)
+        : pdf === null &&
+          !saysTheSame(before, chosen) &&
+          spokenOf(text, before) !== spokenOf(text, chosen)
+    if (other) {
+      player.stop()
+    }
+  }, [book, chosen, pdf, player, text])
 
   // The language of the text, told by the worker from its opening; of a PDF,
   // from the page in sight.
@@ -475,7 +504,7 @@ export function App() {
     if (book !== null) {
       share = book.doc.share(place)
     } else if (pdf === null) {
-      share = place / Math.max(1, toDocument(text).spoken.length)
+      share = place / Math.max(1, toDocument(text, 0, chosen).spoken.length)
     } else {
       const at = pageOf(place)
       const length = pdf.doc.text(at)?.spoken.length ?? 0
@@ -555,7 +584,7 @@ export function App() {
       )
       return
     }
-    const { spoken } = toDocument(text)
+    const { spoken } = toDocument(text, 0, chosen)
     setEditing(false)
     setFollowing(true)
     player.read(
@@ -1328,7 +1357,10 @@ export function App() {
         language={voices?.language ?? language}
         excerpt={
           hasText && voices?.language == null
-            ? (spokenNow ?? toDocument(text).spoken).slice(0, EXCERPT)
+            ? (spokenNow ?? toDocument(text, 0, chosen).spoken).slice(
+                0,
+                EXCERPT
+              )
             : ""
         }
       />

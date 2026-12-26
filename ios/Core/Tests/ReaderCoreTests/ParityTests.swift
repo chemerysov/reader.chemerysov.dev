@@ -137,6 +137,7 @@ struct Parity: Decodable {
         let text: String
         let markdown: Bool
         let spoken: String
+        let less: String
     }
     struct Titled: Decodable {
         let text: String
@@ -211,6 +212,9 @@ private func short(_ text: String) -> String {
             let document = TextDocument(each.text)
             #expect(document.markdown == each.markdown, "whether \(short(each.text)) is Markdown")
             #expect(document.spoken == each.spoken, "what is read of \(short(each.text))")
+            let less = TextDocument(each.text, said: Said(footnotes: false, pictures: false, tables: false))
+            #expect(less.spoken == each.less, "what is read of \(short(each.text)), all else switched off")
+            #expect(less.blocks.map(\.kind) == document.blocks.map(\.kind), "all of it is shown")
             // Every run that is read sits where it says in the spoken text.
             for inline in document.blocks.flatMap(\.cells).flatMap({ $0 }) {
                 if let at = inline.at {

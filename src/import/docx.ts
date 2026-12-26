@@ -13,6 +13,7 @@ import {
   parse,
   textOf,
 } from "./markup"
+import { markOf, noted } from "./notes"
 import type { Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read } from "./sections"
@@ -119,19 +120,26 @@ class Reading {
   #links: Map<string, string>
   #styles: Map<string, Kind>
   #numbered: (id: string, level: number) => boolean | null
+  #notes: (kind: string, id: string) => Element | undefined
+  // The notes pointed to in the paragraph being read, and how many so far.
+  #waiting: Block[] = []
+  #count = 0
   constructor(
     links: Map<string, string>,
     styles: Map<string, Kind>,
     numbered: (id: string, level: number) => boolean | null,
-    pictured: (id: string) => string | null
+    pictured: (id: string) => string | null,
+    notes: (kind: string, id: string) => Element | undefined
   ) {
+    this.#notes = notes
     this.#pictured = pictured
     this.#links = links
     this.#styles = styles
     this.#numbered = numbered
   }
 
-  blocks(container: Element): Block[] {
+  /** `cell` leaves the notes of a cell to be read after its table. */
+  blocks(container: Element, cell = false): Block[] {
     const out: Block[] = []
     let items: Item[] = []
     const end = () => {
@@ -140,6 +148,7 @@ class Reading {
         items = []
       }
     }
+    const settled = () => (cell ? [] : this.#waiting.splice(0))
     const each = (under: Element) => {
       for (const child of childrenOf(under)) {
         switch (local(child.name)) {
@@ -183,7 +192,10 @@ class Reading {
                 items.push({
                   level,
                   ordered,
-                  blocks: [{ kind: "paragraph", text: inline.write() }],
+                  blocks: [
+                    { kind: "paragraph", text: inline.write() },
+                    ...settled(),
+                  ],
                 })
               } else {
                 end()
@@ -202,6 +214,10 @@ class Reading {
               end()
               out.push(...boxes)
             }
+            if (this.#waiting.length > 0 && !cell) {
+              end()
+              out.push(...settled())
+            }
             break
           }
           case "tbl":
@@ -213,9 +229,10 @@ class Reading {
                   .map((row) =>
                     childrenOf(row)
                       .filter(is("tc"))
-                      .map((cell) => this.blocks(cell))
+                      .map((inner) => this.blocks(inner, true))
                   )
-              )
+              ),
+              ...settled()
             )
             break
           case "sdt":
@@ -276,6 +293,27 @@ class Reading {
     }
   }
 
+  /** The mark of a note, which is read once its paragraph is over. */
+  note(mark: Element, inline: Inline) {
+    const note = this.#notes(
+      local(mark.name) === "endnoteReference" ? "endnote" : "footnote",
+      mark.attributes["w:id"] ?? ""
+    )
+    if (note === undefined) {
+      return
+    }
+    const label = String(++this.#count)
+    inline.add(markOf(label))
+    // What is said in the note may not wait in it.
+    const outer = this.#waiting
+    this.#waiting = []
+    const blocks = this.blocks(note)
+    this.#waiting = outer
+    if (blocks.length > 0) {
+      this.#waiting.push(noted(label, blocks))
+    }
+  }
+
   run(run: Element, outer: Style, inline: Inline, boxes: Block[]) {
     const properties = childrenOf(run).find(is("rPr"))
     const property = (name: string) =>
@@ -299,6 +337,10 @@ class Reading {
           break
         case "tab":
           inline.add(" ", style)
+          break
+        case "footnoteReference":
+        case "endnoteReference":
+          this.note(child, inline)
           break
         case "br":
           if (!["page", "column"].includes(child.attributes["w:type"] ?? "")) {
@@ -392,6 +434,16 @@ export function readDocx(
       parts.set(id, resolve(main, to))
     }
   }
+  const notes = new Map<string, Element>()
+  for (const kind of ["footnote", "endnote"]) {
+    const root = xml(resolve(main, `${kind}s.xml`))
+    for (const note of root === null ? [] : findAll(root, is(kind))) {
+      // Those of another type are the lines drawn above the notes.
+      if ((note.attributes["w:type"] ?? "normal") === "normal") {
+        notes.set(`${kind} ${note.attributes["w:id"] ?? ""}`, note)
+      }
+    }
+  }
   const reading = new Reading(
     links,
     stylesOf(xml(resolve(main, "styles.xml"))),
@@ -401,7 +453,8 @@ export function readDocx(
       return path === undefined
         ? null
         : pictures.add(path, () => archive.read(path))
-    }
+    },
+    (kind, id) => notes.get(`${kind} ${id}`)
   )
   const properties = xml("docProps/core.xml")
   const said = (name: string) => {

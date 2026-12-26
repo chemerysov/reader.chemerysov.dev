@@ -55,10 +55,8 @@ function stateFor(port: Port): PlayerState {
       }
 }
 
-const shown = (): Shown => {
-  const { theme, highlightWord, highlightSentence, follow } = settings.get()
-  return { theme, highlightWord, highlightSentence, follow }
-}
+// All of them, of which a page takes what it goes by.
+const shown = (): Shown => settings.get()
 
 function handle(port: Port, message: ToPlayer) {
   switch (message.type) {

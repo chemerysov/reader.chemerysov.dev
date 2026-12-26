@@ -1,0 +1,31 @@
+nav ul,
+.note-body {
+  position: absolute;
+  visibility: hidden;
+  background: #ffd;
+  transition: visibility 0s linear 0.3s;
+}
+nav:hover ul,
+.note:hover .note-body {
+  visibility: visible;
+  transition-delay: 0s;
+}
+.word .meaning {
+  display: none;
+}
+.word:hover .meaning {
+  display: block;
+}
+.hint {
+  opacity: 0;
+}
+@media (min-width: 100px) {
+  .hinted {
+    &:hover .hint {
+      opacity: 1;
+    }
+  }
+}
+.rising {
+  opacity: 0;
+}

@@ -19,9 +19,9 @@ public struct Skips: Sendable, Equatable {
 
     // Each finds a mark as its second group, after what it stands against.
     private static let markPatterns = [
-        // In square brackets: [1], [2, 3], [4–6], [a], [note 2], [^1].
+        // In square brackets: [1], [2, 3], [4–6], [a], [*], [note 2], [^1].
         Pattern(
-            #"()\[\s*(?:\^[^\]\s]+|\d{1,4}[a-z]?(?:\s*[-–—,;]\s*\d{1,4}[a-z]?)*|[a-z]|(?:note|nb)\s*\d+|citation needed)\s*\]"#,
+            #"()\[\s*(?:\^[^\]\s]+|\d{1,4}[a-z]?(?:\s*[-–—,;]\s*\d{1,4}[a-z]?)*|[a-z]|[*†‡§¶#]{1,3}|(?:note|nb)\s*\d+|citation needed)\s*\]"#,
             [.caseInsensitive]),
         // Raised figures after a word or the end of a clause, not after a
         // unit of one or two letters, as in m².
@@ -43,24 +43,41 @@ public struct Skips: Sendable, Equatable {
     ]
     private static let letterOrFigure = Pattern(#"[\p{L}\p{N}]"#)
 
-    /// The text with what is not said blanked out. A bracket right after a
-    /// letter or a figure is part of a name, as in "f(x)" or "Article
-    /// 16(c)", and stays.
+    private static let ends = Pattern(#"^[\n\p{Pe}.,;:!?]?$"#)
+    private static let figure = Pattern(#"\d"#)
+
+    /// Sets a mark apart from the words around it, in as many letters:
+    /// "city[1] and" becomes "city 1, and".
+    private static func setApart(_ units: inout [UInt16], _ from: Int, _ to: Int) {
+        func letter(_ at: Int) -> String {
+            units.indices.contains(at) ? String(decoding: [units[at]], as: UTF16.self) : ""
+        }
+        if letter(from) == "[" {
+            units[from] = 0x20
+            units[to - 1] = ends.test(letter(to)) ? 0x20 : 0x2C
+        } else if letter(from - 1) == ".", figure.test(letter(from)) {
+            // "found.3" would be said as a figure with a point in it.
+            units[from - 1] = 0x2C
+        }
+    }
+
+    /// The text with what is not said blanked out, and marks that are said
+    /// set apart from the word before them. A bracket right after a letter
+    /// or a figure is part of a name, as in "f(x)" or "Article 16(c)", and
+    /// stays.
     public func silenced(_ text: String) -> String {
-        guard marks || brackets else { return text }
         var blank: [(from: Int, to: Int)] = []
-        if marks {
-            for pattern in Self.markPatterns {
-                for match in pattern.matches(in: text) {
-                    let before = match.range(at: 1)
-                    let from = match.range.location + (before.location == NSNotFound ? 0 : before.length)
-                    if before.location != NSNotFound, text.slice(before.location, from).hasSuffix("."),
-                        Self.numbered.test(text.slice(0, from))
-                    {
-                        continue
-                    }
-                    blank.append((from, match.range.location + match.range.length))
+        var found: [(from: Int, to: Int)] = []
+        for pattern in Self.markPatterns {
+            for match in pattern.matches(in: text) {
+                let before = match.range(at: 1)
+                let from = match.range.location + (before.location == NSNotFound ? 0 : before.length)
+                if before.location != NSNotFound, text.slice(before.location, from).hasSuffix("."),
+                    Self.numbered.test(text.slice(0, from))
+                {
+                    continue
                 }
+                found.append((from, match.range.location + match.range.length))
             }
         }
         if brackets {
@@ -73,9 +90,14 @@ public struct Skips: Sendable, Equatable {
                 }
             }
         }
-        if blank.isEmpty { return text }
+        if blank.isEmpty && found.isEmpty { return text }
         // Places count UTF-16 units, as the text's own do.
         var units = Array(text.utf16)
+        if marks {
+            blank += found
+        } else {
+            for (from, to) in found { Self.setApart(&units, from, to) }
+        }
         for (from, to) in blank {
             for at in from..<to { units[at] = 0x20 }
         }

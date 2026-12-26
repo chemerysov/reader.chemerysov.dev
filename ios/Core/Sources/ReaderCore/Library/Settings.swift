@@ -43,7 +43,8 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Asks before a text, a folder or a voice is removed.
     public var askRemove: Bool
     public var pageLayout: PageLayout
-    /// What of a PDF is read aloud beside its running text.
+    /// What of a text is read aloud beside its running text. All of it is,
+    /// and what the reader does not want is switched off.
     public var readCaptions: Bool
     public var readFootnotes: Bool
     public var readTables: Bool
@@ -52,20 +53,26 @@ public struct Settings: Codable, Equatable, Sendable {
     /// source, and what stands in brackets.
     public var readMarks: Bool
     public var readBrackets: Bool
+    /// Formulas on lines of their own.
+    public var readFormulas: Bool
+    /// The words that describe a picture.
+    public var readPictures: Bool
 
     public static let defaults = Settings(
         // A phone speaks Kitten's smallest model without falling behind;
         // Kokoro asks more of a processor than most of them have.
         voice: VoiceRef(model: .kittenNano, voice: "eleanor"), voices: [:], language: nil,
         theme: .system, typeface: .sans, highlightWord: true, highlightSentence: true, follow: true,
-        keepTexts: true, askRemove: true, pageLayout: .auto, readCaptions: true, readFootnotes: false,
-        readTables: true, readReferences: false, readMarks: false, readBrackets: true)
+        keepTexts: true, askRemove: true, pageLayout: .auto, readCaptions: true, readFootnotes: true,
+        readTables: true, readReferences: true, readMarks: true, readBrackets: true,
+        readFormulas: true, readPictures: true)
 
     public init(
         voice: VoiceRef, voices: [Language: VoiceRef], language: Language?, theme: Theme,
         typeface: Typeface, highlightWord: Bool, highlightSentence: Bool, follow: Bool,
         keepTexts: Bool, askRemove: Bool, pageLayout: PageLayout, readCaptions: Bool, readFootnotes: Bool,
-        readTables: Bool, readReferences: Bool, readMarks: Bool, readBrackets: Bool
+        readTables: Bool, readReferences: Bool, readMarks: Bool, readBrackets: Bool,
+        readFormulas: Bool, readPictures: Bool
     ) {
         self.voice = voice
         self.voices = voices
@@ -84,6 +91,8 @@ public struct Settings: Codable, Equatable, Sendable {
         self.readReferences = readReferences
         self.readMarks = readMarks
         self.readBrackets = readBrackets
+        self.readFormulas = readFormulas
+        self.readPictures = readPictures
     }
 
     /// Settings from what was stored, each kept only if it still makes
@@ -115,14 +124,26 @@ public struct Settings: Codable, Equatable, Sendable {
         askRemove = value(.askRemove, defaults.askRemove)
         pageLayout = value(.pageLayout, defaults.pageLayout)
         readCaptions = value(.readCaptions, defaults.readCaptions)
-        readFootnotes = value(.readFootnotes, defaults.readFootnotes)
+        // What was kept before everything was read by default says nothing
+        // of whether the reader wants what was left out then.
+        func told(_ key: CodingKeys, _ fallback: Bool) -> Bool {
+            values.contains(.readPictures) ? value(key, fallback) : fallback
+        }
+        readFootnotes = told(.readFootnotes, defaults.readFootnotes)
         // Tables were left out until they could be read cell by cell: what
         // was kept before then says nothing of whether the reader wants
         // them.
         readTables = values.contains(.readMarks) ? value(.readTables, defaults.readTables) : defaults.readTables
-        readReferences = value(.readReferences, defaults.readReferences)
-        readMarks = value(.readMarks, defaults.readMarks)
+        readReferences = told(.readReferences, defaults.readReferences)
+        readMarks = told(.readMarks, defaults.readMarks)
         readBrackets = value(.readBrackets, defaults.readBrackets)
+        readFormulas = value(.readFormulas, defaults.readFormulas)
+        readPictures = value(.readPictures, defaults.readPictures)
+    }
+
+    /// What of a text or a book is read beside its running text.
+    public var said: Said {
+        Said(footnotes: readFootnotes, pictures: readPictures, tables: readTables)
     }
 
     /// How a text is spoken, as the player takes it.

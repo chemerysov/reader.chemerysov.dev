@@ -31,12 +31,26 @@ const STARTING: PlayerState = {
   finished: false,
 }
 
+// Until the settings are told.
 const SHOWN: Shown = {
   theme: "system",
   highlightWord: true,
   highlightSentence: true,
   follow: true,
+  readAround: true,
+  readButtons: true,
+  readCaptions: true,
+  readFootnotes: true,
+  readFormulas: true,
+  readHidden: true,
+  readMarks: true,
+  readPictures: true,
+  readReferences: true,
+  readTables: true,
 }
+
+// How long a page waits to be told the settings, in milliseconds.
+const SETTLING = 3000
 
 const isReading = ({ status }: PlayerState) =>
   status === "playing" || status === "paused"
@@ -48,6 +62,7 @@ export class RemotePlayer implements Player {
   #state = STARTING
   #position: Position | null = null
   #shown = SHOWN
+  #settled = Promise.withResolvers<void>()
   /** What this page had read, to go on with if the player's page closes. */
   #text: { text: string; end: number } | null = null
   /** The player's page closed under a reading, which waits to be resumed. */
@@ -78,6 +93,14 @@ export class RemotePlayer implements Player {
 
   /** The settings a page being read goes by. */
   shown = () => this.#shown
+
+  /** Once the settings are known, or are not to be had. */
+  settled(): Promise<void> {
+    return Promise.race([
+      this.#settled.promise,
+      new Promise<void>((resolve) => setTimeout(resolve, SETTLING)),
+    ])
+  }
 
   read(text: string, span?: Span) {
     this.#text = { text, end: span?.end ?? text.length }
@@ -248,6 +271,7 @@ export class RemotePlayer implements Player {
         return
       case "settings":
         this.#shown = message.settings
+        this.#settled.resolve()
         this.#announce()
         return
       case "forgot":

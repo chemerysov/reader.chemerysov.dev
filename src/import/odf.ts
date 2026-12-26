@@ -13,6 +13,7 @@ import {
   parse,
   textOf,
 } from "./markup"
+import { labelOf, markOf, noted } from "./notes"
 import type { Pictures } from "./pictures"
 import { ImportError } from "./problems"
 import type { Read, Unit } from "./sections"
@@ -27,6 +28,8 @@ class Reading {
   // The lists whose first level is numbered.
   #ordered = new Set<string>()
   #pictured: (href: string) => string | null
+  // The notes set in the paragraph or table being read.
+  #waiting: Block[] = []
 
   constructor(roots: Element[], pictured: (href: string) => string | null) {
     this.#pictured = pictured
@@ -87,8 +90,21 @@ class Reading {
         case "draw:frame":
           this.picture(node, style, into)
           break
-        // Notes, and what was changed or commented on.
-        case "text:note":
+        case "text:note": {
+          const [citation] = childrenOf(node, "text:note-citation")
+          const [body] = childrenOf(node, "text:note-body")
+          const label =
+            citation === undefined ? null : labelOf(textOf(citation))
+          if (body !== undefined && label !== null) {
+            into.add(markOf(label))
+            const blocks = this.blocks(body)
+            if (blocks.length > 0) {
+              this.#waiting.push(noted(label, blocks))
+            }
+          }
+          break
+        }
+        // What was changed or commented on.
         case "office:annotation":
         case "text:tracked-changes":
           break
@@ -113,8 +129,14 @@ class Reading {
     }
   }
 
-  blocks(container: Element, ordered = false): Block[] {
+  /** `cell` leaves the notes of a cell to be read after its table. */
+  blocks(container: Element, ordered = false, cell = false): Block[] {
     const out: Block[] = []
+    const settle = () => {
+      if (!cell) {
+        out.push(...this.#waiting.splice(0))
+      }
+    }
     for (const child of childrenOf(container)) {
       switch (child.name) {
         // A frame that stands by itself, as on a slide.
@@ -146,6 +168,7 @@ class Reading {
                 : { kind: "paragraph", text: inline.write() }
             )
           }
+          settle()
           // The boxes of text anchored in it.
           for (const box of findAll(child, named("draw:text-box"))) {
             out.push(...this.blocks(box))
@@ -180,12 +203,13 @@ class Reading {
                   )
                 )
                 .map((row) =>
-                  childrenOf(row, "table:table-cell").map((cell) =>
-                    this.blocks(cell)
+                  childrenOf(row, "table:table-cell").map((each) =>
+                    this.blocks(each, false, true)
                   )
                 )
             )
           )
+          settle()
           break
         // A table of contents is page numbers.
         case "text:table-of-content":

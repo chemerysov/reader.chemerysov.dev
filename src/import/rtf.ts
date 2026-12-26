@@ -4,6 +4,7 @@
 import { tabled } from "./html"
 import { type Item, nested } from "./lists"
 import { type Block, Inline } from "./markdown"
+import { markOf, noted } from "./notes"
 import type { Pictures } from "./pictures"
 import type { Read } from "./sections"
 import { ascii, type Host } from "./text"
@@ -59,7 +60,6 @@ const APART = new Set([
   "footerf",
   "footerl",
   "footerr",
-  "footnote",
   "ftnsep",
   "generator",
   "header",
@@ -88,6 +88,7 @@ type Into =
   | "instruction"
   | "marker"
   | "picture"
+  | "note"
 
 type State = {
   into: Into
@@ -144,6 +145,10 @@ export function readRtf(
   // that can be shown.
   let picture = { hex: "", shown: false }
   let drawn = 0
+  // The note being read, and those set in the paragraph or table.
+  let note = new Inline()
+  const waiting: Block[] = []
+  let noteCount = 0
   // What the paragraph being read is.
   let paragraph = {
     style: null as number | null,
@@ -153,6 +158,7 @@ export function readRtf(
     marker: null as string | null,
     table: false,
   }
+  let around = paragraph
   // The style or font a group of the two tables is about, and its name.
   let entry = { number: null as number | null, name: "" }
   let state: State = {
@@ -184,8 +190,9 @@ export function readRtf(
   const say = (text: string) => {
     switch (state.into) {
       case "text":
+      case "note":
         if (!state.hidden) {
-          inline.add(text, {
+          ;(state.into === "note" ? note : inline).add(text, {
             ...(state.bold && { bold: true }),
             ...(state.italic && { italic: true }),
             ...(state.strike && { strike: true }),
@@ -227,7 +234,7 @@ export function readRtf(
       endRow()
     }
     if (rows.length > 0) {
-      out.push(...tabled(rows))
+      out.push(...tabled(rows), ...waiting.splice(0))
       rows = []
     }
   }
@@ -275,11 +282,17 @@ export function readRtf(
       items.push({
         level,
         ordered: /[\p{L}\p{N}]/u.test(said ?? ""),
-        blocks: [{ kind: "paragraph", text: words.write() }],
+        blocks: [
+          { kind: "paragraph", text: words.write() },
+          ...(table ? [] : waiting.splice(0)),
+        ],
       })
     } else {
       endList()
       into.push({ kind: "paragraph", text: words.write() })
+    }
+    if (!table) {
+      into.push(...waiting.splice(0))
     }
   }
 
@@ -300,6 +313,16 @@ export function readRtf(
         } else if (closed === "marker") {
           paragraph.marker = marker
           marker = ""
+        } else if (closed === "note") {
+          paragraph = around
+          const label = String(++noteCount)
+          inline.add(markOf(label))
+          if (!note.empty) {
+            waiting.push(
+              noted(label, [{ kind: "paragraph", text: note.write() }])
+            )
+          }
+          note = new Inline()
         } else if (closed === "picture") {
           const { hex, shown } = picture
           picture = { hex: "", shown: false }
@@ -431,6 +454,8 @@ export function readRtf(
       case "page":
         if (state.into === "text") {
           endParagraph()
+        } else if (state.into === "note" && !note.empty) {
+          note.break()
         }
         break
       case "line":
@@ -534,6 +559,16 @@ export function readRtf(
       case "author":
         if (stack.at(-1)?.into === "skip") {
           state.into = "author"
+        }
+        break
+      case "footnote":
+        if (state.into === "text") {
+          state.into = "note"
+          // What a note says of its own paragraph is not of the one around.
+          around = paragraph
+          paragraph = { ...paragraph }
+        } else {
+          state.into = "skip"
         }
         break
       case "fldinst":

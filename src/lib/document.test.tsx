@@ -97,7 +97,7 @@ describe("toDocument", () => {
     const document = spoken(
       "[a site](https://example.com), [a script](javascript:alert(1)) and ![a cat](cat.png)[^1].\n\n[^1]: A note."
     )
-    expect(document.spoken).toBe("a site, a script and a cat.\nA note.")
+    expect(document.spoken).toBe("a site, a script and a cat 1.\nA note.")
     const links = elements(document.content).filter(
       (element) => element.type === "a"
     )

@@ -8,6 +8,8 @@ public final class BookDocument {
     public let sections: [BookSection]
     /// The entry of the library it is kept as, if it is kept.
     public let id: Int?
+    /// What is read of it beside its running text.
+    private let said: Said
     private var spoken: [Int: String] = [:]
     private var order: [Int] = []
     // How much of the book's text comes before each section.
@@ -16,7 +18,8 @@ public final class BookDocument {
 
     private static let sayable = Pattern(#"[\p{L}\p{N}]"#)
 
-    public init(sections: [BookSection], id: Int?) {
+    public init(sections: [BookSection], id: Int?, said: Said = Said()) {
+        self.said = said
         self.sections = sections
         self.id = id
         for section in sections {
@@ -32,7 +35,7 @@ public final class BookDocument {
     public func spoken(_ index: Int) -> String {
         if let kept = spoken[index] { return kept }
         guard sections.indices.contains(index) else { return "" }
-        let made = TextDocument(sections[index].text).spoken
+        let made = TextDocument(sections[index].text, said: said).spoken
         spoken[index] = made
         order.append(index)
         // A reading needs the section it is in and the one after it.

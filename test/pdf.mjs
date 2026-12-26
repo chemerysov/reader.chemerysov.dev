@@ -139,10 +139,7 @@ check(
   "the running head and the page's number are not read"
 )
 check(first.includes(PAPER.caption), "a caption is read")
-check(
-  !first.includes(PAPER.footnote),
-  "a footnote is not, until it is asked for"
-)
+check(first.includes(PAPER.footnote), "a footnote is read too")
 // Geometry alone cannot tell the words of a chart from the text around it.
 if (layout === "model") {
   check(
@@ -338,13 +335,13 @@ check(
 // The settings say what of a PDF is read.
 await page.keyboard.press("s")
 await page.getByRole("heading", { name: "Settings" }).waitFor()
-await page.getByRole("switch", { name: "Read footnotes" }).click()
-await page.getByRole("switch", { name: "Read captions" }).click()
+await page.getByRole("switch", { name: "Footnotes" }).click()
+await page.getByRole("switch", { name: "Captions" }).click()
 await page.keyboard.press("Escape")
 await view.waitFor()
 await page.waitForFunction(
   (footnote) =>
-    [...document.querySelectorAll('[data-page="0"] .pdf-words span[data-at]')]
+    ![...document.querySelectorAll('[data-page="0"] .pdf-words span[data-at]')]
       .map((span) => span.textContent)
       .join(" ")
       .includes(footnote),
@@ -356,8 +353,8 @@ check(
   "the settings say whether footnotes and captions are read"
 )
 await page.keyboard.press("s")
-await page.getByRole("switch", { name: "Read footnotes" }).click()
-await page.getByRole("switch", { name: "Read captions" }).click()
+await page.getByRole("switch", { name: "Footnotes" }).click()
+await page.getByRole("switch", { name: "Captions" }).click()
 if (layout === "model") {
   const kept = page.getByText("Page recognition")
   await kept.waitFor()
@@ -500,8 +497,8 @@ check(
   "its chart is left out, labels and axis, and its caption is read"
 )
 check(
-  report.includes("2025 [7]") && !/row\. 2\b/.test(report),
-  "a number in brackets stays on the page, and a raised one is not laid over it"
+  report.includes("2025 [7]") && /row\. 2\b/.test(report),
+  "a number in brackets is read, and so is a raised one"
 )
 await page
   .locator('[data-page="1"]')

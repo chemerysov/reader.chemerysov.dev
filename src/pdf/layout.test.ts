@@ -12,6 +12,7 @@ const READS = {
   footnotes: false,
   tables: false,
   references: false,
+  formulas: false,
   marks: false,
 }
 
@@ -377,5 +378,18 @@ describe("the spoken text of a page", () => {
     marked.lines[0]!.words[2]!.raised = true
     expect(said([contents, marked])).toBe("Chapter One 12\n\nas shown before.")
     expect(said([marked], { ...READS, marks: true })).toBe("as shown 3 before.")
+  })
+
+  it("reads a formula where it stands, and notes in the margin, when asked", () => {
+    const blocks = [
+      blockOf("text", ["The energy is"], 100),
+      blockOf("display_formula", ["E = m c 2"], 200),
+      blockOf("text", ["where m is the mass."], 300),
+      blockOf("aside_text", ["See Einstein."], 300),
+    ]
+    expect(said(blocks)).toBe("The energy is where m is the mass.")
+    expect(said(blocks, { ...READS, formulas: true, footnotes: true })).toBe(
+      "The energy is\n\nE = m c 2\n\nwhere m is the mass.\n\nSee Einstein."
+    )
   })
 })

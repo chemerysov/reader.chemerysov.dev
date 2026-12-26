@@ -96,6 +96,8 @@ let shown: {
 // The page being read is a dark one.
 let night = false
 let readings = 0
+// A reading that was asked for and has not begun yet.
+let asked: symbol | null = null
 // The extension was updated or removed under the page.
 let gone = false
 
@@ -183,14 +185,22 @@ function selected(page: PageText): Span | null {
 }
 
 /** Reads the page: what is selected of it, or else from what is in sight. */
-function begin() {
+async function begin() {
   player ??= new RemotePlayer(() => {
     gone = true
     close()
   })
   const reader = player
-  const read = readPage()
-  night = isDark(read.root)
+  // What is read of the page depends on the settings.
+  const mine = Symbol("reading")
+  asked = mine
+  await reader.settled()
+  if (asked !== mine || gone) {
+    return
+  }
+  asked = null
+  const read = readPage(reader.shown())
+  night = isDark(read.article)
   const { root, floats } = open(reader)
   themed()
   const page = read.runs.length === 0 ? null : read
@@ -231,17 +241,22 @@ chrome.runtime.onMessage.addListener((message: ToPage, _sender, respond) => {
     return
   }
   // The button starts a reading, and ends the one under way.
-  if (message.what === "action" && shown !== null) {
+  if (message.what === "action" && asked !== null) {
+    asked = null
+  } else if (message.what === "action" && shown !== null) {
     close()
   } else {
-    begin()
+    void begin()
   }
   respond(true)
 })
 
 // A page left is not read on: one kept by the browser to come back to would
 // otherwise show a reading that is over.
-addEventListener("pagehide", close)
+addEventListener("pagehide", () => {
+  asked = null
+  close()
+})
 
 // A site that changes its page without loading another has a new text.
 const address = () => location.origin + location.pathname + location.search

@@ -164,14 +164,20 @@ public struct Reads: Equatable, Sendable {
     public var footnotes: Bool
     public var tables: Bool
     public var references: Bool
+    /// Formulas on lines of their own.
+    public var formulas: Bool
     /// The raised numbers that point to a note or a source.
     public var marks: Bool
 
-    public init(captions: Bool, footnotes: Bool, tables: Bool, references: Bool, marks: Bool = false) {
+    public init(
+        captions: Bool, footnotes: Bool, tables: Bool, references: Bool, formulas: Bool = false,
+        marks: Bool = false
+    ) {
         self.captions = captions
         self.footnotes = footnotes
         self.tables = tables
         self.references = references
+        self.formulas = formulas
         self.marks = marks
     }
 }

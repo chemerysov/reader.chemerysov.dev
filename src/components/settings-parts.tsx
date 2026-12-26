@@ -162,7 +162,7 @@ export function ThemeRow() {
   )
 }
 
-/** What a reading lights up and follows, and what of a text it leaves out. */
+/** What a reading lights up and follows. */
 export function ReadingToggles() {
   const chosen = useSettings()
   return (
@@ -183,19 +183,73 @@ export function ReadingToggles() {
         checked={chosen.follow}
         onChange={(follow) => set({ follow })}
       />
-      <Toggle
-        label="Read reference numbers"
-        info="The numbers that point to a note or a source, such as [1] or a raised 1."
-        checked={chosen.readMarks}
-        onChange={(readMarks) => set({ readMarks })}
-      />
-      <Toggle
-        label="Read text in brackets"
-        info="What stands in ( ) or [ ]."
-        checked={chosen.readBrackets}
-        onChange={(readBrackets) => set({ readBrackets })}
-      />
     </>
+  )
+}
+
+// What is read of a text beside its running text, each a switch that starts
+// on. Those of a web page alone are the extension's.
+const READS: [
+  key: Extract<keyof Settings, `read${string}`>,
+  label: string,
+  info: string | null,
+  only: "page" | null,
+][] = [
+  [
+    "readAround",
+    "Menus and footers",
+    "What stands around a page's text: its header, menus, sidebars and footer.",
+    "page",
+  ],
+  ["readButtons", "Buttons", null, "page"],
+  [
+    "readHidden",
+    "Notes that open",
+    "What a page shows under the mouse or on a press, and its closed sections. Each opens while it is read.",
+    "page",
+  ],
+  [
+    "readMarks",
+    "Reference numbers",
+    "The numbers that point to a note or a source, such as [1] or a raised 1.",
+    null,
+  ],
+  ["readBrackets", "Text in brackets", "What stands in ( ) or [ ].", null],
+  ["readFootnotes", "Footnotes", null, null],
+  [
+    "readReferences",
+    "Lists of sources",
+    "The sources at the end of a PDF or a web page.",
+    null,
+  ],
+  ["readTables", "Tables", null, null],
+  ["readFormulas", "Formulas", "In a PDF or a web page.", null],
+  [
+    "readCaptions",
+    "Captions",
+    "What stands under a figure or a table of a PDF or a web page.",
+    null,
+  ],
+  ["readPictures", "Descriptions of pictures", null, null],
+]
+
+/** What of a text is read, or of a web page. */
+export function ReadsSection({ page = false }: { page?: boolean }) {
+  const chosen = useSettings()
+  return (
+    <Section title="What is read">
+      {READS.filter(([, , , only]) => only === null || page).map(
+        ([key, label, info]) => (
+          <Toggle
+            key={key}
+            label={label}
+            {...(info !== null && { info })}
+            checked={chosen[key]}
+            onChange={(read) => set({ [key]: read })}
+          />
+        )
+      )}
+    </Section>
   )
 }
 

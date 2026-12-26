@@ -2,11 +2,13 @@
 // other formats hold as HTML.
 
 import { type Block, Inline, type Style } from "./markdown"
+import { labelOf, markOf, noted } from "./notes"
 import { fromDataAddress, type Pictures } from "./pictures"
 import {
   CHROME,
   CHROME_NAMES,
   CHROME_ROLES,
+  EMPTY_ALT,
   LINKED,
   NOTE_MARK,
   SKIPPED,
@@ -36,9 +38,15 @@ const STRUCK = new Set(["del", "s", "strike"])
 const CODE = new Set(["code", "kbd", "samp", "tt"])
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"])
 
-// A picture's description that describes nothing.
-const EMPTY_ALT =
-  /^(?:cover|image|img|logo|photo|picture|figure|icon|illustration|graphic)?\s*\d*$|\.(?:jpe?g|png|gif|svg|webp)$/i
+// What a button that opens a note says of itself.
+const OPENING = [
+  "aria-expanded",
+  "aria-describedby",
+  "aria-details",
+  "popovertarget",
+]
+// An arrow that leads back from a note to its mark.
+const BACK = /^(?:[\s↩↑⏎^]|\uFE0E|\uFE0F)+$/
 
 const NONE: string[] = []
 
@@ -144,6 +152,8 @@ class Walk {
   #root: Block[]
   /** The text of the whole article, when it is a page of a site. */
   #page: number | null
+  // The marks of the notes pointed to so far, by the notes' `id`.
+  #marks = new Map<string, string>()
   #pictured: Pictured | null
 
   constructor(page: number | null, pictured: Pictured | null) {
@@ -195,8 +205,53 @@ class Walk {
   }
 
   all(nodes: Node[], style: Style) {
-    for (const node of nodes) {
-      this.node(node, style)
+    for (const [index, node] of nodes.entries()) {
+      if (isElement(node) && node.name === "button") {
+        const next = nodes[index + 1]
+        this.button(node, style, typeof next === "string" && /\S/.test(next))
+      } else {
+        this.node(node, style)
+      }
+    }
+  }
+
+  /**
+   * A button is kept where it is a word of the sentence around it, or the
+   * name of a note, which is a line of its own.
+   */
+  button(node: Element, style: Style, amid: boolean) {
+    if (amid) {
+      this.all(node.children, style)
+    } else if (OPENING.some((name) => name in node.attributes)) {
+      this.flush()
+      this.all(node.children, style)
+      this.flush()
+    }
+  }
+
+  /** The mark of a note, which the note is then set under. */
+  mark(node: Element, href: string | null | undefined) {
+    const label = labelOf(textOf(node))
+    if (label === null) {
+      return
+    }
+    const to = href ?? find(node, named("a"))?.attributes["href"]
+    const id = /#(.+)$/.exec(to ?? "")?.[1]
+    if (id !== undefined && !this.#marks.has(id)) {
+      this.#marks.set(id, label)
+    }
+    this.inline.add(markOf(label))
+  }
+
+  note(node: Element) {
+    const id = node.attributes["id"]
+    const label =
+      id === undefined
+        ? undefined
+        : (this.#marks.get(id) ?? /(\d{1,4})\D*$/.exec(id)?.[1])
+    const blocks = this.within(node.children, {})
+    if (blocks.length > 0) {
+      this.out.push(noted(label ?? "*", blocks))
     }
   }
 
@@ -210,14 +265,27 @@ class Walk {
     if (
       SKIPPED.has(name) ||
       unseen(node) ||
-      isNoteMark(node, types, style.href !== undefined) ||
-      (name === "aside" &&
-        (types.includes("footnote") || types.includes("doc-footnote"))) ||
+      types.includes("backlink") ||
+      types.includes("doc-backlink") ||
+      (name === "a" && BACK.test(textOf(node))) ||
       (attributes["class"] !== undefined && isLineNumber(node)) ||
       types.includes("pagebreak") ||
-      types.includes("doc-pagebreak") ||
-      (this.#page !== null && isChrome(node, this.#page))
+      types.includes("doc-pagebreak")
     ) {
+      return
+    }
+    if (isNoteMark(node, types, style.href !== undefined)) {
+      this.mark(node, attributes["href"] ?? style.href)
+      return
+    }
+    if (
+      name === "aside" &&
+      (types.includes("footnote") || types.includes("doc-footnote"))
+    ) {
+      this.note(node)
+      return
+    }
+    if (this.#page !== null && isChrome(node, this.#page)) {
       return
     }
     const id =

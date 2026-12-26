@@ -117,8 +117,8 @@ export function Landing() {
               Up to four times the normal speed, changed while it reads, with
               the pitch kept and no waiting between sentences.
             </Point>
-            <Point icon={ListFilter} title="It knows what to skip">
-              Page numbers, running heads and reference numbers are not read. A
+            <Point icon={ListFilter} title="You choose what is read">
+              Footnotes and captions are read too, unless you switch them off. A
               table is read row by row, with the names of its columns.
             </Point>
             <Point

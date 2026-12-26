@@ -98,7 +98,7 @@ final class AppModel {
     @ObservationIgnored private var keeping: Task<Void, Never>?
     @ObservationIgnored private var keepTimer: Task<Void, Never>?
     @ObservationIgnored private var noted = (place: -1, finished: false)
-    @ObservationIgnored private var documents: (text: String, document: TextDocument)?
+    @ObservationIgnored private var documents: (text: String, said: Said, document: TextDocument)?
     @ObservationIgnored private var detectedFor: (sample: String, language: Language)?
 
     struct VoicesRequest: Identifiable {
@@ -171,6 +171,18 @@ final class AppModel {
                 player.stop()
                 pdf.document.setReads(readsOf(chosen))
             }
+            if let before, before.said != chosen.said {
+                if let open = book {
+                    player.stop()
+                    let made = BookDocument(
+                        sections: open.document.sections, id: open.document.id, said: chosen.said)
+                    book = OpenBook(document: made, title: open.title)
+                } else if pdf == nil,
+                    TextDocument(text, said: before.said).spoken != TextDocument(text, said: chosen.said).spoken
+                {
+                    player.stop()
+                }
+            }
         }
         // Why a voice could not be loaded, or a text read, for whoever
         // looks into it.
@@ -191,7 +203,7 @@ final class AppModel {
     private func readsOf(_ chosen: Settings) -> Reads {
         Reads(
             captions: chosen.readCaptions, footnotes: chosen.readFootnotes, tables: chosen.readTables,
-            references: chosen.readReferences, marks: chosen.readMarks)
+            references: chosen.readReferences, formulas: chosen.readFormulas, marks: chosen.readMarks)
     }
 
     func refresh() async {
@@ -268,9 +280,10 @@ final class AppModel {
     /// The text as it is shown and read; the last one is kept.
     var document: TextDocument {
         let shown = shown
-        if let documents, documents.text == shown { return documents.document }
-        let made = TextDocument(shown)
-        documents = (shown, made)
+        let said = settings.settings.said
+        if let documents, documents.text == shown, documents.said == said { return documents.document }
+        let made = TextDocument(shown, said: said)
+        documents = (shown, said, made)
         return made
     }
 
@@ -317,7 +330,7 @@ final class AppModel {
         put("", id, place)
         editing = false
         section = min(Pages.page(of: place), max(0, sections.count - 1))
-        book = OpenBook(document: BookDocument(sections: sections, id: id), title: title)
+        book = OpenBook(document: BookDocument(sections: sections, id: id, said: settings.settings.said), title: title)
     }
 
     /// Shows another text in the reader.

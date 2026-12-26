@@ -88,6 +88,8 @@ export type Reads = {
   footnotes: boolean
   tables: boolean
   references: boolean
+  /** Formulas on lines of their own. */
+  formulas: boolean
   /** The raised numbers that point to a note or a source. */
   marks: boolean
 }

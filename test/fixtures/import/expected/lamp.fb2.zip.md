@@ -6,7 +6,9 @@
 
 ## The stair
 
-Every evening the keeper climbed **ninety-four steps** to the lamp room. She said it was *the quietest place* on the coast, and she was right.
+Every evening the keeper climbed **ninety-four steps** to the lamp room.[1] She said it was *the quietest place* on the coast, and she was right.
+
+> [1] The stair was rebuilt in 1911.
 
 ![](picture:1.png#96x64)
 

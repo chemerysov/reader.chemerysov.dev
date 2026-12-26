@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { chunksOf } from "./chunks"
-import { silenced } from "./skips"
+import { NO_SKIPS, silenced } from "./skips"
 
 const MARKS = { marks: true, brackets: false }
 const BRACKETS = { marks: false, brackets: true }
@@ -14,7 +14,26 @@ describe("what is shown but not said", () => {
     const text = "Sets rose 18% [7]. Revenue rose too.³"
     expect(silenced(text, MARKS)).toHaveLength(text.length)
     expect(silenced(text, MARKS)).toBe("Sets rose 18%    . Revenue rose too. ")
-    expect(silenced(text, { marks: false, brackets: false })).toBe(text)
+    expect(silenced(text, NO_SKIPS)).toBe(
+      "Sets rose 18%  7 . Revenue rose too.³"
+    )
+    const plain = "Nothing here points to a source (or a note)."
+    expect(silenced(plain, NO_SKIPS)).toBe(plain)
+  })
+
+  it("sets a number that is said apart from the word before it", () => {
+    expect(silenced("the city[1] and its laws.[2][3]", NO_SKIPS)).toBe(
+      "the city 1, and its laws. 2, 3 "
+    )
+    expect(silenced("the laws.[note 2] He stays[4].", NO_SKIPS)).toBe(
+      "the laws. note 2, He stays 4 ."
+    )
+    expect(silenced("as was found.3 Then more", NO_SKIPS)).toBe(
+      "as was found,3 Then more"
+    )
+    expect(silenced("version 2.5 of Fig.3 [sic]", NO_SKIPS)).toBe(
+      "version 2.5 of Fig.3 [sic]"
+    )
   })
 
   it("leaves out numbers in square brackets that point to a source", () => {
@@ -22,6 +41,7 @@ describe("what is shown but not said", () => {
     expect(left("as shown [4–6], and [a] here[note 2]")).toBe(
       "as shown , and here "
     )
+    expect(left("a star[*] and a cross [†]")).toBe("a star and a cross ")
     expect(left("a claim[citation needed] and a note[^1].")).toBe(
       "a claim and a note ."
     )

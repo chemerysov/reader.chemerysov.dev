@@ -14,8 +14,8 @@ export const NO_SKIPS: Skips = { marks: false, brackets: false }
 
 // Each finds a mark as its second group, after what it stands against.
 const MARKS = [
-  // In square brackets: [1], [2, 3], [4–6], [a], [note 2], [^1].
-  /()\[\s*(?:\^[^\]\s]+|\d{1,4}[a-z]?(?:\s*[-–—,;]\s*\d{1,4}[a-z]?)*|[a-z]|(?:note|nb)\s*\d+|citation needed)\s*\]/giu,
+  // In square brackets: [1], [2, 3], [4–6], [a], [*], [note 2], [^1].
+  /()\[\s*(?:\^[^\]\s]+|\d{1,4}[a-z]?(?:\s*[-–—,;]\s*\d{1,4}[a-z]?)*|[a-z]|[*†‡§¶#]{1,3}|(?:note|nb)\s*\d+|citation needed)\s*\]/giu,
   // Raised figures after a word or the end of a clause, not after a unit of
   // one or two letters, as in m².
   /(\p{L}{3}|[.,;:!?"”’»)\]])([⁰¹²³⁴⁵⁶⁷⁸⁹]+(?:[⁻,][⁰¹²³⁴⁵⁶⁷⁸⁹]+)*)/gu,
@@ -35,25 +35,36 @@ const BRACKETS = [
 ]
 
 /**
- * The text with what is not said blanked out. A bracket right after a
+ * Sets a mark apart from the words around it, in as many letters: "city[1]
+ * and" becomes "city 1, and".
+ */
+function setApart(units: string[], from: number, to: number) {
+  if (units[from] === "[") {
+    units[from] = " "
+    units[to - 1] = /^[\n\p{Pe}.,;:!?]?$/u.test(units[to] ?? "") ? " " : ","
+  } else if (units[from - 1] === "." && /\d/.test(units[from] ?? "")) {
+    // "found.3" would be said as a figure with a point in it.
+    units[from - 1] = ","
+  }
+}
+
+/**
+ * The text with what is not said blanked out, and marks that are said set
+ * apart from the word before them. A bracket right after a
  * letter or a figure is part of a name, as in "f(x)" or "Article 16(c)", and
  * stays.
  */
 export function silenced(text: string, skips: Skips): string {
-  if (!skips.marks && !skips.brackets) {
-    return text
-  }
   const blank: [from: number, to: number][] = []
-  if (skips.marks) {
-    for (const pattern of MARKS) {
-      for (const match of text.matchAll(pattern)) {
-        const before = match[1] ?? ""
-        const from = match.index + before.length
-        if (before.endsWith(".") && NUMBERED.test(text.slice(0, from))) {
-          continue
-        }
-        blank.push([from, match.index + match[0].length])
+  const marks: [from: number, to: number][] = []
+  for (const pattern of MARKS) {
+    for (const match of text.matchAll(pattern)) {
+      const before = match[1] ?? ""
+      const from = match.index + before.length
+      if (before.endsWith(".") && NUMBERED.test(text.slice(0, from))) {
+        continue
       }
+      marks.push([from, match.index + match[0].length])
     }
   }
   if (skips.brackets) {
@@ -65,11 +76,18 @@ export function silenced(text: string, skips: Skips): string {
       }
     }
   }
-  if (blank.length === 0) {
+  if (blank.length === 0 && marks.length === 0) {
     return text
   }
   // Places count UTF-16 units, as the text's own do.
   const units = text.split("")
+  if (skips.marks) {
+    blank.push(...marks)
+  } else {
+    for (const [from, to] of marks) {
+      setApart(units, from, to)
+    }
+  }
   for (const [from, to] of blank) {
     units.fill(" ", from, to)
   }

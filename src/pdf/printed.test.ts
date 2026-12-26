@@ -10,6 +10,7 @@ const READS = {
   footnotes: false,
   tables: true,
   references: false,
+  formulas: false,
   marks: false,
 }
 

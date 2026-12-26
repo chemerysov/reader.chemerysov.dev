@@ -7,6 +7,8 @@ import type { Settings } from "@/lib/settings"
 import type { ModelId } from "@/speech/catalog"
 import type { PlayerState, Position } from "@/speech/speech-player"
 
+import type { PageReads } from "./page-text"
+
 /** The name of the connection a page opens to the player. */
 export const PLAYER_PORT = "reader-player"
 
@@ -14,7 +16,8 @@ export const PLAYER_PORT = "reader-player"
 export type Shown = Pick<
   Settings,
   "theme" | "highlightWord" | "highlightSentence" | "follow"
->
+> &
+  PageReads
 
 export type ToPlayer =
   | { type: "read"; text: string; span: Span | null }

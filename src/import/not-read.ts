@@ -5,7 +5,6 @@
 // Never part of what is read.
 export const SKIPPED = new Set([
   "audio",
-  "button",
   "canvas",
   "datalist",
   "dialog",
@@ -38,18 +37,24 @@ export const CHROME_ROLES = new Set([
   "navigation",
   "search",
 ])
-// Words in the names sites give to what surrounds an article.
-export const CHROME_NAMES = new Set([
+// What is no part of the page, but laid over it or sold on it.
+export const FOREIGN_NAMES = new Set([
   "ad",
   "ads",
   "advert",
   "advertisement",
-  "breadcrumb",
-  "breadcrumbs",
-  "comments",
   "consent",
   "cookie",
   "cookies",
+  "paywall",
+  "sponsored",
+])
+// Words in the names sites give to what surrounds an article.
+export const CHROME_NAMES = new Set([
+  ...FOREIGN_NAMES,
+  "breadcrumb",
+  "breadcrumbs",
+  "comments",
   "disqus",
   "metadata",
   "modal",
@@ -57,7 +62,6 @@ export const CHROME_NAMES = new Set([
   "newsletter",
   "noprint",
   "pagination",
-  "paywall",
   "popup",
   "promo",
   "related",
@@ -65,7 +69,6 @@ export const CHROME_NAMES = new Set([
   "sharing",
   "sidebar",
   "social",
-  "sponsored",
   "subscribe",
   "toc",
 ])
@@ -78,6 +81,10 @@ export const UNSEEN_NAMES = new Set([
   "visually-hidden",
   "visuallyhidden",
 ])
+
+// A picture's description that describes nothing.
+export const EMPTY_ALT =
+  /^(?:cover|image|img|logo|photo|picture|figure|icon|illustration|graphic)?\s*\d*$|\.(?:jpe?g|png|gif|svg|webp)$/i
 
 // The mark of a note: a number, a letter or a sign, perhaps in brackets.
 export const NOTE_MARK = /^[[(]?(?:\d{1,4}|[a-z]|[*†‡§¶#]{1,3})[\])]?$/i

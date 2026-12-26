@@ -72,6 +72,19 @@ public struct Block: Sendable, Equatable {
     public var inlines: [Inline] { cells.first ?? [] }
 }
 
+/// What of a text is read beside its running text; all of it is shown.
+public struct Said: Sendable, Equatable {
+    public var footnotes: Bool
+    public var pictures: Bool
+    public var tables: Bool
+
+    public init(footnotes: Bool = true, pictures: Bool = true, tables: Bool = true) {
+        self.footnotes = footnotes
+        self.pictures = pictures
+        self.tables = tables
+    }
+}
+
 /// The text as it is shown and read. Plain text is shown as it is; text
 /// written in Markdown is rendered. Either way each run of shown text that
 /// is read aloud carries where it starts in the spoken text, so that the
@@ -83,10 +96,10 @@ public struct TextDocument: Sendable, Equatable {
     public let spoken: String
     public let blocks: [Block]
 
-    public init(_ text: String) {
+    public init(_ text: String, said: Said = Said()) {
         let tree = Document(parsing: text, options: [.disableSmartOpts])
         let lines = text.components(separatedBy: "\n")
-        var builder = Builder(lines: lines)
+        var builder = Builder(lines: lines, said: said)
         guard builder.isMarkdown(tree) else {
             markdown = false
             spoken = text
@@ -112,6 +125,7 @@ private struct Style {
 
 private struct Builder {
     let lines: [String]
+    let said: Said
     var spoken = ""
     var blocks: [Block] = []
     /// What is shown meanwhile is not read.
@@ -179,7 +193,7 @@ private struct Builder {
 
     /// Ends the line before a block, so that it is read as a sentence.
     private mutating func line() {
-        if !spoken.isEmpty, !spoken.hasSuffix("\n") {
+        if !silent, !spoken.isEmpty, !spoken.hasSuffix("\n") {
             spoken += "\n"
         }
     }
@@ -188,7 +202,7 @@ private struct Builder {
 
     /// Sets what comes next apart from what was said, within a line.
     private mutating func gap() {
-        if !spoken.isEmpty, !Self.spaceAtEnd.test(spoken) {
+        if !silent, !spoken.isEmpty, !Self.spaceAtEnd.test(spoken) {
             spoken += " "
         }
     }
@@ -215,10 +229,26 @@ private struct Builder {
 
     // MARK: Blocks
 
+    // A note of a document is a quotation that opens with its mark, as
+    // "[1]" (`src/import/notes.ts` writes them so).
+    private static let note = Pattern(#"^\[(?:\d{1,4}|[a-z]|[*†‡§¶#]{1,3})\](?:\s|$)"#, [.caseInsensitive])
+
+    /// The notes of a text, and other kinds the reader can switch off.
+    private func isLeftOut(_ node: any Markup) -> Bool {
+        switch node {
+        case is Markdown.Table: !said.tables
+        case is BlockQuote: !said.footnotes && Self.note.test(plain(node))
+        default: false
+        }
+    }
+
     mutating func block(_ node: any Markup, quote: Int, depth: Int, marker: String?) {
         func add(_ kind: Block.Kind, _ cells: [[Inline]], marker: String? = marker) {
             blocks.append(Block(kind: kind, cells: cells, quote: quote, depth: depth, marker: marker))
         }
+        let was = silent
+        defer { silent = was }
+        if isLeftOut(node) { silent = true }
         switch node {
         case let paragraph as Paragraph:
             line()
@@ -272,10 +302,11 @@ private struct Builder {
                     var style = Style()
                     style.bold = header
                     let text = said[column]
-                    if unread {
+                    if unread || silent {
+                        let was = silent
                         silent = true
                         cells.append(inlines(cell, style))
-                        silent = false
+                        silent = was
                     } else if text.isEmpty {
                         cells.append(inlines(cell, style))
                     } else {
@@ -379,6 +410,9 @@ private struct Builder {
                 shown.picture = picture
                 place = [shown]
             }
+            let was = silent
+            silent = was || !said.pictures
+            defer { silent = was }
             return place + [run(image.plainText, style)].compactMap { $0 }
         case let html as InlineHTML:
             return [run(html.rawHTML, style)].compactMap { $0 }

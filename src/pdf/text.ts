@@ -28,6 +28,9 @@ const OPTIONAL: Partial<Record<Kind, keyof Reads>> = {
   figure_title: "captions",
   vision_footnote: "captions",
   footnote: "footnotes",
+  // Notes in the margin.
+  aside_text: "footnotes",
+  display_formula: "formulas",
   table: "tables",
   reference: "references",
   reference_content: "references",
@@ -180,7 +183,11 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
     const open =
       before !== null && PROSE.has(before.kind) && !CLOSED.test(before.last)
     if (!PROSE.has(block.kind)) {
-      if (open && block.kind !== "paragraph_title") {
+      // A formula is a part of the sentence that leads to it.
+      if (
+        open &&
+        !["display_formula", "paragraph_title"].includes(block.kind)
+      ) {
         waiting.push(index)
       } else {
         sayWaiting()

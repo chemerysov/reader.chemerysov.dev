@@ -3,7 +3,7 @@
 // place in that section's spoken text, as a page's is in a PDF.
 
 import type { Section } from "@/import"
-import { spokenOf } from "@/lib/document"
+import { type Said, saysTheSame, spokenOf } from "@/lib/document"
 import { baseOf, pageOf as sectionOf } from "@/pdf/types"
 import type { Part, SpeechPlayer } from "@/speech/speech-player"
 
@@ -15,18 +15,31 @@ export class BookDocument {
   readonly sections: Section[]
   /** The entry of the library it is kept as, if it is kept. */
   readonly id: number | null
+  #said: Said
   #spoken = new Map<number, string>()
   // How much of the book's text comes before each section.
   #before: number[] = []
   #length = 0
 
-  constructor(sections: Section[], id: number | null) {
+  /** `said` is what the reader has it read beside its running text. */
+  constructor(sections: Section[], id: number | null, said: Said) {
+    this.#said = said
     this.sections = sections
     this.id = id
     for (const section of sections) {
       this.#before.push(this.#length)
       this.#length += section.text.length
     }
+  }
+
+  /** Sets anew what is read of it, and tells whether that is another text. */
+  setSaid(said: Said): boolean {
+    const same = saysTheSame(this.#said, said)
+    this.#said = said
+    if (!same) {
+      this.#spoken.clear()
+    }
+    return !same
   }
 
   /** Where the book's text ends. */
@@ -38,7 +51,7 @@ export class BookDocument {
   spoken(index: number): string {
     let spoken = this.#spoken.get(index)
     if (spoken === undefined) {
-      spoken = spokenOf(this.sections[index]?.text ?? "")
+      spoken = spokenOf(this.sections[index]?.text ?? "", this.#said)
       this.#spoken.set(index, spoken)
       // A reading needs the section it is in and the one after it.
       if (this.#spoken.size > 8) {

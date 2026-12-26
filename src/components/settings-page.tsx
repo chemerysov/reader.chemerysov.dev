@@ -7,6 +7,7 @@ import {
   Link,
   ModelRows,
   ReadingToggles,
+  ReadsSection,
   Row,
   Section,
   SpeedRow,
@@ -119,6 +120,8 @@ export function SettingsPage({
           <ReadingToggles />
         </Section>
 
+        <ReadsSection />
+
         <Section title="PDFs">
           <Row
             label="Page layout"
@@ -138,26 +141,6 @@ export function SettingsPage({
               onChange={(pageLayout) => set({ pageLayout })}
             />
           </Row>
-          <Toggle
-            label="Read captions"
-            checked={chosen.readCaptions}
-            onChange={(readCaptions) => set({ readCaptions })}
-          />
-          <Toggle
-            label="Read footnotes"
-            checked={chosen.readFootnotes}
-            onChange={(readFootnotes) => set({ readFootnotes })}
-          />
-          <Toggle
-            label="Read tables"
-            checked={chosen.readTables}
-            onChange={(readTables) => set({ readTables })}
-          />
-          <Toggle
-            label="Read references"
-            checked={chosen.readReferences}
-            onChange={(readReferences) => set({ readReferences })}
-          />
         </Section>
 
         <Section title="Storage">

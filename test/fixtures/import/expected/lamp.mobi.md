@@ -1,12 +1,14 @@
 # The Lamp Room
 
-Every evening the keeper climbed **ninety-four steps** to the lamp room. She said it was *the quietest place* on the coast, and she was right.
+Every evening the keeper climbed **ninety-four steps** to the lamp room.[1] She said it was *the quietest place* on the coast, and she was right.
+
+> [1] The stair was rebuilt in 1911.
 
 ![The lighthouse, seen from the shore](picture:1.gif#96x64)
 
 A missing picture is passed over.![](picture:2.jpg#48x48)
 
-The glass was cleaned before dusk.
+The glass was cleaned before dusk.[2]
 
 ## What she carried
 
