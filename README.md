@@ -6,7 +6,7 @@ Reader is a wrapper for local text-to-speech models. Kokoro, Kitten TTS 2 and Su
 
 Books and documents are made into Markdown in the browser by `src/import/`: EPUB, Kindle (MOBI, AZW3), FictionBook, Word (DOCX, DOC), OpenDocument, RTF, PowerPoint, HTML and saved web pages, email, subtitles, and plain text in any encoding. A long one is kept as a book and shown a section at a time. Their pictures are kept with them and drawn where they stand. A picture of a page is read as a scanned page of a PDF is.
 
-PDFs are opened with PDF.js and shown as their pages. PP-DocLayoutV4 tells the parts of a page and their reading order, and PP-OCR recognises the text of scanned pages; both run in the browser too, downloaded from Hugging Face when a PDF first needs them (137 MB and 31 MB). A table is read row by row, each cell after the name of its column; its rows and columns are told from the white space between them, so it needs no drawn borders.
+PDFs are opened with PDF.js and shown as their pages. Where a PDF carries its own structure, that gives the parts of a page and their reading order. Otherwise PP-DocLayoutV4 tells them, and PP-OCR recognises the text of scanned pages; both run in the browser too, downloaded from Hugging Face when a PDF first needs them (137 MB and 31 MB). A table is read row by row, each cell after the name of its column; its rows and columns are told from the white space between them, so it needs no drawn borders.
 
 ## Development
 

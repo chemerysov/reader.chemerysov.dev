@@ -75,10 +75,11 @@ export function Legal() {
             read. Later readings with the same voice make no request to it.
           </p>
           <p>
-            The first PDF you open does the same for the models that read its
+            The first PDF that needs them does the same for the models that read
             pages: one that tells columns, tables and figures apart, on a
-            computer, and two that recognise text where a page is only a
-            picture. The PDF itself stays on your device.
+            computer, where the file does not say what its parts are, and two
+            that recognise text where a page is only a picture. The PDF itself
+            stays on your device.
           </p>
           <p>
             Reader sets no cookies, has no accounts and runs no analytics or
@@ -115,11 +116,11 @@ export function Legal() {
 
         <Part title="PDFs are read by models too">
           <p>
-            What is read aloud of a PDF, or of a picture of a page, is what
-            those models make of its pages. They can put parts of a page in the
-            wrong order, leave something out or, on a scan, mistake a word. The
-            page is shown as it is, so that what is heard can be checked against
-            it.
+            What is read aloud of a PDF, or of a picture of a page, is what the
+            file says of its parts or, where it says nothing, what those models
+            make of its pages. Either can put parts of a page in the wrong
+            order, leave something out or, on a scan, mistake a word. The page
+            is shown as it is, so that what is heard can be checked against it.
           </p>
         </Part>
 
