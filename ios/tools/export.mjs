@@ -35,6 +35,7 @@ const {
     pageTexts,
     printed,
     pages,
+    pdfTags,
     pdfTitles,
   },
 } = await runnerImport("/ios/tools/web.ts", {
@@ -305,8 +306,12 @@ const READS = {
   tables: true,
   references: false,
   formulas: false,
+  charts: false,
+  pictures: false,
+  running: false,
   marks: false,
 }
+const ALL = Object.fromEntries(Object.keys(READS).map((key) => [key, true]))
 
 // Titles as PDFs give them: some say something, some were written in by a
 // program for want of one.
@@ -353,15 +358,19 @@ await write(`${FIXTURES}/parity.json`, {
       chunks: chunks.chunksOf(text, "en", 0, text.length, each),
     }))
   ),
-  layout: pages.CASES.map(({ name, words, regions }) => {
+  layout: pages.CASES.map(({ name, words, regions, tags }) => {
     // As they are before the layout marks the raised ones among them.
     const given = structuredClone(words)
-    const blocks = layout.layOut(words, PAGE, regions)
+    const blocks =
+      tags === undefined
+        ? layout.layOut(words, PAGE, regions)
+        : pdfTags.byTags(words, tags, PAGE)
     const text = pageTexts.pageText(blocks, READS)
     return {
       name,
       words: given,
       regions,
+      ...(tags !== undefined && { tags }),
       kinds: blocks.map((block) => block.kind),
       tables: blocks.flatMap((block) =>
         block.table === undefined
@@ -380,6 +389,8 @@ await write(`${FIXTURES}/parity.json`, {
             ]
       ),
       spoken: text.spoken,
+      // With everything read that can be.
+      all: pageTexts.pageText(blocks, ALL).spoken,
       places: text.places.map(({ at, end }) => [at, end]),
       copied: printed.copied(
         printed.printedOf(blocks, text).map((piece) => ({

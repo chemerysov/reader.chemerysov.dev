@@ -27,16 +27,12 @@ type Placing = Omit<Printed, "at" | "echo">
 // What stands around the text. It is copied only where nothing else is
 // selected, so that a paragraph copied over the end of a page is whole.
 const ASIDE = new Set<Kind>([
-  "aside_text",
-  "chart",
   "footer",
   "footer_image",
   "header",
   "header_image",
-  "image",
   "number",
   "seal",
-  "vertical_text",
 ])
 const MARGINS = new Set<Kind>([
   "footer",

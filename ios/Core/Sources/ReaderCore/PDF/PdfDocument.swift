@@ -27,7 +27,7 @@ public struct PageVision: Sendable {
 public final class PdfDocument {
     // Raised whenever a page would be made into text differently, so that
     // what was kept of it before is made again.
-    private static let version = 2
+    private static let version = 3
     // A page with fewer letters than this written in its file is a picture
     // of a page, and is recognised.
     private static let written = 12
@@ -231,7 +231,7 @@ public final class PdfDocument {
     private func analyse(_ page: Int) async throws -> PageAnalysis {
         if let id, let library, let data = await library.keptPage(id, page),
             let kept = try? JSONDecoder().decode(PageAnalysis.self, from: data),
-            kept.version == Self.version, (kept.by == .model) == layout
+            kept.version == Self.version, kept.by == .tags || (kept.by == .model) == layout
         {
             return kept
         }
@@ -260,6 +260,10 @@ public final class PdfDocument {
                 // Without the layout model, geometry tells the parts.
                 regions = try? await tell(picture)
             }
+        } else if let blocks = await tagged(written, page) {
+            // What the file itself says of the page's parts goes before what
+            // they look like.
+            return keep(page, blocks, size, source: .text, by: .tags)
         } else if let tell = vision?.regions, layout, letters > 0 {
             let picture = await Task.detached(priority: .userInitiated) {
                 file.picture(page, side: Self.layoutSide)
@@ -277,9 +281,44 @@ public final class PdfDocument {
         let blocks = await Task.detached(priority: .userInitiated) { [words] in
             Layout.layOut(words, page: layoutPage, regions: found)
         }.value
+        return keep(page, blocks, size, source: source, by: regions == nil ? .geometry : .model)
+    }
+
+    private func tagged(_ written: Written, _ page: Int) async -> [PageBlock]? {
+        guard let tags = written.tags else { return nil }
+        let layoutPage = Layout.Page(
+            width: written.size.width, height: written.size.height, first: page == 0,
+            furniture: await furniture(page))
+        return await Task.detached(priority: .userInitiated) {
+            Tags.blocks(of: written.words, tags, page: layoutPage)
+        }.value
+    }
+
+    /// Keeps what was made of a page, without what only the making needed.
+    private func keep(
+        _ page: Int, _ made: [PageBlock], _ size: PageSize, source: PageAnalysis.Source, by: PageAnalysis.By
+    ) -> PageAnalysis {
+        func bare(_ lines: [PageLine]) -> [PageLine] {
+            lines.map { line in
+                var line = line
+                for index in line.words.indices {
+                    line.words[index].font = nil
+                    line.words[index].mark = nil
+                }
+                return line
+            }
+        }
+        let blocks = made.map { block in
+            var block = block
+            block.lines = bare(block.lines)
+            if var table = block.table {
+                table.rows = table.rows.map { $0.map(bare) }
+                block.table = table
+            }
+            return block
+        }
         let analysis = PageAnalysis(
-            version: Self.version, width: size.width, height: size.height, blocks: blocks,
-            source: source, by: regions == nil ? .geometry : .model)
+            version: Self.version, width: size.width, height: size.height, blocks: blocks, source: source, by: by)
         if let id, let library, let data = try? JSONEncoder().encode(analysis) {
             Task { await library.keepPage(id, page, data) }
         }

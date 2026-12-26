@@ -161,4 +161,85 @@ extension Layout {
         }
         return charts
     }
+
+    // What a chart says of a label: +25%, £19, a third of the price.
+    private static let value = Pattern(#"^[^\p{L}\d]{0,3}\d"#)
+    // A label has at most this many words.
+    private static let labelWords = 8
+    private static let endsPart = Pattern(#"[.:;]$"#)
+
+    private static func said(_ lines: [PageLine]) -> String {
+        lines.flatMap(\.words).map(\.text).joined(separator: " ")
+    }
+
+    /// Whether a stretch of words is a figure, and what is said of it.
+    static func isValue(_ lines: [PageLine]) -> Bool { value.test(said(lines)) }
+
+    /// Whether a line is the scale of an axis, which says nothing by itself.
+    private static func isScale(_ line: PageLine) -> Bool {
+        let amounts = line.words.map { amount(of: $0.text) }
+        return amounts.count >= ticks && amounts.allSatisfy { $0 != nil }
+            && run(amounts, line.words.map(middle), from: 0) == amounts.count
+    }
+
+    /// What is read of the lines of a chart, a row for each label with the
+    /// figures beside it and under it, or nil when there is nothing to read.
+    static func chart(of lines: [PageLine]) -> PageTable? {
+        var rows: [[[PageLine]]] = []
+        for line in lines where !isScale(line) {
+            let cells = labels(of: line).map { words -> [PageLine] in
+                let box = Box.around(words.map(\.box))
+                return [PageLine(x: box.x, y: box.y, w: box.w, h: box.h, words: words)]
+            }
+            if let last = rows.last, last.count > 1, cells.count == 1, isValue(cells[0]) {
+                // A second figure for the label above it.
+                rows[rows.count - 1].append(cells[0])
+            } else {
+                rows.append(cells)
+            }
+        }
+        return rows.isEmpty ? nil : PageTable(rows: rows, header: false)
+    }
+
+    /// A part that may be a label of a chart, or a figure in one.
+    private static func isShort(_ block: PageBlock) -> Bool {
+        [.footnote, .number, .text].contains(block.kind) && block.table == nil && block.lines.count == 1
+            && block.lines[0].words.count <= labelWords && !endsPart.test(said(block.lines))
+    }
+
+    /// The chart that the parts from `from` on are, told by figures that
+    /// stand beside labels, with where it ends, or nil when they are none.
+    static func labelled(_ blocks: [PageBlock], from: Int) -> (table: PageTable, end: Int)? {
+        var rows: [[PageBlock]] = []
+        // The rows up to the last one that has a figure.
+        var whole = 0
+        var valued = 0
+        for block in blocks[from...] {
+            guard isShort(block) else { break }
+            guard let row = rows.last, let label = row.first else {
+                if isValue(block.lines) { break }
+                rows.append([block])
+                continue
+            }
+            let beside =
+                block.x > label.x + label.w && block.y < label.y + label.h && block.y + block.h > label.y
+            let below =
+                row.count > 1 && block.x > label.x + label.w && block.y >= label.y
+                && block.y < label.y + label.h * 2
+            if !isValue(block.lines) || (!beside && !below) {
+                // A label, which may open with a figure: 30 other markets.
+                rows.append([block])
+                continue
+            }
+            rows[rows.count - 1].append(block)
+            if row.count == 1 { valued += 1 }
+            whole = rows.count
+        }
+        guard valued >= 2 else { return nil }
+        let kept = rows[..<whole]
+        return (
+            PageTable(rows: kept.map { $0.map(\.lines) }, header: false),
+            from + kept.reduce(0) { $0 + $1.count }
+        )
+    }
 }

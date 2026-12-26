@@ -1,6 +1,7 @@
 // The words of a page from the runs of text PDF.js reads in its file, each
 // with where it is on the page.
 
+import type { Marked } from "./tags"
 import type { Word } from "./types"
 
 /** A run of text as PDF.js gives it. */
@@ -12,6 +13,8 @@ export type TextRun = {
   width: number
   height: number
   fontName: string
+  /** The mark the file puts it under, by which its structure names it. */
+  mark?: number
 }
 
 export type TextStyle = {
@@ -47,7 +50,7 @@ const MAX_TURN = 0.09
 // Runs closer than this share of their letters' height are one word.
 const JOINED = 0.12
 
-type Piece = Word & {
+type Piece = Marked & {
   /** The baseline, and whether space was written before or after it. */
   baseline: number
   spaceBefore: boolean
@@ -99,6 +102,8 @@ function piecesOf(
       w: Math.max(to - from, size * 0.1),
       h: size * (ascent - descent),
       size,
+      font: run.fontName,
+      ...(run.mark !== undefined && { mark: run.mark }),
       baseline: f,
       spaceBefore: match.index > 0,
       spaceAfter: match.index + match[0].length < run.str.length,
@@ -146,8 +151,8 @@ export function wordsOf(
   styles: Readonly<Record<string, TextStyle>>,
   toPage: number[],
   measure: Measure = evenly
-): Word[] {
-  const words: Word[] = []
+): Marked[] {
+  const words: Marked[] = []
   // A letter drawn twice in the same place, as some files make bold type,
   // is one letter.
   const seen = new Map<string, Word[]>()
@@ -175,13 +180,15 @@ export function wordsOf(
         previous.y = top
         previous.w = right - previous.x
       } else if (!isRepeat(piece)) {
-        const word: Word = {
+        const word: Marked = {
           text: piece.text,
           x: piece.x,
           y: piece.y,
           w: piece.w,
           h: piece.h,
           size: piece.size,
+          ...(piece.font !== undefined && { font: piece.font }),
+          ...(piece.mark !== undefined && { mark: piece.mark }),
         }
         words.push(word)
         const key = cell(word, 0, 0)

@@ -46,6 +46,10 @@ public struct PageWord: Codable, Equatable, Sendable {
     public var size: Double
     /// Raised above its line and small, as the mark of a footnote is.
     public var raised: Bool?
+    /// What its font is named, and the mark the file puts it under, by which
+    /// its structure names it: while the page is laid out.
+    public var font: String?
+    public var mark: Int?
 
     public init(x: Double, y: Double, w: Double, h: Double, text: String, size: Double) {
         self.x = x
@@ -127,10 +131,14 @@ public struct PageBlock: Codable, Equatable, Sendable {
     public var h: Double
     public var kind: PageKind
     public var lines: [PageLine]
-    /// The rows and columns of a table, where they could be told.
+    /// The rows and columns of a table, where they could be told. Of a
+    /// chart, each label with its figures.
     public var table: PageTable?
+    /// The words that describe a picture, as its file gives them.
+    public var alt: String?
 
-    init(_ box: Box, kind: PageKind, lines: [PageLine], table: PageTable? = nil) {
+    init(_ box: Box, kind: PageKind, lines: [PageLine], table: PageTable? = nil, alt: String? = nil) {
+        self.alt = alt
         x = box.x
         y = box.y
         w = box.w
@@ -143,7 +151,7 @@ public struct PageBlock: Codable, Equatable, Sendable {
 
 public struct PageAnalysis: Codable, Equatable, Sendable {
     public enum Source: String, Codable, Sendable { case text, recognition }
-    public enum By: String, Codable, Sendable { case model, geometry }
+    public enum By: String, Codable, Sendable { case tags, model, geometry }
 
     /// The version of the analysis, so that a kept one can be told as old.
     public var version: Int
@@ -154,7 +162,8 @@ public struct PageAnalysis: Codable, Equatable, Sendable {
     public var blocks: [PageBlock]
     /// Where the words came from: the file's own text, or recognition.
     public var source: Source
-    /// What told the blocks apart: the layout model, or geometry alone.
+    /// What told the blocks apart: the file's own structure, the layout
+    /// model, or geometry alone.
     public var by: By
 }
 
@@ -166,18 +175,27 @@ public struct Reads: Equatable, Sendable {
     public var references: Bool
     /// Formulas on lines of their own.
     public var formulas: Bool
+    /// Charts, by their labels and figures, and the words in pictures.
+    public var charts: Bool
+    /// The words a file describes its pictures with.
+    public var pictures: Bool
+    /// The running heads and feet of pages, and their numbers.
+    public var running: Bool
     /// The raised numbers that point to a note or a source.
     public var marks: Bool
 
     public init(
         captions: Bool, footnotes: Bool, tables: Bool, references: Bool, formulas: Bool = false,
-        marks: Bool = false
+        charts: Bool = false, pictures: Bool = false, running: Bool = false, marks: Bool = false
     ) {
         self.captions = captions
         self.footnotes = footnotes
         self.tables = tables
         self.references = references
         self.formulas = formulas
+        self.charts = charts
+        self.pictures = pictures
+        self.running = running
         self.marks = marks
     }
 }

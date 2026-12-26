@@ -53,6 +53,10 @@ export type Settings = {
   readMarks: boolean
   readBrackets: boolean
   readFormulas: boolean
+  /** Charts, by their labels and figures. */
+  readCharts: boolean
+  /** The running heads and feet of a PDF's pages, and their numbers. */
+  readRunning: boolean
   /** The words that describe a picture. */
   readPictures: boolean
   /** What of a web page is read by the browser extension: what stands around
@@ -84,6 +88,8 @@ export const DEFAULTS: Settings = {
   readMarks: true,
   readBrackets: true,
   readFormulas: true,
+  readCharts: true,
+  readRunning: true,
   readPictures: true,
   readAround: true,
   readButtons: true,
@@ -128,6 +134,8 @@ type Flag =
   | "readMarks"
   | "readBrackets"
   | "readFormulas"
+  | "readCharts"
+  | "readRunning"
   | "readPictures"
   | "readAround"
   | "readButtons"
@@ -186,6 +194,8 @@ function parse(stored: string | null): Settings {
     readMarks: told("readMarks"),
     readBrackets: flag("readBrackets"),
     readFormulas: flag("readFormulas"),
+    readCharts: flag("readCharts"),
+    readRunning: flag("readRunning"),
     readPictures: flag("readPictures"),
     readAround: flag("readAround"),
     readButtons: flag("readButtons"),

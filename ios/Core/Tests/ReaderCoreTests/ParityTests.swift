@@ -163,9 +163,11 @@ struct Parity: Decodable {
         let name: String
         let words: [PageWord]
         let regions: [PageRegion]?
+        let tags: PageTag?
         let kinds: [String]
         let tables: [Table]
         let spoken: String
+        let all: String
         let places: [[Int]]
         let copied: String
     }
@@ -243,8 +245,11 @@ private func short(_ text: String) -> String {
     @Test func layout() {
         let reads = Reads(captions: true, footnotes: false, tables: true, references: false)
         for each in parity.layout {
-            let blocks = Layout.layOut(
-                each.words, page: Layout.Page(width: 600, height: 800), regions: each.regions)
+            let page = Layout.Page(width: 600, height: 800)
+            let blocks =
+                each.tags == nil
+                ? Layout.layOut(each.words, page: page, regions: each.regions)
+                : Tags.blocks(of: each.words, each.tags, page: page) ?? []
             #expect(blocks.map(\.kind.rawValue) == each.kinds, "the blocks of \(each.name)")
             let tables = blocks.compactMap(\.table).map { table in
                 Parity.Laid.Table(
@@ -258,6 +263,10 @@ private func short(_ text: String) -> String {
             #expect(tables == each.tables, "the tables of \(each.name)")
             let text = PageText(blocks: blocks, reads: reads)
             #expect(text.spoken == each.spoken, "what is read of \(each.name)")
+            let all = Reads(
+                captions: true, footnotes: true, tables: true, references: true, formulas: true, charts: true,
+                pictures: true, running: true, marks: true)
+            #expect(PageText(blocks: blocks, reads: all).spoken == each.all, "all of \(each.name)")
             #expect(text.places.map { [$0.at, $0.end] } == each.places)
             #expect(
                 Printed.copied([Printed.words(of: blocks, text: text)]) == each.copied, "what is copied of \(each.name)")

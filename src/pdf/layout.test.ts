@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
 
 import { layOut } from "./layout"
+import { byTags } from "./tags"
 import { CASES, line, paragraph } from "./layout.cases"
 import { linesOf } from "./lines"
 import { pageText } from "./text"
-import type { Block, Region } from "./types"
+import type { Block, Region, Reads } from "./types"
 
 const PAGE = { width: 600, height: 800 }
 const READS = {
@@ -13,6 +14,9 @@ const READS = {
   tables: false,
   references: false,
   formulas: false,
+  charts: false,
+  pictures: false,
+  running: false,
   marks: false,
 }
 
@@ -330,6 +334,80 @@ describe("layout by regions", () => {
   })
 })
 
+describe("a page by its structure, and its charts", () => {
+  const ALL: Reads = {
+    captions: true,
+    footnotes: true,
+    tables: true,
+    references: true,
+    formulas: true,
+    charts: true,
+    pictures: true,
+    running: true,
+    marks: true,
+  }
+  const readAll = (name: string) => {
+    const { words, regions, tags } = CASES.find((each) => each.name === name)!
+    const own = structuredClone(words)
+    const blocks =
+      tags === undefined ? layOut(own, PAGE, regions) : byTags(own, tags, PAGE)
+    expect(blocks).not.toBeNull()
+    return pageText(blocks!, ALL).spoken.split("\n\n")
+  }
+
+  it("follows the structure the file carries", () => {
+    expect(readAll("a slide by the structure its file carries")).toEqual([
+      "Start in the home market",
+      "First",
+      "The price of a building-set is the same.",
+      "Then",
+      "Building sets go abroad in large orders.",
+      "Home market: +25%, +6%.",
+      "30 other markets: +18%, +7%.",
+      "Packing; By hand: First 500 sets; By a factory: From 5,000 sets.",
+      "A box of bricks.",
+      "1 A note on prices.",
+      "A made-up slide, 26 December 2026",
+      "9",
+    ])
+  })
+
+  it("goes without a structure that leaves the page's words out", () => {
+    const { words } = CASES.find((each) => each.tags !== undefined)!
+    const half = { role: "Document", children: [{ role: "P", children: [1] }] }
+    expect(byTags(structuredClone(words), half, PAGE)).toBeNull()
+  })
+
+  it("keeps the lines of a row together where its cells wrap by themselves", () => {
+    expect(readAll("a table of acts and what they say")).toEqual([
+      "Safety Act, section 5 Every product sold must be safe, toy or not. No producer shall sell a product unless it is safe.",
+      "Safety Act, section 9 Its maker keeps an analysis. Before a product is sold, its maker carries out an analysis of its risks and draws up the documents that describe the product and what matters for its safety.",
+    ])
+  })
+
+  it("reads cards side by side one after another", () => {
+    expect(readAll("cards side by side")).toEqual([
+      "We sell in the home market first, where the team lives and knows the shops.",
+      "Then come the places that share a language with the first, so nothing is translated.",
+      "The union comes last, one language after another, since it asks for a firm there.",
+    ])
+  })
+
+  it("reads a chart by its labels, and loses no word", () => {
+    expect(
+      readAll(
+        "a chart, a note and the foot of a page, and words left out by the model"
+      )
+    ).toEqual([
+      "Italy: 535 million.",
+      "Spain: 513 million.",
+      "The figures are of nights that people spent in any place",
+      "1 Counted by the office of statistics.",
+      "Nights, 2025",
+    ])
+  })
+})
+
 describe("the spoken text of a page", () => {
   it("makes a word cut by the end of a line whole", () => {
     const text = pageText(
@@ -344,7 +422,7 @@ describe("the spoken text of a page", () => {
   it("keeps the hyphen of a line that ends in a number or a capital", () => {
     expect(
       said([blockOf("text", ["pages 12-", "14 and Anglo-", "Saxon"], 100)])
-    ).toBe("pages 12- 14 and Anglo- Saxon")
+    ).toBe("pages 12-14 and Anglo-Saxon")
   })
 
   it("reads a paragraph that runs over two columns as one", () => {

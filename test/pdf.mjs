@@ -135,8 +135,8 @@ check(
   `the title, the abstract, the left column and the right are read in that order (${order.join(" ")})`
 )
 check(
-  !first.includes(PAPER.head) && !/\b1$/.test(first.trim()),
-  "the running head and the page's number are not read"
+  first.startsWith(PAPER.head) && /\b1$/.test(first.trim()),
+  "the running head is read first and the page's number last"
 )
 check(first.includes(PAPER.caption), "a caption is read")
 check(first.includes(PAPER.footnote), "a footnote is read too")
@@ -147,8 +147,8 @@ if (layout === "model") {
     "a sentence cut by the end of a column is read whole, around the chart"
   )
   check(
-    !first.includes(PAPER.chartLabel),
-    "the words inside a chart are not read"
+    first.includes(PAPER.chartLabel),
+    "the words inside a chart are read"
   )
 }
 check(
@@ -335,8 +335,10 @@ check(
 // The settings say what of a PDF is read.
 await page.keyboard.press("s")
 await page.getByRole("heading", { name: "Settings" }).waitFor()
-await page.getByRole("switch", { name: "Footnotes" }).click()
-await page.getByRole("switch", { name: "Captions" }).click()
+const LEFT_OUT = ["Footnotes", "Captions", "Page headers and footers"]
+for (const name of LEFT_OUT) {
+  await page.getByRole("switch", { name }).click()
+}
 await page.keyboard.press("Escape")
 await view.waitFor()
 await page.waitForFunction(
@@ -348,13 +350,15 @@ await page.waitForFunction(
   PAPER.footnote,
   { timeout: LONG }
 )
+const fewer = await wordsOf(0)
 check(
-  !(await wordsOf(0)).includes(PAPER.caption),
-  "the settings say whether footnotes and captions are read"
+  !fewer.includes(PAPER.caption) && !fewer.includes(PAPER.head),
+  "the settings say whether footnotes, captions and running heads are read"
 )
 await page.keyboard.press("s")
-await page.getByRole("switch", { name: "Footnotes" }).click()
-await page.getByRole("switch", { name: "Captions" }).click()
+for (const name of LEFT_OUT) {
+  await page.getByRole("switch", { name }).click()
+}
 if (layout === "model") {
   const kept = page.getByText("Page recognition")
   await kept.waitFor()
@@ -401,7 +405,7 @@ check(
   ),
   `and read in the order of its columns (${scanOrder.join(" ")})`
 )
-check(!scanned.includes(PAPER.head), "without its running head")
+check(scanned.includes(PAPER.head), "with its running head")
 await page.evaluate(() => {
   window.pieces.length = 0
 })
@@ -450,8 +454,8 @@ check(
 const book = await wordsOf(0)
 check(
   book.includes("This is page 1 of the long book.") &&
-    !book.includes("THE LONG BOOK"),
-  "its pages are read without their running heads"
+    book.startsWith("THE LONG BOOK"),
+  "its pages are read with their running heads"
 )
 // Its table of contents leads to a chapter.
 await view.focus()
@@ -492,9 +496,9 @@ check(
 check(
   report.includes(REPORT.caption) &&
     report.includes(REPORT.after) &&
-    !report.includes(REPORT.chartLabel) &&
+    report.includes(REPORT.chartLabel) &&
     !/\b50 100 150\b/.test(report),
-  "its chart is left out, labels and axis, and its caption is read"
+  "its chart is read by its labels, without the scale of its axis, and its caption too"
 )
 check(
   report.includes("2025 [7]") && /row\. 2\b/.test(report),

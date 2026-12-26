@@ -146,7 +146,11 @@ public enum Layout {
         var table: PageTable?
     }
 
-    private static func size(of row: PageLine) -> Double { median(row.words.map(\.size)) }
+    /// The size of a line's letters, the marks raised above them aside.
+    private static func size(of row: PageLine) -> Double {
+        let words = row.words.filter { $0.raised != true }
+        return median((words.isEmpty ? row.words : words).map(\.size))
+    }
 
     /// The tables among the rows, each with the rows it is made of. A table
     /// is looked for wherever white runs down through a stretch of rows,
@@ -330,7 +334,7 @@ public enum Layout {
     }
 
     /// What a block found by geometry is, from where it is and how it looks.
-    private static func kind(of lines: [PageLine], _ page: Page, _ body: Double) -> PageKind {
+    static func kind(of lines: [PageLine], _ page: Page, _ body: Double) -> PageKind {
         let box = Box.around(lines.map(\.box))
         let text = text(of: lines)
         let size = median(sizes(lines))
@@ -360,22 +364,33 @@ public enum Layout {
         return .text
     }
 
-    /// The paragraphs of a stretch of rows: cut where they stand apart, or
-    /// where the size of the letters changes.
+    /// Whether a line opens with the raised mark of a note.
+    private static func opensNote(_ row: PageLine?) -> Bool {
+        row?.words.first?.raised == true && (row?.words.count ?? 0) > 1
+    }
+
+    /// The paragraphs of a stretch of rows: cut where they stand apart, where
+    /// the size of the letters changes, and between one note and the next.
     private static func paragraphs(of rows: [PageLine]) -> [[PageLine]] {
         let usual = leading(rows)
+        let common = median(rows.map(size(of:)))
         var paragraphs: [[PageLine]] = []
         var current: [PageLine] = []
         for (index, row) in rows.enumerated() {
             if index > 0 {
                 let before = rows[index - 1]
-                let size = median(row.words.map(\.size))
-                let sizeBefore = median(before.words.map(\.size))
+                let size = size(of: row)
+                let sizeBefore = Self.size(of: before)
                 let gap = row.y - (before.y + before.h)
-                if gap > max(usual * 1.5, usual + size * 0.35)
+                // A title over smaller text has more white between its own
+                // lines.
+                let title =
+                    size > common * 1.15 && abs(size - sizeBefore) < size * 0.03 && gap < size * 0.5
+                if (!title && gap > max(usual * 1.5, usual + size * 0.35))
                     // Lines this far apart are never one paragraph, however
                     // few.
                     || (rows.count < 4 && gap > size * 1.5)
+                    || (opensNote(row) && opensNote(current.first))
                     || abs(size - sizeBefore) > max(size, sizeBefore) * 0.12
                 {
                     paragraphs.append(current)
@@ -388,7 +403,7 @@ public enum Layout {
         return paragraphs
     }
 
-    private static func byGeometry(_ all: [PageWord], _ page: Page) -> [PageBlock] {
+    static func byGeometry(_ all: [PageWord], _ page: Page) -> [PageBlock] {
         let body = bodySize(all)
         var blocks: [PageBlock] = []
         // The labels of a chart are no part of the text around it.
@@ -397,7 +412,7 @@ public enum Layout {
         var charted: Set<String> = []
         for chart in charts(in: every, body) {
             let rows = chart.map { every[$0] }
-            blocks.append(PageBlock(.around(rows.map(\.box)), kind: .chart, lines: rows))
+            blocks.append(PageBlock(.around(rows.map(\.box)), kind: .chart, lines: rows, table: Self.chart(of: rows)))
             for row in rows {
                 charted.formUnion(row.words.map(key))
             }
@@ -430,9 +445,54 @@ public enum Layout {
     // How far outside a region a word's middle may be and still belong to
     // it.
     private static let slack = 2.0
-    // Words left over by the model are read when there are this many of
-    // them together, as a paragraph it missed is.
-    private static let missedWords = 12
+    // A word this near to one of a region's, in shares of its size, is on
+    // the same line as it.
+    private static let beside = 0.8
+    // How a note opens that the model took for the foot of the page.
+    private static let noteMark = Pattern(#"^(?:\d{1,2}|[*†‡§¶]{1,3})$"#)
+
+    /// Puts blocks that were missed among the others: each after the one
+    /// above it, what stands over them all before them, and the foot of the
+    /// page last.
+    static func placed(_ blocks: [PageBlock], _ missed: [PageBlock], _ page: Page) -> [PageBlock] {
+        var all = blocks
+        for block in missed {
+            if block.kind == .footer || block.kind == .number, block.y > page.height / 2 {
+                all.append(block)
+                continue
+            }
+            var after = -1
+            for (index, each) in all.enumerated() {
+                let overlaps = min(each.x + each.w, block.x + block.w) - max(each.x, block.x) > 0
+                if overlaps, each.y + each.h / 2 <= block.y { after = index }
+            }
+            all.insert(block, at: after + 1)
+        }
+        return all
+    }
+
+    /// Gives the words just outside a region, on one of its lines, to it.
+    private static func takeIn(_ left: [PageWord], _ inside: inout [[PageWord]]) -> [PageWord] {
+        var rest = left
+        // One word may bring in the next.
+        for _ in 0..<12 where !rest.isEmpty {
+            var still: [PageWord] = []
+            for word in rest {
+                let middle = word.y + word.h / 2
+                let home = inside.firstIndex { words in
+                    words.contains { other in
+                        abs(other.y + other.h / 2 - middle) < word.size * 0.35
+                            && max(other.x - (word.x + word.w), word.x - (other.x + other.w))
+                                < word.size * beside
+                    }
+                }
+                if let home { inside[home].append(word) } else { still.append(word) }
+            }
+            if still.count == rest.count { break }
+            rest = still
+        }
+        return rest
+    }
 
     private static func byRegions(_ words: [PageWord], _ regions: [PageRegion], _ page: Page)
         -> [PageBlock]
@@ -460,33 +520,44 @@ public enum Layout {
                 inside[best].append(word)
             }
         }
-        var blocks = held.enumerated().flatMap { index, region -> [PageBlock] in
+        let missed = takeIn(left, &inside)
+        let blocks = held.enumerated().flatMap { index, region -> [PageBlock] in
             let lines = lines(of: inside[index])
             let box = Box(x: region.x, y: region.y, w: region.w, h: region.h)
-            guard region.kind == .table, let found = table(of: lines, sure: true) else {
-                return [PageBlock(box, kind: region.kind, lines: lines)]
+            if region.kind == .table, let found = table(of: lines, sure: true) {
+                // What stands above or below the rows of a table within its
+                // region, such as a title, is read as lines.
+                func outside(_ lines: ArraySlice<PageLine>) -> [PageBlock] {
+                    lines.isEmpty
+                        ? [] : [PageBlock(.around(lines.map(\.box)), kind: .table, lines: Array(lines))]
+                }
+                return outside(lines[..<found.from])
+                    + [PageBlock(box, kind: .table, lines: lines, table: found.table)]
+                    + outside(lines[found.to...])
             }
-            // What stands above or below the rows of a table within its
-            // region, such as a title, is read as lines.
-            func outside(_ lines: ArraySlice<PageLine>) -> [PageBlock] {
-                lines.isEmpty ? [] : [PageBlock(.around(lines.map(\.box)), kind: .table, lines: Array(lines))]
+            if region.kind == .chart {
+                return [PageBlock(box, kind: .chart, lines: lines, table: chart(of: lines))]
             }
-            return outside(lines[..<found.from])
-                + [PageBlock(box, kind: .table, lines: lines, table: found.table)]
-                + outside(lines[found.to...])
+            let first = lines.first
+            let isNote =
+                region.kind == .footnote
+                || (region.kind == .footer && (first?.words.count ?? 0) > 3
+                    && noteMark.test(first?.words.first?.text ?? ""))
+            if !isNote { return [PageBlock(box, kind: region.kind, lines: lines)] }
+            // Each note by itself.
+            var notes: [[PageLine]] = []
+            for line in lines {
+                if notes.isEmpty || (opensNote(line) && opensNote(first)) {
+                    notes.append([line])
+                } else {
+                    notes[notes.count - 1].append(line)
+                }
+            }
+            return notes.map { PageBlock(.around($0.map(\.box)), kind: .footnote, lines: $0) }
         }
-        // A stretch of text the model missed goes after the block above it.
-        for missed in byGeometry(left, page) {
-            let count = missed.lines.reduce(0) { $0 + $1.words.count }
-            if missed.kind != .text || count < missedWords { continue }
-            var after = -1
-            for (index, block) in blocks.enumerated() {
-                let overlaps = min(block.x + block.w, missed.x + missed.w) - max(block.x, missed.x) > 0
-                if overlaps, block.y + block.h / 2 <= missed.y { after = index }
-            }
-            blocks.insert(missed, at: after + 1)
-        }
-        return blocks
+        // Nothing of a page is lost: what the model missed is told by
+        // geometry.
+        return placed(blocks, byGeometry(missed, page), page)
     }
 
     /// The blocks of a page in the order they are read. With no regions, or

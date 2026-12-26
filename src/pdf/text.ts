@@ -3,6 +3,7 @@
 
 import { afterCell, afterName, SAID } from "@/lib/tables"
 
+import { isValue } from "./charts"
 import type { Block, Kind, Line, Reads, Table, Word } from "./types"
 
 /** A word of the page, and where it is in the page's spoken text. */
@@ -23,6 +24,7 @@ const ALWAYS = new Set<Kind>([
   "doc_title",
   "paragraph_title",
   "text",
+  "vertical_text",
 ])
 const OPTIONAL: Partial<Record<Kind, keyof Reads>> = {
   figure_title: "captions",
@@ -31,10 +33,28 @@ const OPTIONAL: Partial<Record<Kind, keyof Reads>> = {
   // Notes in the margin.
   aside_text: "footnotes",
   display_formula: "formulas",
+  formula_number: "formulas",
+  chart: "charts",
+  image: "charts",
+  seal: "charts",
+  footer: "running",
+  footer_image: "running",
+  header: "running",
+  header_image: "running",
+  number: "running",
   table: "tables",
   reference: "references",
   reference_content: "references",
 }
+
+// What runs along the top and the bottom of every page.
+const RUNNING = new Set<Kind>([
+  "footer",
+  "footer_image",
+  "header",
+  "header_image",
+  "number",
+])
 
 /** Whether a block of a kind is read aloud, by what the reader has set. */
 export function isRead(kind: Kind, reads: Reads): boolean {
@@ -49,6 +69,8 @@ export const PROSE = new Set<Kind>(["text", "abstract", "reference_content"])
 export const CLOSED = /[.!?:;…。！？]["”’»)\]]*$/
 // A word cut in two by the end of its line.
 export const HYPHENATED = /\p{L}{2,}[-\u00AD\u2010]$/u
+// A number or a name cut after its own hyphen: 84-77, SOR/2011-17.
+const JOINT = /[\p{L}\p{N}][-\u2010]$/u
 // Dots that lead the eye across a table of contents, and rules.
 const LEADER = /^[.·•_\-–—=]{3,}$/
 
@@ -56,6 +78,39 @@ type Read = { word: Word; startsLine: boolean }
 
 const textOf = (words: readonly Read[]) =>
   words.map(({ word }) => word.text).join(" ")
+
+const bare = (text: string) =>
+  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")
+
+/**
+ * Tells the hyphen of a compound from one that cuts a word at the end of its
+ * line: both halves stand by themselves elsewhere on the page, and the two
+ * never as one word.
+ */
+function compoundsOf(blocks: readonly Block[]) {
+  const known = new Set<string>()
+  for (const { lines } of blocks) {
+    lines.forEach((line, row) => {
+      const after = lines[row - 1]?.words.at(-1)?.text ?? ""
+      line.words.forEach((word, column) => {
+        const half =
+          HYPHENATED.test(word.text) || (column === 0 && HYPHENATED.test(after))
+        if (!half) {
+          known.add(bare(word.text))
+        }
+      })
+    })
+  }
+  return (first: string, second: string): boolean => {
+    const [a, b] = [bare(first), bare(second)]
+    return (
+      known.has(a) &&
+      !known.has(a + b) &&
+      // Of one or of many: a set, the sets.
+      [b, `${b}s`, b.replace(/s$/, "")].some((form) => known.has(form))
+    )
+  }
+}
 
 /** The words of lines that are read, each with whether it opens a line. */
 const wordsOf = (lines: readonly Line[], marks: boolean): Read[] =>
@@ -81,6 +136,7 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
   let before: { kind: Kind; last: string } | null = null
   // The last word placed ends its line with a hyphen.
   let cut = false
+  const isCompound = compoundsOf(blocks)
 
   /** Says words one after another, after `lead` when anything is said yet. */
   const run = (words: readonly Read[], block: number, lead: string) => {
@@ -92,11 +148,17 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
         /^\p{Ll}/u.test(word.text)
       ) {
         // The second half of the word the line above ends with, which is
-        // read whole, without its hyphen.
-        spoken = spoken.slice(0, -1)
-        places.at(-1)!.end = spoken.length
+        // read whole, without its hyphen unless that is its own.
+        if (!isCompound(places.at(-1)!.word.text, word.text)) {
+          spoken = spoken.slice(0, -1)
+          places.at(-1)!.end = spoken.length
+        }
       } else if (!opens) {
-        spoken += " "
+        const above = places.at(-1)?.word.text ?? ""
+        spoken +=
+          startsLine && JOINT.test(above) && /^[\p{Lu}\p{N}]/u.test(word.text)
+            ? ""
+            : " "
       } else if (spoken !== "") {
         spoken += lead
       }
@@ -107,13 +169,35 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
     })
   }
 
-  const cellsOf = (row: readonly Line[][]) =>
-    row.map((cell) => wordsOf(cell, reads.marks))
+  const cellsOf = (row: readonly Line[][], marks = reads.marks) =>
+    row.map((cell) => wordsOf(cell, marks))
+
+  /** A chart, a line for each label: the label, then its figures. */
+  const sayChart = (index: number, table: Table) => {
+    for (const row of table.rows) {
+      const cells = cellsOf(row)
+      cells.forEach((cell, column) => {
+        cut = false
+        run(cell, index, column === 0 ? "\n\n" : " ")
+        const next = row[column + 1]
+        const ends = cell.at(-1)?.word.text ?? ""
+        if (!/[.!?:;,]$/.test(ends)) {
+          spoken +=
+            next === undefined ? "." : column === 0 && isValue(next) ? ":" : ","
+        }
+      })
+    }
+    cut = false
+    before = { kind: "chart", last: "." }
+  }
 
   /** A table's rows, each a line: every cell after the name of its column. */
   const sayTable = (index: number, table: Table) => {
     const names =
-      table.header && table.rows.length > 1 ? cellsOf(table.rows[0]!) : null
+      // The mark of a note on a name is not said again with every cell.
+      table.header && table.rows.length > 1
+        ? cellsOf(table.rows[0]!, false)
+        : null
     for (const row of names === null ? table.rows : table.rows.slice(1)) {
       const cells = cellsOf(row)
       const last = cells.findLastIndex((cell) => cell.length > 0)
@@ -145,6 +229,16 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
 
   const say = (index: number) => {
     const block = blocks[index]!
+    if (block.alt !== undefined && reads.pictures) {
+      // What a picture shows has no place of its own on the page.
+      spoken += `${spoken === "" ? "" : "\n\n"}${block.alt}${CLOSED.test(block.alt) ? "" : "."}`
+      before = { kind: "image", last: "." }
+      cut = false
+    }
+    if (block.kind === "chart" && block.table !== undefined) {
+      sayChart(index, block.table)
+      return
+    }
     if (block.table !== undefined) {
       sayTable(index, block.table)
       return
@@ -165,23 +259,33 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
       cut = false
     }
     run(words, index, runsOn ? " " : "\n\n")
-    before = { kind: block.kind, last: words.at(-1)!.word.text }
+    // The mark of a note after a sentence leaves it ended.
+    const last = words.findLast(({ word }) => word.raised !== true)
+    before = { kind: block.kind, last: (last ?? words.at(-1)!).word.text }
   }
 
   // Blocks kept back while the sentence before them is still open.
   let waiting: number[] = []
+  const isOpen = () =>
+    before !== null && PROSE.has(before.kind) && !CLOSED.test(before.last)
   const sayWaiting = () => {
     for (const index of waiting) {
       say(index)
     }
     waiting = []
   }
+  // A page that opens in the middle of a sentence has its head left out, and
+  // one that ends in it, its foot: neither is said into a sentence.
+  const opening = blocks.find(({ kind }) => PROSE.has(kind))
+  const carriesOn = /^\p{Ll}/u.test(opening?.lines[0]?.words[0]?.text ?? "")
   blocks.forEach((block, index) => {
-    if (!isRead(block.kind, reads)) {
+    if (
+      !isRead(block.kind, reads) ||
+      (RUNNING.has(block.kind) && before === null && carriesOn)
+    ) {
       return
     }
-    const open =
-      before !== null && PROSE.has(before.kind) && !CLOSED.test(before.last)
+    const open = isOpen()
     if (!PROSE.has(block.kind)) {
       // A formula is a part of the sentence that leads to it.
       if (
@@ -207,6 +311,17 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
       say(index)
     }
   })
+  // A paragraph that goes on overleaf fills its last line.
+  const ending = blocks.findLast(({ kind }) => PROSE.has(kind))
+  const [last, wide] = [ending?.lines.at(-1), ending?.w ?? 0]
+  const goesOn =
+    ending !== undefined &&
+    last !== undefined &&
+    ending.lines.length > 1 &&
+    last.x + last.w >= ending.x + wide * 0.85
+  if (isOpen() && goesOn) {
+    waiting = waiting.filter((index) => !RUNNING.has(blocks[index]!.kind))
+  }
   sayWaiting()
   return { spoken, places }
 }

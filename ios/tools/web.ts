@@ -19,6 +19,7 @@ export * as layout from "../../src/pdf/layout"
 export * as pageTexts from "../../src/pdf/text"
 export * as printed from "../../src/pdf/printed"
 export * as pages from "../../src/pdf/layout.cases"
+export * as pdfTags from "../../src/pdf/tags"
 export * as pdfTitles from "../../src/pdf/title"
 
 import { readFile } from "node:fs/promises"

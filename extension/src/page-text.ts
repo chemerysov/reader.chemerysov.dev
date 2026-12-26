@@ -18,6 +18,7 @@ import {
 import { rangeOf, type Run } from "@/lib/runs"
 import { sentencesOf, type Span } from "@/lib/segments"
 import type { Settings } from "@/lib/settings"
+import { sorted } from "@/lib/sorted"
 import { afterCell, afterName, isHeaded, SAID } from "@/lib/tables"
 
 import { type Fold, Folds } from "./folded"
@@ -28,6 +29,7 @@ export type PageReads = Pick<
   | "readAround"
   | "readButtons"
   | "readCaptions"
+  | "readCharts"
   | "readFootnotes"
   | "readFormulas"
   | "readHidden"
@@ -224,6 +226,9 @@ function articleOf(body: HTMLElement): HTMLElement {
 
 const plain = (cell: HTMLElement) => cell.innerText.replace(/\s+/g, " ").trim()
 
+/** What a chart says of a label: 49.4%, £19. */
+const isFigure = (words: string) => /^[^\p{L}\d]{0,3}\d/u.test(words)
+
 /** The signs of a formula, one after another. */
 function signsOf(math: Element): string {
   const signs: string[] = []
@@ -320,8 +325,74 @@ class Walk {
   drawn(element: Element) {
     if (element.localName === "math") {
       this.formula(element)
-    } else if (element.getAttribute("role") === "img") {
-      this.picture(element, element.getAttribute("aria-label"))
+      return
+    }
+    const described = element.getAttribute("aria-label")
+    if (described !== null) {
+      this.picture(element, described)
+    }
+    if (element.localName === "svg" && this.#reads.readCharts) {
+      this.chart(element)
+    }
+  }
+
+  /** The words of a chart: a line for each label, with its figures. */
+  chart(drawing: Element) {
+    const labels = [...drawing.querySelectorAll("text")].flatMap((label) => {
+      const box = label.getBoundingClientRect()
+      const words = (label.textContent ?? "").trim()
+      return words === "" || (!this.#folded && box.width === 0)
+        ? []
+        : [{ label, box, words }]
+    })
+    // From the top down, those beside one another from the left.
+    const rows: (typeof labels)[] = []
+    for (const each of sorted(labels, (a, b) => a.box.top - b.box.top)) {
+      const row = rows.at(-1)
+      const [first] = row ?? []
+      if (
+        row !== undefined &&
+        first !== undefined &&
+        Math.abs(
+          first.box.top +
+            first.box.height / 2 -
+            each.box.top -
+            each.box.height / 2
+        ) <
+          first.box.height * 0.5
+      ) {
+        row.push(each)
+      } else {
+        rows.push([each])
+      }
+    }
+    for (const row of rows) {
+      const across = sorted(row, (a, b) => a.box.left - b.box.left)
+      // The scale of an axis says nothing by itself.
+      if (across.length > 2 && across.every(({ words }) => isFigure(words))) {
+        continue
+      }
+      this.line()
+      for (const [index, { label, words }] of across.entries()) {
+        this.gap()
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node instanceof Text) {
+            this.run(node, false)
+          }
+        }
+        const next = across[index + 1]
+        if (!/[.!?:;,]$/.test(words)) {
+          this.say(
+            next === undefined
+              ? "."
+              : index === 0 && isFigure(next.words)
+                ? ":"
+                : ","
+          )
+        }
+      }
+      this.line()
     }
   }
 

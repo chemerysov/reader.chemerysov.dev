@@ -8,6 +8,8 @@ export type Word = Box & {
   text: string
   /** The height of its letters. */
   size: number
+  /** What its font is named, while the page is laid out. */
+  font?: string
   /** Raised above its line and small, as the mark of a footnote is. */
   raised?: boolean
 }
@@ -64,8 +66,13 @@ export type Table = {
 export type Block = Box & {
   kind: Kind
   lines: Line[]
-  /** The rows and columns of a table, where they could be told. */
+  /**
+   * The rows and columns of a table, where they could be told. Of a chart,
+   * each label with its figures.
+   */
   table?: Table
+  /** The words that describe a picture, as its file gives them. */
+  alt?: string
 }
 
 export type PageAnalysis = {
@@ -78,8 +85,9 @@ export type PageAnalysis = {
   blocks: Block[]
   /** Where the words came from: the file's own text, or recognition. */
   source: "text" | "recognition"
-  /** What told the blocks apart: the layout model, or geometry alone. */
-  by: "model" | "geometry"
+  /** What told the blocks apart: the file's own structure, the layout model,
+   * or geometry alone. */
+  by: "tags" | "model" | "geometry"
 }
 
 /** Which of the blocks that are not running text are read aloud. */
@@ -90,6 +98,12 @@ export type Reads = {
   references: boolean
   /** Formulas on lines of their own. */
   formulas: boolean
+  /** Charts, by their labels and figures, and the words in pictures. */
+  charts: boolean
+  /** The words a file describes its pictures with. */
+  pictures: boolean
+  /** The running heads and feet of pages, and their numbers. */
+  running: boolean
   /** The raised numbers that point to a note or a source. */
   marks: boolean
 }

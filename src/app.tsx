@@ -102,6 +102,9 @@ const readsOf = (chosen: Settings): Reads => ({
   tables: chosen.readTables,
   references: chosen.readReferences,
   formulas: chosen.readFormulas,
+  charts: chosen.readCharts,
+  pictures: chosen.readPictures,
+  running: chosen.readRunning,
   marks: chosen.readMarks,
 })
 
@@ -404,6 +407,9 @@ export function App() {
     readTables,
     readReferences,
     readFormulas,
+    readCharts,
+    readPictures,
+    readRunning,
     readMarks,
   } = chosen
   const layoutModel = usesLayoutModel(chosen.pageLayout)
@@ -419,6 +425,9 @@ export function App() {
         tables: readTables,
         references: readReferences,
         formulas: readFormulas,
+        charts: readCharts,
+        pictures: readPictures,
+        running: readRunning,
         marks: readMarks,
       })
       doc.setLayout(layoutModel)
@@ -432,6 +441,9 @@ export function App() {
     readTables,
     readReferences,
     readFormulas,
+    readCharts,
+    readPictures,
+    readRunning,
     readMarks,
     layoutModel,
   ])

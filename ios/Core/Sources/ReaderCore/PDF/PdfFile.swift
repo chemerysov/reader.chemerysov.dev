@@ -19,6 +19,8 @@ public struct Written: Sendable {
     public var words: [PageWord]
     public var size: PageSize
     public var picture: Bool
+    /// The page's structure, where the file carries one.
+    public var tags: PageTag?
 }
 
 public struct OutlineEntry: Equatable, Sendable, Identifiable {
@@ -47,6 +49,8 @@ public final class PdfFile: @unchecked Sendable {
     /// The file as PDFKit holds it, for the view that draws its pages.
     public let document: PDFDocument
     private let lock = NSLock()
+    /// The file's structure, read when a page is first asked for.
+    private lazy var structure = document.documentRef.flatMap(Structure.init)
 
     // A page with fewer letters than this may be a picture with a line of
     // text stamped on it.
@@ -151,64 +155,104 @@ public final class PdfFile: @unchecked Sendable {
                 return Written(words: [], size: PageSize(width: 612, height: 792), picture: false)
             }
             let size = Self.size(of: page)
-            let string = page.string ?? ""
-            let attributed = page.attributedString
-            let toShown = Self.toShown(page)
-            // The page numbers its letters without the line ends its text
-            // has: how many of those come before each place in the text.
-            var breaks: [Int] = []
-            var passed = 0
-            for unit in string.utf16 {
-                breaks.append(passed)
-                if unit == 10 || unit == 13 { passed += 1 }
-            }
-            var words: [PageWord] = []
-            var seen: [String: [PageWord]] = [:]
-            for match in Self.word.matches(in: string) {
-                // Where the word is, by a selection of it: the page's letters
-                // are not numbered as its text is, which has line ends the
-                // page has not.
-                guard let box = page.selection(for: match.range)?.bounds(for: page),
-                    box.width > 0, box.height > 0
-                else { continue }
-                let shown = box.applying(toShown)
-                // The height of its letters: the size of its type, where the
-                // file says it, or else what its box suggests.
-                var letters = Double(shown.height) / 1.05
-                if let attributed, match.range.location < attributed.length,
-                    let font = attributed.attribute(.font, at: match.range.location, effectiveRange: nil)
-                {
-                    let points = Double(CTFontGetSize(font as! CTFont))
-                    if points > 1, points < Double(shown.height) * 1.6 { letters = points }
-                }
-                var top = Double(shown.minY)
-                var height = Double(shown.height)
-                // Type smaller than its line, as the mark of a footnote is:
-                // a selection is as tall as the line, so where such a word
-                // stands in it is taken from its first letter.
-                if letters * 1.05 < height * 0.78 {
-                    let glyph = page.characterBounds(at: match.range.location - breaks[match.range.location])
-                        .applying(toShown)
-                    if glyph.height > 0, glyph.midX > shown.minX - 1, glyph.midX < shown.maxX + 1 {
-                        height = letters * 1.05
-                        top = Double(glyph.midY) - height / 2
-                    }
-                }
-                let word = PageWord(
-                    x: Self.round(shown.minX), y: Self.round(top), w: Self.round(shown.width),
-                    h: Self.round(height), text: (string as NSString).substring(with: match.range),
-                    size: Self.round(letters))
-                // A word drawn twice in the same place, as some files make
-                // bold type, is one word.
-                if Self.isRepeat(word, in: seen) { continue }
-                seen[Self.cell(word, 0, 0), default: []].append(word)
-                words.append(word)
-            }
+            let read = Self.read(page)
+            let words = Self.once(read ?? Self.told(by: page))
             let count = words.reduce(0) { $0 + $1.text.units }
             return Written(
                 words: words, size: size,
-                picture: count < Self.sparse && Self.isPicture(page))
+                picture: count < Self.sparse && Self.isPicture(page),
+                // Its marks are known only of letters read from the file.
+                tags: read == nil ? nil : page.pageRef.flatMap { structure?.tag(of: $0) })
         }
+    }
+
+    // The letters read from the file must be this share of those PDFKit
+    // finds, and no more than as many over.
+    private static let agreed = 0.98
+
+    /// The words of a page from its letters as the file draws them, or nil
+    /// where they are not the letters PDFKit finds there.
+    private static func read(_ page: PDFPage) -> [PageWord]? {
+        guard let reference = page.pageRef, let glyphs = Glyphs.on(reference) else { return nil }
+        // Signs that stand for one another, and those that only space.
+        func counts(_ text: String) -> [Unicode.Scalar: Int] {
+            text.decomposedStringWithCompatibilityMapping.unicodeScalars.reduce(into: [:]) { counts, sign in
+                if sign.properties.isAlphabetic || sign.properties.numericType != nil { counts[sign, default: 0] += 1 }
+            }
+        }
+        let ours = counts(glyphs.map(\.text).joined())
+        let theirs = counts(page.string ?? "")
+        let shared = ours.reduce(0) { $0 + min($1.value, theirs[$1.key] ?? 0) }
+        let all = max(ours.values.reduce(0, +), theirs.values.reduce(0, +))
+        guard Double(shared) >= Double(all) * agreed else { return nil }
+        return Glyphs.words(of: glyphs, toShown(page))
+    }
+
+    /// A word drawn twice in the same place, as some files make bold type,
+    /// is one word.
+    private static func once(_ words: [PageWord]) -> [PageWord] {
+        var seen: [String: [PageWord]] = [:]
+        return words.filter { word in
+            if isRepeat(word, in: seen) { return false }
+            seen[cell(word, 0, 0), default: []].append(word)
+            return true
+        }
+    }
+
+    /// The words of a page as PDFKit tells them.
+    private static func told(by page: PDFPage) -> [PageWord] {
+        let string = page.string ?? ""
+        let attributed = page.attributedString
+        let toShown = Self.toShown(page)
+        // The page numbers its letters without the line ends its text
+        // has: how many of those come before each place in the text.
+        var breaks: [Int] = []
+        var passed = 0
+        for unit in string.utf16 {
+            breaks.append(passed)
+            if unit == 10 || unit == 13 { passed += 1 }
+        }
+        var words: [PageWord] = []
+        for match in Self.word.matches(in: string) {
+            // Where the word is, by a selection of it: the page's letters
+            // are not numbered as its text is, which has line ends the
+            // page has not.
+            guard let box = page.selection(for: match.range)?.bounds(for: page),
+                box.width > 0, box.height > 0
+            else { continue }
+            let shown = box.applying(toShown)
+            // The height of its letters: the size of its type, where the
+            // file says it, or else what its box suggests.
+            var letters = Double(shown.height) / 1.05
+            var name: String?
+            if let attributed, match.range.location < attributed.length,
+                let font = attributed.attribute(.font, at: match.range.location, effectiveRange: nil)
+            {
+                let points = Double(CTFontGetSize(font as! CTFont))
+                name = CTFontCopyPostScriptName(font as! CTFont) as String
+                if points > 1, points < Double(shown.height) * 1.6 { letters = points }
+            }
+            var top = Double(shown.minY)
+            var height = Double(shown.height)
+            // Type smaller than its line, as the mark of a footnote is:
+            // a selection is as tall as the line, so where such a word
+            // stands in it is taken from its first letter.
+            if letters * 1.05 < height * 0.78 {
+                let glyph = page.characterBounds(at: match.range.location - breaks[match.range.location])
+                    .applying(toShown)
+                if glyph.height > 0, glyph.midX > shown.minX - 1, glyph.midX < shown.maxX + 1 {
+                    height = letters * 1.05
+                    top = Double(glyph.midY) - height / 2
+                }
+            }
+            var word = PageWord(
+                x: Self.round(shown.minX), y: Self.round(top), w: Self.round(shown.width),
+                h: Self.round(height), text: (string as NSString).substring(with: match.range),
+                size: Self.round(letters))
+            word.font = name
+            words.append(word)
+        }
+        return words
     }
 
     private static func round(_ value: CGFloat) -> Double { (Double(value) * 100).rounded() / 100 }

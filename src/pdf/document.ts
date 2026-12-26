@@ -7,6 +7,7 @@ import type { Part, SpeechPlayer } from "@/speech/speech-player"
 
 import type { OutlineEntry, PageSize, Pdf, Written } from "./engine"
 import { furnitureKey, layOut } from "./layout"
+import { byTags, type Marked } from "./tags"
 import { linesOf } from "./lines"
 import { type PageText, pageText } from "./text"
 import {
@@ -28,7 +29,7 @@ export type Vision = {
 
 // Raised whenever a page would be made into text differently, so that what
 // was kept of it before is made again.
-const VERSION = 2
+const VERSION = 3
 // A page with fewer letters than this written in its file is a picture of a
 // page, and is recognised.
 const WRITTEN = 12
@@ -319,7 +320,10 @@ export class PdfDocument {
   async #analyse(page: number): Promise<PageAnalysis> {
     if (this.id !== null) {
       const kept = await keptPage(this.id, page).catch(() => null)
-      if (kept?.version === VERSION && (kept.by === "model") === this.#layout) {
+      if (
+        kept?.version === VERSION &&
+        (kept.by === "tags" || (kept.by === "model") === this.#layout)
+      ) {
         return kept
       }
     }
@@ -344,7 +348,26 @@ export class PdfDocument {
         // Without the layout model, geometry tells the parts.
         regions = await vision.regions(copy).catch(() => null)
       }
-    } else if (vision !== null && this.#layout && letters > 0) {
+    } else {
+      // What the file itself says of the page's parts goes before what they
+      // look like.
+      const blocks = byTags(words, written.tags, {
+        ...size,
+        first: page === 0,
+        furniture: await this.#furniture(page),
+      })
+      if (blocks !== null) {
+        return this.#keep(page, {
+          version: VERSION,
+          width: size.width,
+          height: size.height,
+          blocks,
+          source,
+          by: "tags",
+        })
+      }
+    }
+    if (source === "text" && vision !== null && this.#layout && letters > 0) {
       regions = await vision
         .regions(await this.pdf.picture(page, LAYOUT_SIDE))
         .catch(() => null)
@@ -353,7 +376,7 @@ export class PdfDocument {
       regions === null && source === "text"
         ? await this.#furniture(page)
         : new Set<string>()
-    const analysis: PageAnalysis = {
+    return this.#keep(page, {
       version: VERSION,
       width: size.width,
       height: size.height,
@@ -370,6 +393,16 @@ export class PdfDocument {
       ),
       source,
       by: regions === null ? "geometry" : "model",
+    })
+  }
+
+  /** Keeps what was made of a page, without what only the making needed. */
+  #keep(page: number, analysis: PageAnalysis): PageAnalysis {
+    for (const { words } of analysis.blocks.flatMap((block) => block.lines)) {
+      for (const word of words) {
+        delete word.font
+        delete (word as Marked).mark
+      }
     }
     if (this.id !== null) {
       void keepPage(this.id, page, analysis).catch(() => undefined)

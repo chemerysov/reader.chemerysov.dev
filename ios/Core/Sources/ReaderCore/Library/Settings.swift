@@ -55,6 +55,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var readBrackets: Bool
     /// Formulas on lines of their own.
     public var readFormulas: Bool
+    /// Charts, by their labels and figures.
+    public var readCharts: Bool
+    /// The running heads and feet of a PDF's pages, and their numbers.
+    public var readRunning: Bool
     /// The words that describe a picture.
     public var readPictures: Bool
 
@@ -65,14 +69,14 @@ public struct Settings: Codable, Equatable, Sendable {
         theme: .system, typeface: .sans, highlightWord: true, highlightSentence: true, follow: true,
         keepTexts: true, askRemove: true, pageLayout: .auto, readCaptions: true, readFootnotes: true,
         readTables: true, readReferences: true, readMarks: true, readBrackets: true,
-        readFormulas: true, readPictures: true)
+        readFormulas: true, readCharts: true, readRunning: true, readPictures: true)
 
     public init(
         voice: VoiceRef, voices: [Language: VoiceRef], language: Language?, theme: Theme,
         typeface: Typeface, highlightWord: Bool, highlightSentence: Bool, follow: Bool,
         keepTexts: Bool, askRemove: Bool, pageLayout: PageLayout, readCaptions: Bool, readFootnotes: Bool,
         readTables: Bool, readReferences: Bool, readMarks: Bool, readBrackets: Bool,
-        readFormulas: Bool, readPictures: Bool
+        readFormulas: Bool, readCharts: Bool, readRunning: Bool, readPictures: Bool
     ) {
         self.voice = voice
         self.voices = voices
@@ -92,6 +96,8 @@ public struct Settings: Codable, Equatable, Sendable {
         self.readMarks = readMarks
         self.readBrackets = readBrackets
         self.readFormulas = readFormulas
+        self.readCharts = readCharts
+        self.readRunning = readRunning
         self.readPictures = readPictures
     }
 
@@ -138,6 +144,8 @@ public struct Settings: Codable, Equatable, Sendable {
         readMarks = told(.readMarks, defaults.readMarks)
         readBrackets = value(.readBrackets, defaults.readBrackets)
         readFormulas = value(.readFormulas, defaults.readFormulas)
+        readCharts = value(.readCharts, defaults.readCharts)
+        readRunning = value(.readRunning, defaults.readRunning)
         readPictures = value(.readPictures, defaults.readPictures)
     }
 

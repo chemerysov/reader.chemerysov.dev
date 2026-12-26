@@ -18,7 +18,7 @@ public struct Printed: Equatable, Sendable {
     // What stands around the text. It is copied only where nothing else is
     // selected, so that a paragraph copied over the end of a page is whole.
     private static let aside: Set<PageKind> = [
-        .asideText, .chart, .footer, .footerImage, .header, .headerImage, .image, .number, .seal, .verticalText,
+        .footer, .footerImage, .header, .headerImage, .number, .seal,
     ]
     private static let margins: Set<PageKind> = [.footer, .footerImage, .header, .headerImage, .number]
     // Blocks whose lines are lines of their own.

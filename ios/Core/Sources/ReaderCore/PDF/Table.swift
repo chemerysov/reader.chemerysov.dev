@@ -27,6 +27,7 @@ extension Layout {
     private static let numbered = Pattern(#"^\d+(?:\.\d+)+\.?(?:\s\d+(?:\.\d+)+\.?)*$"#)
     // The same kinds of column over again, a figure and a text among them.
     private static let repeated = Pattern(#"^((?=.*f)(?=.*t).{2,})\1+$"#)
+    private static let endsClause = Pattern(#"[.!?:;]$"#)
     private static let smallLetter = Pattern(#"^\p{Ll}"#)
 
     private static func text(ofCell cell: [PageLine]) -> String {
@@ -41,6 +42,21 @@ extension Layout {
 
     private static func isHeaded(_ rows: [[[PageLine]]]) -> Bool {
         Tables.isHeaded(rows.map { $0.map(text(ofCell:)) })
+    }
+
+    /// The fonts of a row's words, beyond its first cell.
+    private static func fonts(of row: [[PageLine]]) -> [String] {
+        row.dropFirst().flatMap { $0.flatMap { $0.words.filter { $0.raised != true }.map { $0.font ?? "" } } }
+    }
+
+    /// Whether the first row alone is set in a font of its own, beyond the
+    /// first column, which may be set like it.
+    private static func isSetApart(_ rows: [[[PageLine]]]) -> Bool {
+        guard let first = rows.first, first.count >= 3, rows.count > 1 else { return false }
+        let names = Set(fonts(of: first))
+        guard names.count == 1, let name = names.first, !name.isEmpty else { return false }
+        let others = rows.dropFirst().flatMap(fonts(of:))
+        return Double(others.filter { $0 == name }.count) < Double(others.count) * 0.2
     }
 
     private static func filled(_ row: [[PageLine]]) -> Int {
@@ -102,13 +118,25 @@ extension Layout {
                 if seen.insert(column).inserted { rights[column].append(word.x + word.w) }
             }
         }
-        func kept(_ edges: [Double], _ edge: Double) -> Bool {
-            Double(edges.filter { abs($0 - edge) <= size * 0.3 }.count) >= Double(edges.count) * 0.7
+        // Most of a column's words keep to one edge; a name over the next
+        // column may reach in from beside it. Figures of one width keep to
+        // both, and are told by the edge they keep to more closely.
+        func stray(_ edges: [Double]) -> (most: Double, all: Double)? {
+            let edge = median(edges)
+            let strays = edges.map { abs($0 - edge) }
+            return Double(strays.filter { $0 <= size * 0.3 }.count) >= Double(edges.count) * 0.7
+                ? (ranked(strays, 0.7), strays.max() ?? -.infinity) : nil
         }
-        let toLeft = lefts.map { kept($0, $0.min() ?? .infinity) }
-        let toRight = rights.enumerated().map { column, edges in
-            kept(edges, edges.max() ?? -.infinity) && !toLeft[column]
+        enum Side { case left, right }
+        let sides = zip(lefts, rights).map { lefts, rights -> Side? in
+            guard let left = stray(lefts) else { return stray(rights) == nil ? nil : .right }
+            guard let right = stray(rights) else { return .left }
+            let most = left.most - right.most
+            let nearer = abs(most) > size * 0.02 ? most : left.all - right.all
+            return nearer > 0 ? .right : .left
         }
+        let toLeft = sides.map { $0 == .left }
+        let toRight = sides.map { $0 == .right }
         return gutters.enumerated().map { index, gutter in
             if toRight[index + 1], !toLeft[index] { return gutter.from }
             if toLeft[index], !toRight[index + 1] { return gutter.to }
@@ -123,8 +151,24 @@ extension Layout {
     private static func rows(
         of lines: [PageLine], _ column: (PageWord) -> Int, _ columns: Int, _ size: Double
     ) -> (rows: [[PageLine]], spaced: Bool) {
-        let gaps = zip(lines.dropFirst(), lines).map { $0.y - ($1.y + $1.h) }
-        let least = max(0, gaps.min() ?? .infinity)
+        // The white over each line but the first, free in every column.
+        var bottom = lines[0].y + lines[0].h
+        let gaps = lines.dropFirst().map { line -> Double in
+            let gap = line.y - bottom
+            bottom = max(bottom, line.y + line.h)
+            return gap
+        }
+        // Between the lines of a cell. Lines of two columns that do not stand
+        // side by side leave less white than either column has, so each is
+        // asked.
+        let inCells = (0..<columns).map { at -> Double in
+            let own = Layout.lines(of: lines.flatMap(\.words).filter { column($0) == at })
+            return own.count < 2 ? .infinity : leading(own)
+        }
+        let closest = inCells.min() ?? .infinity
+        // Not of a column of short cells, whose white is that between rows.
+        let inCell = inCells.filter { $0 <= max(closest * 2.5, size * 0.6) }.max() ?? 0
+        let least = max(0, gaps.min() ?? .infinity, inCell)
         let deep = least + max(size * 0.3, least * 0.6)
         let spaced = gaps.contains { $0 > deep }
         func within(_ line: PageLine) -> Set<Int> { Set(line.words.map(column)) }
@@ -207,6 +251,23 @@ extension Layout {
         }
         let words = cells.reduce(0) { $0 + count($1) }
         if rows.count < 3 || Double(words) / Double(cells.count) > 6 { return false }
+        // Lines that go on from one to the next down a column are running
+        // text, as on cards set side by side.
+        var followed = 0
+        var carried = 0
+        for column in 0..<columns {
+            for row in rows.indices.dropFirst() {
+                let above = cell(rows[row - 1], column)
+                let cell = cell(rows[row], column)
+                if count(above) >= 2, count(cell) > 0 {
+                    followed += 1
+                    if smallLetter.test(text(ofCell: cell)), !endsClause.test(text(ofCell: above)) {
+                        carried += 1
+                    }
+                }
+            }
+        }
+        if carried >= 3, Double(carried) > Double(followed) * 0.35 { return false }
         // Columns of running text fill their width line after line; the
         // cells of a table do not.
         var flush = 0
@@ -289,7 +350,7 @@ extension Layout {
             }
             if cells.count < 2 || (!sure && !looksLikeOne(cells, columns, spaced)) { return nil }
             return FoundTable(
-                table: PageTable(rows: cells, header: isHeaded(cells)), from: from, to: to, gutters: found)
+                table: PageTable(rows: cells, header: isHeaded(cells) || isSetApart(cells)), from: from, to: to, gutters: found)
         }
         return nil
     }

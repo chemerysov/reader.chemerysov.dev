@@ -8,7 +8,7 @@ import "./polyfills"
 
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist"
 
-import type { Word } from "./types"
+import type { Marked, Tag } from "./tags"
 import { givenTitle } from "./title"
 import { type Measure, type TextRun, wordsOf } from "./words"
 
@@ -30,7 +30,13 @@ export type OutlineEntry = {
 
 export type Rendering = { done: Promise<void>; cancel: () => void }
 
-export type Written = { words: Word[]; size: PageSize; picture: boolean }
+export type Written = {
+  words: Marked[]
+  size: PageSize
+  picture: boolean
+  /** The page's structure, where the file carries one. */
+  tags: Tag | null
+}
 
 export type Pdf = {
   /** How many pages it has. */
@@ -164,6 +170,24 @@ async function isPicture(proxy: PDFPageProxy): Promise<boolean> {
   return false
 }
 
+type StructTree = Awaited<ReturnType<PDFPageProxy["getStructTree"]>>
+
+/** A page's structure, its marks numbered by `numberOf`. */
+function tagOf(node: StructTree, numberOf: (id: string) => number): Tag {
+  return {
+    role: node.role,
+    ...("alt" in node && typeof node.alt === "string" && { alt: node.alt }),
+    ...(node.colSpan !== undefined && { span: node.colSpan }),
+    children: node.children.flatMap((child): (Tag | number)[] =>
+      "children" in child
+        ? [tagOf(child, numberOf)]
+        : child.type === "content" && child.id !== undefined
+          ? [numberOf(child.id)]
+          : []
+    ),
+  }
+}
+
 /** What PDF.js names a page of the file by. */
 const isReference = (value: unknown): value is { num: number; gen: number } =>
   typeof value === "object" &&
@@ -273,15 +297,40 @@ export async function openPdf(file: Blob): Promise<Pdf> {
     async words(index) {
       const proxy = await page(index)
       const viewport = proxy.getViewport({ scale: 1 })
-      const content = await proxy.getTextContent()
-      const runs = content.items.filter(
-        (item): item is typeof item & TextRun => "str" in item
-      )
+      const [content, structure] = await Promise.all([
+        proxy.getTextContent({ includeMarkedContent: true }),
+        // A file whose structure is broken is read without it.
+        proxy.getStructTree().catch(() => null),
+      ])
+      const marks = new Map<string, number>()
+      const numberOf = (id: string) => {
+        const known = marks.get(id) ?? marks.size
+        marks.set(id, known)
+        return known
+      }
+      const runs: TextRun[] = []
+      // The marks a run is under, the innermost last; one may have no name.
+      const under: (string | undefined)[] = []
+      for (const item of content.items) {
+        if ("str" in item) {
+          const mark = under.findLast((id) => id !== undefined)
+          runs.push({
+            ...item,
+            ...(mark !== undefined && { mark: numberOf(mark) }),
+          })
+        } else if (item.type === "endMarkedContent") {
+          under.pop()
+        } else {
+          under.push(item.id)
+        }
+      }
       const words = wordsOf(runs, content.styles, viewport.transform, measure)
       const letters = words.reduce((sum, word) => sum + word.text.length, 0)
       return {
         words,
         size: { width: viewport.width, height: viewport.height },
+        // PDF.js gives an empty one for a file that has none.
+        tags: structure == null ? null : tagOf(structure, numberOf),
         // Looked for only where the page has little text of its own.
         picture: letters < SPARSE && (await isPicture(proxy)),
       }

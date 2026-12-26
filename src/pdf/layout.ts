@@ -2,7 +2,7 @@
 // regions the layout model found, or else by geometry alone, which tells
 // columns from the white space that runs down between them.
 
-import { chartsIn } from "./charts"
+import { chartOf, chartsIn } from "./charts"
 import {
   boxOf,
   freeOf,
@@ -18,7 +18,11 @@ import type { Block, Kind, Line, Region, Table, Word } from "./types"
 
 type Leaf = { rows: Line[]; table: Table | null }
 
-const sizeOf = (row: Line) => median(row.words.map((word) => word.size))
+/** The size of a line's letters, the marks raised above them aside. */
+const sizeOf = (row: Line) => {
+  const words = row.words.filter((word) => word.raised !== true)
+  return median((words.length > 0 ? words : row.words).map((word) => word.size))
+}
 
 /**
  * The tables among the rows, each with the rows it is made of. A table is
@@ -201,7 +205,7 @@ const NUMBER =
 const CAPTION = /^(?:fig(?:ure)?|table|chart|exhibit|plate)\.?\s+\d+[.:\s]/i
 const FOOTNOTE_START = /^(?:\d{1,3}|[*†‡§¶])\S*/
 
-type Page = {
+export type Page = {
   width: number
   height: number
   /** The first page of its document. */
@@ -211,7 +215,7 @@ type Page = {
 }
 
 /** What a block found by geometry is, from where it is and how it looks. */
-function kindOf(lines: readonly Line[], page: Page, body: number): Kind {
+export function kindOf(lines: readonly Line[], page: Page, body: number): Kind {
   const box = boxOf(lines)
   const text = textOf(lines)
   const size = median(lines.flatMap((line) => line.words.map((w) => w.size)))
@@ -246,22 +250,33 @@ function kindOf(lines: readonly Line[], page: Page, body: number): Kind {
   return "text"
 }
 
-/** The paragraphs of a stretch of rows: cut where they stand apart, or where
- * the size of the letters changes. */
+/** Whether a line opens with the raised mark of a note. */
+const opensNote = (row: Line | undefined) =>
+  row?.words[0]?.raised === true && row.words.length > 1
+
+/** The paragraphs of a stretch of rows: cut where they stand apart, where the
+ * size of the letters changes, and between one note and the next. */
 function paragraphsOf(rows: readonly Line[]): Line[][] {
   const usual = leading(rows)
+  const common = median(rows.map(sizeOf))
   const paragraphs: Line[][] = []
   let current: Line[] = []
   rows.forEach((row, i) => {
     const before = rows[i - 1]
     if (before !== undefined) {
-      const size = median(row.words.map((word) => word.size))
-      const sizeBefore = median(before.words.map((word) => word.size))
+      const size = sizeOf(row)
+      const sizeBefore = sizeOf(before)
       const gap = row.y - (before.y + before.h)
+      // A title over smaller text has more white between its own lines.
+      const title =
+        size > common * 1.15 &&
+        Math.abs(size - sizeBefore) < size * 0.03 &&
+        gap < size * 0.5
       if (
-        gap > Math.max(usual * 1.5, usual + size * 0.35) ||
+        (!title && gap > Math.max(usual * 1.5, usual + size * 0.35)) ||
         // Lines this far apart are never one paragraph, however few.
         (rows.length < 4 && gap > size * 1.5) ||
+        (opensNote(row) && opensNote(current[0])) ||
         Math.abs(size - sizeBefore) > Math.max(size, sizeBefore) * 0.12
       ) {
         paragraphs.push(current)
@@ -276,7 +291,7 @@ function paragraphsOf(rows: readonly Line[]): Line[][] {
   return paragraphs
 }
 
-function byGeometry(all: readonly Word[], page: Page): Block[] {
+export function byGeometry(all: readonly Word[], page: Page): Block[] {
   const body = bodySize(all)
   const blocks: Block[] = []
   // The labels of a chart are no part of the text around it.
@@ -284,7 +299,13 @@ function byGeometry(all: readonly Word[], page: Page): Block[] {
   const charted = new Set<Word>()
   for (const chart of chartsIn(every, body)) {
     const rows = chart.map((index) => every[index]!)
-    blocks.push({ ...boxOf(rows), kind: "chart", lines: rows })
+    const table = chartOf(rows)
+    blocks.push({
+      ...boxOf(rows),
+      kind: "chart",
+      lines: rows,
+      ...(table !== null && { table }),
+    })
     for (const row of rows) {
       for (const word of row.words) {
         charted.add(word)
@@ -327,9 +348,12 @@ function byGeometry(all: readonly Word[], page: Page): Block[] {
 const INLINE = new Set<Kind>(["inline_formula"])
 // How far outside a region a word's middle may be and still belong to it.
 const SLACK = 2
-// Words left over by the model are read when there are this many of them
-// together, as a paragraph it missed is.
-const MISSED_WORDS = 12
+// A word this near to one of a region's, in shares of its size, is on the
+// same line as it.
+const BESIDE = 0.8
+// How a note opens that the model took for the foot of the page.
+const NOTE_MARK = /^(?:\d{1,2}|[*†‡§¶]{1,3})$/
+const MARGINS = new Set<Kind>(["footer", "number"])
 
 /**
  * What stands above or below the rows of a table within its region, such as
@@ -337,6 +361,65 @@ const MISSED_WORDS = 12
  */
 const outside = (lines: Line[]): Block[] =>
   lines.length === 0 ? [] : [{ ...boxOf(lines), kind: "table", lines }]
+
+/**
+ * Puts blocks that were missed among the others: each after the one above
+ * it, what stands over them all before them, and the foot of the page last.
+ */
+export function placed(
+  blocks: readonly Block[],
+  missed: readonly Block[],
+  page: Page
+): Block[] {
+  const all = [...blocks]
+  for (const block of missed) {
+    if (MARGINS.has(block.kind) && block.y > page.height / 2) {
+      all.push(block)
+      continue
+    }
+    let after = -1
+    all.forEach((each, index) => {
+      const overlaps =
+        Math.min(each.x + each.w, block.x + block.w) -
+          Math.max(each.x, block.x) >
+        0
+      if (overlaps && each.y + each.h / 2 <= block.y) {
+        after = index
+      }
+    })
+    all.splice(after + 1, 0, block)
+  }
+  return all
+}
+
+/** Gives the words just outside a region, on one of its lines, to it. */
+function takeIn(left: Word[], inside: Word[][]): Word[] {
+  let rest = left
+  // One word may bring in the next.
+  for (let pass = 0; pass < 12 && rest.length > 0; pass++) {
+    const still = rest.filter((word) => {
+      const middle = word.y + word.h / 2
+      const home = inside.find((words) =>
+        words.some(
+          (other) =>
+            Math.abs(other.y + other.h / 2 - middle) < word.size * 0.35 &&
+            Math.max(
+              other.x - (word.x + word.w),
+              word.x - (other.x + other.w)
+            ) <
+              word.size * BESIDE
+        )
+      )
+      home?.push(word)
+      return home === undefined
+    })
+    if (still.length === rest.length) {
+      break
+    }
+    rest = still
+  }
+  return rest
+}
 
 function byRegions(
   words: readonly Word[],
@@ -368,37 +451,51 @@ function byRegions(
       inside[best]!.push(word)
     }
   }
+  const missed = takeIn(left, inside)
   const blocks: Block[] = held.flatMap((region, index): Block[] => {
     const lines = linesOf(inside[index]!)
     const { x, y, w, h } = region
-    const found = region.kind === "table" ? tableOf(lines, true) : null
-    if (found === null) {
+    if (region.kind === "table") {
+      const found = tableOf(lines, true)
+      if (found !== null) {
+        return outside(lines.slice(0, found.from)).concat(
+          { x, y, w, h, kind: "table", lines, table: found.table },
+          outside(lines.slice(found.to))
+        )
+      }
+    }
+    if (region.kind === "chart") {
+      const table = chartOf(lines)
+      return [
+        { x, y, w, h, kind: "chart", lines, ...(table !== null && { table }) },
+      ]
+    }
+    const [first] = lines
+    const isNote =
+      region.kind === "footnote" ||
+      (region.kind === "footer" &&
+        first !== undefined &&
+        first.words.length > 3 &&
+        NOTE_MARK.test(first.words[0]!.text))
+    if (!isNote) {
       return [{ x, y, w, h, kind: region.kind, lines }]
     }
-    return outside(lines.slice(0, found.from)).concat(
-      { x, y, w, h, kind: "table", lines, table: found.table },
-      outside(lines.slice(found.to))
-    )
-  })
-  // A stretch of text the model missed goes after the block above it.
-  for (const missed of byGeometry(left, page)) {
-    const count = missed.lines.reduce((sum, line) => sum + line.words.length, 0)
-    if (missed.kind !== "text" || count < MISSED_WORDS) {
-      continue
-    }
-    let after = -1
-    blocks.forEach((block, index) => {
-      const overlaps =
-        Math.min(block.x + block.w, missed.x + missed.w) -
-          Math.max(block.x, missed.x) >
-        0
-      if (overlaps && block.y + block.h / 2 <= missed.y) {
-        after = index
+    // Each note by itself.
+    const notes: Line[][] = []
+    for (const line of lines) {
+      if (notes.length === 0 || (opensNote(line) && opensNote(lines[0]))) {
+        notes.push([line])
+      } else {
+        notes.at(-1)!.push(line)
       }
+    }
+    return notes.map((note) => {
+      const box = boxOf(note)
+      return { ...box, kind: "footnote", lines: note }
     })
-    blocks.splice(after + 1, 0, missed)
-  }
-  return blocks
+  })
+  // Nothing of a page is lost: what the model missed is told by geometry.
+  return placed(blocks, byGeometry(missed, page), page)
 }
 
 /**

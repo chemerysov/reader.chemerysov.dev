@@ -193,7 +193,7 @@ const READS: [
   key: Extract<keyof Settings, `read${string}`>,
   label: string,
   info: string | null,
-  only: "page" | null,
+  only: "app" | "page" | null,
 ][] = [
   [
     "readAround",
@@ -223,6 +223,12 @@ const READS: [
     null,
   ],
   ["readTables", "Tables", null, null],
+  [
+    "readCharts",
+    "Charts",
+    "The labels of a chart with their figures, in a PDF or a web page.",
+    null,
+  ],
   ["readFormulas", "Formulas", "In a PDF or a web page.", null],
   [
     "readCaptions",
@@ -231,6 +237,12 @@ const READS: [
     null,
   ],
   ["readPictures", "Descriptions of pictures", null, null],
+  [
+    "readRunning",
+    "Page headers and footers",
+    "What stands at the top and the bottom of every page of a PDF, and the page numbers.",
+    "app",
+  ],
 ]
 
 /** What of a text is read, or of a web page. */
@@ -238,17 +250,17 @@ export function ReadsSection({ page = false }: { page?: boolean }) {
   const chosen = useSettings()
   return (
     <Section title="What is read">
-      {READS.filter(([, , , only]) => only === null || page).map(
-        ([key, label, info]) => (
-          <Toggle
-            key={key}
-            label={label}
-            {...(info !== null && { info })}
-            checked={chosen[key]}
-            onChange={(read) => set({ [key]: read })}
-          />
-        )
-      )}
+      {READS.filter(
+        ([, , , only]) => only === null || only === (page ? "page" : "app")
+      ).map(([key, label, info]) => (
+        <Toggle
+          key={key}
+          label={label}
+          {...(info !== null && { info })}
+          checked={chosen[key]}
+          onChange={(read) => set({ [key]: read })}
+        />
+      ))}
     </Section>
   )
 }

@@ -2,12 +2,15 @@
 // tests of the layout here and of its port in the iOS app
 // (`ios/tools/export.mjs` writes what this code makes of each).
 
+import type { Marked, Tag } from "./tags"
 import type { Region, Word } from "./types"
 
 export type Case = {
   name: string
-  words: Word[]
+  words: Marked[]
   regions: Region[] | null
+  /** The structure its file carries, if it has one. */
+  tags?: Tag
 }
 
 /** Words set as a line of text from `x`, each letter half its size wide. */
@@ -209,7 +212,152 @@ const RAISED: Word[] = [
   { text: "2", x: 134.8, y: 175.8, w: 6, h: 15.75, size: 15 },
 ]
 
+/** Words under a mark, and parts of a page's structure over marks. */
+const under = (mark: number, words: Word[]): Marked[] =>
+  words.map((word) => Object.assign(word, { mark }))
+const tag = (role: string, ...children: (Tag | number)[]): Tag => ({
+  role,
+  children,
+})
+
+// A slide as a browser prints it, the parts of which its file names: cards
+// side by side, a chart of bars, a table with an empty corner, notes, and
+// the foot of the page. Its number is in no part.
+const BARS_OF: [string, string, string][] = [
+  ["Home market", "+25%", "+6%"],
+  ["30 other markets", "+18%", "+7%"],
+]
+const SLIDE: Marked[] = [
+  ...under(1, line("Start in the home market", 40, 60, 20)),
+  ...under(2, line("First", 40, 100, 12)),
+  ...under(
+    3,
+    paragraph(["The price of a building-", "set is the same."], 40, 118)
+  ),
+  ...under(4, line("Then", 320, 100, 12)),
+  ...under(
+    5,
+    paragraph(["Building sets go abroad in", "large orders."], 320, 118)
+  ),
+  ...BARS_OF.flatMap(([name, sets, toys], row) => [
+    ...under(10 + row * 3, line(name, 40, 180 + row * 40)),
+    ...under(11 + row * 3, line(sets, 200, 180 + row * 40)),
+    ...under(12 + row * 3, line(toys, 170, 194 + row * 40)),
+  ]),
+  ...under(21, line("By hand", 200, 300)),
+  ...under(22, line("By a factory", 400, 300)),
+  ...under(23, line("Packing", 40, 318)),
+  ...under(24, line("First 500 sets", 200, 318)),
+  ...under(25, line("From 5,000 sets", 400, 318)),
+  ...under(30, line("1", 40, 700, 6)),
+  ...under(31, line("A note on prices.", 46, 702, 8)),
+  ...under(32, line("A made-up slide, 26 December 2026", 40, 770, 8)),
+  ...line("9", 550, 770, 8),
+]
+const SLIDE_TAGS = tag(
+  "Document",
+  tag(
+    "NonStruct",
+    tag("H2", tag("NonStruct", 1)),
+    tag("H3", 2),
+    tag("P", 3),
+    tag("H3", 4),
+    tag("P", 5),
+    ...BARS_OF.flatMap((_, row) =>
+      [10, 11, 12].map((mark) => tag("P", tag("Span", mark + row * 3)))
+    ),
+    tag(
+      "Table",
+      tag("TR", tag("TH"), tag("TH", 21), tag("TH", 22)),
+      tag("TBody", tag("TR", tag("TD", 23), tag("TD", 24), tag("TD", 25)))
+    ),
+    { role: "Figure", alt: "A box of bricks", children: [] },
+    tag("P", tag("Span", 30), 31),
+    tag("NonStruct", tag("P", 32))
+  )
+)
+
+// The act and what it says, each row's cells wrapped by themselves, so that
+// their lines do not stand side by side.
+const LAWS: Word[] = [
+  ...paragraph(["Safety Act, section 5"], 40, 100, 9),
+  ...paragraph(["Every product sold must be", "safe, toy or not."], 40, 113, 8),
+  ...paragraph(
+    ["No producer shall sell a product unless it is safe."],
+    220,
+    101
+  ),
+  ...paragraph(["Safety Act, section 9"], 40, 160, 9),
+  ...paragraph(["Its maker keeps an analysis."], 40, 173, 8),
+  ...paragraph(
+    [
+      "Before a product is sold, its maker carries out an",
+      "analysis of its risks and draws up the documents that",
+      "describe the product and what matters for its safety.",
+    ],
+    220,
+    161
+  ),
+]
+
 export const CASES: Case[] = [
+  {
+    name: "a slide by the structure its file carries",
+    words: SLIDE,
+    regions: null,
+    tags: SLIDE_TAGS,
+  },
+  {
+    name: "a table of acts and what they say",
+    words: LAWS,
+    regions: [{ kind: "table", x: 35, y: 95, w: 480, h: 110 }],
+  },
+  {
+    name: "cards side by side",
+    words: [
+      [
+        "We sell in the home",
+        "market first, where",
+        "the team lives and",
+        "knows the shops.",
+      ],
+      [
+        "Then come the places",
+        "that share a language",
+        "with the first, so",
+        "nothing is translated.",
+      ],
+      [
+        "The union comes last,",
+        "one language after",
+        "another, since it asks",
+        "for a firm there.",
+      ],
+    ].flatMap((card, column) => paragraph(card, 40 + column * 180, 200)),
+    regions: null,
+  },
+  {
+    name: "a chart, a note and the foot of a page, and words left out by the model",
+    words: [
+      ...line("Italy", 60, 100),
+      ...line("535 million", 300, 100),
+      ...line("Spain", 60, 120),
+      ...line("513 million", 280, 120),
+      ...paragraph(
+        ["The figures are of nights that people spent in any", "place"],
+        60,
+        180
+      ),
+      ...line("1", 60, 700, 6),
+      ...line("Counted by the office of statistics.", 66, 702, 8),
+      ...line("Nights, 2025", 60, 770, 8),
+    ],
+    regions: [
+      { kind: "chart", x: 55, y: 95, w: 320, h: 40 },
+      { kind: "text", x: 55, y: 176, w: 220, h: 30 },
+      { kind: "footer", x: 55, y: 696, w: 300, h: 16 },
+    ],
+  },
   {
     name: "a raised figure that points to a source",
     words: RAISED,

@@ -125,7 +125,7 @@ export function SettingsPage({
         <Section title="PDFs">
           <Row
             label="Page layout"
-            info="The layout model tells columns, tables, figures and footnotes apart, and is a download of 137 MB. Geometry goes by the white space between columns alone, and is what a phone uses unless told otherwise."
+            info="Many PDFs say themselves what their parts are, and are read by that. For the others, the layout model tells columns, tables, figures and footnotes apart, and is a download of 137 MB. Geometry goes by the white space between columns alone, and is what a phone uses unless told otherwise."
           >
             <Choice
               label="Page layout"

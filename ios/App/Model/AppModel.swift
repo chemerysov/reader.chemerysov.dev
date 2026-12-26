@@ -203,7 +203,8 @@ final class AppModel {
     private func readsOf(_ chosen: Settings) -> Reads {
         Reads(
             captions: chosen.readCaptions, footnotes: chosen.readFootnotes, tables: chosen.readTables,
-            references: chosen.readReferences, formulas: chosen.readFormulas, marks: chosen.readMarks)
+            references: chosen.readReferences, formulas: chosen.readFormulas,
+            charts: chosen.readCharts, pictures: chosen.readPictures, running: chosen.readRunning, marks: chosen.readMarks)
     }
 
     func refresh() async {

@@ -11,6 +11,9 @@ const READS = {
   tables: true,
   references: false,
   formulas: false,
+  charts: false,
+  pictures: false,
+  running: false,
   marks: false,
 }
 

@@ -40,6 +40,7 @@ const SHOWN: Shown = {
   readAround: true,
   readButtons: true,
   readCaptions: true,
+  readCharts: true,
   readFootnotes: true,
   readFormulas: true,
   readHidden: true,

@@ -17,8 +17,10 @@ import {
   freeOf,
   guttersOf,
   type Interval,
+  leading,
   linesOf,
   median,
+  ranked,
 } from "./lines"
 import type { Line, Table, Word } from "./types"
 
@@ -41,6 +43,37 @@ const isFigure = (cell: readonly Line[]) => holdsFigure(textOf(cell))
 
 const isHeaded = (rows: readonly Line[][][]) =>
   namesColumns(rows.map((row) => row.map(textOf)))
+
+/** The fonts of a row's words, beyond its first cell. */
+const fontsOf = (row: readonly Line[][]) =>
+  row
+    .slice(1)
+    .flatMap((cell) =>
+      cell.flatMap((line) =>
+        line.words.flatMap((word) =>
+          word.raised === true ? [] : [word.font ?? ""]
+        )
+      )
+    )
+
+/**
+ * Whether the first row alone is set in a font of its own, beyond the first
+ * column, which may be set like it.
+ */
+function isSetApart(rows: readonly Line[][][]): boolean {
+  const [first, ...rest] = rows
+  if (first === undefined || first.length < 3 || rest.length === 0) {
+    return false
+  }
+  const names = new Set(fontsOf(first))
+  const [name = ""] = names
+  const others = rest.flatMap(fontsOf)
+  return (
+    names.size === 1 &&
+    name !== "" &&
+    others.filter((font) => font === name).length < others.length * 0.2
+  )
+}
 
 const filledIn = (row: readonly Line[][]) =>
   row.reduce((count, cell) => count + (cell.length > 0 ? 1 : 0), 0)
@@ -122,13 +155,29 @@ function boundsOf(
       }
     }
   }
-  const kept = (edges: number[], edge: number) =>
-    edges.filter((each) => Math.abs(each - edge) <= size * 0.3).length >=
-    edges.length * 0.7
-  const toLeft = lefts.map((edges) => kept(edges, Math.min(...edges)))
-  const toRight = rights.map(
-    (edges, column) => kept(edges, Math.max(...edges)) && !toLeft[column]!
-  )
+  // Most of a column's words keep to one edge; a name over the next column may
+  // reach in from beside it. Figures of one width keep to both, and are told
+  // by the edge they keep to more closely.
+  const strayOf = (edges: number[]): [most: number, all: number] | null => {
+    const edge = median(edges)
+    const strays = edges.map((each) => Math.abs(each - edge))
+    return strays.filter((stray) => stray <= size * 0.3).length >=
+      edges.length * 0.7
+      ? [ranked(strays, 0.7), Math.max(...strays)]
+      : null
+  }
+  const sides = lefts.map((edges, column) => {
+    const left = strayOf(edges)
+    const right = strayOf(rights[column]!)
+    if (left === null || right === null) {
+      return left !== null ? "left" : right !== null ? "right" : null
+    }
+    const most = left[0] - right[0]
+    const nearer = Math.abs(most) > size * 0.02 ? most : left[1] - right[1]
+    return nearer > 0 ? "right" : "left"
+  })
+  const toLeft = sides.map((side) => side === "left")
+  const toRight = sides.map((side) => side === "right")
   return gutters.map(([from, to], index) =>
     toRight[index + 1]! && !toLeft[index]!
       ? from
@@ -150,10 +199,30 @@ function rowsOf(
   columns: number,
   size: number
 ): { rows: Line[][]; spaced: boolean } {
-  const gaps = lines
-    .slice(1)
-    .map((line, i) => line.y - (lines[i]!.y + lines[i]!.h))
-  const least = Math.max(0, Math.min(...gaps))
+  // The white over each line but the first, free in every column.
+  let bottom = lines[0]!.y + lines[0]!.h
+  const gaps = lines.slice(1).map((line) => {
+    const gap = line.y - bottom
+    bottom = Math.max(bottom, line.y + line.h)
+    return gap
+  })
+  // Between the lines of a cell. Lines of two columns that do not stand side
+  // by side leave less white than either column has, so each is asked.
+  const inCells = Array.from({ length: columns }, (_, column) => {
+    const own = linesOf(
+      lines
+        .flatMap((line) => line.words)
+        .filter((word) => columnOf(word) === column)
+    )
+    return own.length < 2 ? Infinity : leading(own)
+  })
+  const closest = Math.min(...inCells)
+  const least = Math.max(
+    0,
+    Math.min(...gaps),
+    // Not of a column of short cells, whose white is that between rows.
+    ...inCells.filter((gap) => gap <= Math.max(closest * 2.5, size * 0.6))
+  )
   const deep = least + Math.max(size * 0.3, least * 0.6)
   const spaced = gaps.some((gap) => gap > deep)
   const within = (line: Line) => new Set(line.words.map(columnOf))
@@ -263,6 +332,25 @@ function looksLikeOne(
   }
   const words = cells.reduce((sum, cell) => sum + countOf(cell), 0)
   if (rows.length < 3 || words / cells.length > 6) {
+    return false
+  }
+  // Lines that go on from one to the next down a column are running text, as
+  // on cards set side by side.
+  let followed = 0
+  let carried = 0
+  for (let column = 0; column < columns; column++) {
+    for (let row = 1; row < rows.length; row++) {
+      const [above, cell] = [rows[row - 1]![column]!, rows[row]![column]!]
+      if (countOf(above) >= 2 && countOf(cell) > 0) {
+        followed++
+        carried +=
+          /^\p{Ll}/u.test(textOf(cell)) && !/[.!?:;]$/.test(textOf(above))
+            ? 1
+            : 0
+      }
+    }
+  }
+  if (carried >= 3 && carried > followed * 0.35) {
     return false
   }
   // Columns of running text fill their width line after line; the cells of
@@ -384,7 +472,7 @@ export function tableOf(
       return null
     }
     return {
-      table: { rows: cells, header: isHeaded(cells) },
+      table: { rows: cells, header: isHeaded(cells) || isSetApart(cells) },
       from,
       to,
       gutters,

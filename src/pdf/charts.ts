@@ -1,9 +1,10 @@
 // The charts of a page, told without the layout model by the figures along
 // their axes: a row or a column of figures that rise by the same step and
-// stand the same distance apart, with labels around it that are no table.
+// stand the same distance apart, with labels around it that are no table. And
+// what is read of a chart: each label with the figures beside it.
 
-import { median } from "./lines"
-import type { Line, Word } from "./types"
+import { boxOf, median } from "./lines"
+import type { Block, Line, Table, Word } from "./types"
 
 // Labels of a chart stand at least this share of their size apart.
 const APART = 1
@@ -208,4 +209,123 @@ export function chartsIn(lines: readonly Line[], body: number): number[][] {
     }
   }
   return charts
+}
+
+// What a chart says of a label: +25%, £19, a third of the price.
+const VALUE = /^[^\p{L}\d]{0,3}\d/u
+// A label has at most this many words.
+const LABEL_WORDS = 8
+
+const wordsIn = (lines: readonly Line[]) => lines.flatMap((line) => line.words)
+
+const textIn = (lines: readonly Line[]) =>
+  wordsIn(lines)
+    .map((word) => word.text)
+    .join(" ")
+
+/** Whether a stretch of words is a figure, and what is said of it. */
+export const isValue = (lines: readonly Line[]) => VALUE.test(textIn(lines))
+
+/** Whether a line is the scale of an axis, which says nothing by itself. */
+function isScale(line: Line): boolean {
+  const amounts = line.words.map((word) => amountOf(word.text))
+  return (
+    amounts.length >= TICKS &&
+    amounts.every((each) => each !== null) &&
+    runFrom(amounts, line.words.map(middle), 0) === amounts.length
+  )
+}
+
+/**
+ * What is read of the lines of a chart, a row for each label with the
+ * figures beside it and under it, or null when there is nothing to read.
+ */
+export function chartOf(lines: readonly Line[]): Table | null {
+  const rows: Line[][][] = []
+  for (const line of lines) {
+    if (isScale(line)) {
+      continue
+    }
+    const cells = labelsOf(line).map((words): Line[] => [
+      { ...boxOf(words), words },
+    ])
+    const last = rows.at(-1)
+    if (
+      last !== undefined &&
+      last.length > 1 &&
+      cells.length === 1 &&
+      isValue(cells[0]!)
+    ) {
+      // A second figure for the label above it.
+      last.push(cells[0]!)
+    } else {
+      rows.push(cells)
+    }
+  }
+  return rows.length === 0 ? null : { rows, header: false }
+}
+
+/** A part that may be a label of a chart, or a figure in one. */
+const isShort = (block: Block | undefined): block is Block =>
+  block !== undefined &&
+  ["footnote", "number", "text"].includes(block.kind) &&
+  block.table === undefined &&
+  block.lines.length === 1 &&
+  block.lines[0]!.words.length <= LABEL_WORDS &&
+  !/[.:;]$/.test(textIn(block.lines))
+
+/**
+ * The chart that the parts from `from` on are, told by figures that stand
+ * beside labels, with where it ends, or null when they are none.
+ */
+export function labelledFrom(
+  blocks: readonly Block[],
+  from: number
+): { table: Table; end: number } | null {
+  const rows: Block[][] = []
+  let end = from
+  // The rows up to the last one that has a figure, and where they end.
+  let whole = 0
+  let valued = 0
+  for (let block = blocks[end]; isShort(block); block = blocks[++end]) {
+    const row = rows.at(-1)
+    const [label] = row ?? []
+    if (row === undefined || label === undefined) {
+      if (isValue(block.lines)) {
+        break
+      }
+      rows.push([block])
+      continue
+    }
+    const beside =
+      block.x > label.x + label.w &&
+      block.y < label.y + label.h &&
+      block.y + block.h > label.y
+    const below =
+      row.length > 1 &&
+      block.x > label.x + label.w &&
+      block.y >= label.y &&
+      block.y < label.y + label.h * 2
+    if (!isValue(block.lines) || (!beside && !below)) {
+      // A label, which may open with a figure: 30 other markets.
+      rows.push([block])
+      continue
+    }
+    row.push(block)
+    if (row.length === 2) {
+      valued++
+    }
+    whole = rows.length
+  }
+  if (valued < 2) {
+    return null
+  }
+  const kept = rows.slice(0, whole)
+  return {
+    table: {
+      rows: kept.map((row) => row.map((block) => block.lines)),
+      header: false,
+    },
+    end: from + kept.flat().length,
+  }
 }
