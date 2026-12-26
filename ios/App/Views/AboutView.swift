@@ -7,7 +7,7 @@ import SwiftUI
 struct AboutView: View {
     private let catalog = Catalog.shared
     private static let source = URL(string: "https://github.com/chemerysov/reader.chemerysov.dev")!
-    private static let updated = "24 December 2026"
+    private static let updated = "26 December 2026"
 
     var body: some View {
         List {
@@ -19,7 +19,7 @@ struct AboutView: View {
             }
             part("Who runs it") {
                 Text("Reader is made and run by Andrii Chemerysov, in the United Kingdom.")
-                Link("achemerysov@gmail.com", destination: URL(string: "mailto:achemerysov@gmail.com")!)
+                Link("andrii@chemerysov.dev", destination: URL(string: "mailto:andrii@chemerysov.dev")!)
             }
             part("What stays on your device") {
                 Text(

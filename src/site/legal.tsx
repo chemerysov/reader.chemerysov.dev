@@ -16,7 +16,7 @@ const PAGE_MODELS = [
 import { Site, TextLink } from "./layout"
 import { SOURCE } from "./links"
 
-const UPDATED = "24 December 2026"
+const UPDATED = "26 December 2026"
 
 export function Legal() {
   return (
@@ -35,8 +35,8 @@ export function Legal() {
           <p>
             Reader is made and run by Andrii Chemerysov, in the United Kingdom.
             Questions go to{" "}
-            <TextLink href="mailto:achemerysov@gmail.com">
-              achemerysov@gmail.com
+            <TextLink href="mailto:andrii@chemerysov.dev">
+              andrii@chemerysov.dev
             </TextLink>
             .
           </p>
