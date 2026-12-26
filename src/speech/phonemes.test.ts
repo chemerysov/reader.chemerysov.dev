@@ -50,6 +50,8 @@ describe("runsOf", () => {
   })
 })
 
+const inEnglish = (text: string) => phonemize(text, "en")
+
 const possessives = (mark: string) =>
   `The consumer${mark}s choice, the company${mark}s plan: don${mark}t.`
 
@@ -63,6 +65,39 @@ describe("phonemize", () => {
       )
     ).toBe(
       "həlˈO wˈɜɹld, dˈɑktəɹ smˈɪθ pˈAd twˈɛlv dˈɑləɹz ænd fˈɪfti sˈɛnts ɪn twˈɛnti twˈɛnti fˈɔɹ. hˌW ɑɹ ju tədˈA?"
+    )
+  })
+
+  // eSpeak NG's dictionary runs some of these together, as "thuttit is".
+  it("says small words one by one, as misaki does", async () => {
+    expect(await inEnglish("provided that it is accompanied")).toBe(
+      "pɹəvˈIdəd ðæt ɪt ɪz əkˈʌmpənid"
+    )
+    expect(await inEnglish("that it was, and in which it would have")).toBe(
+      "ðæt ɪt wʌz, ænd ɪn wˌɪʧ ɪt wʊd hˈæv"
+    )
+    expect(await inEnglish("It has been read to me")).toBe(
+      "ɪt hæz bˌɪn ɹˈɛd tə mˌi"
+    )
+    for (const text of [
+      "It does not matter for a moment at a time of the day.",
+      "He could have been there, and she would not have it.",
+      "There is no one in a row with the others on the list.",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- eSpeak NG speaks one language at a time.
+      expect((await inEnglish(text)).split(" "), text).toHaveLength(
+        text.split(" ").length
+      )
+    }
+  })
+
+  it("tells the article from the letter", async () => {
+    expect(await phonemize("with a … work", "en")).toBe("wɪð ə… wˈɜɹk")
+    expect(await phonemize('It is a "fair" deal, a (small) part', "en")).toBe(
+      'ɪt ɪz ə "fˈɛɹ" dˈil, ə (smˈɔl) pˈɑɹt'
+    )
+    expect(await phonemize("Choose option a, or (a) below.", "en")).toContain(
+      "ˈɑpʃən ˈA, ɔɹ (ˈA)"
     )
   })
 

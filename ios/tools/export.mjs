@@ -146,6 +146,7 @@ const TEXTS = [
   ...Object.values(samples.SAMPLES),
   "Dr. Okafor met J. R. R. Tolkien at 3:05 p.m. in the U.S. It cost $12.50, not £1. See https://example.com/a.b?c=d for more. No. 5 is alive, cf. Fig. 2 and pp. 3-7.",
   "In 1998 it cost $12.50 at 3:05. 1,250 people, 5280 feet, 2.5 times; the 1990s, the 2000s and 1905. $5 million! Yeah, etc. and so on.",
+  "It does not infringe provided that it is acknowledged. It has been read, in which it would have been a “fair” deal, a (small) part of the work with a … of it at a time.",
   "He said Слава Україні twice, then «привіт» once. 你好，世界。これは日本語の文です。한국어 문장입니다.",
   'She asked, "Is it ready?" He replied: "Not yet (give it an hour) — maybe two." Then… silence.\n\nA new paragraph begins here.\nAnd a new line follows it; with a clause, another clause, and a third: the end.',
   "مرحبا بالعالم. هذا نص عربي قصير؟ نعم، إنه كذلك.",

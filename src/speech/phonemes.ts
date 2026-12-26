@@ -194,6 +194,8 @@ function english(said: string, british: boolean): string {
       .replace(/(\S)\u0329/g, "ᵊ$1")
       .replaceAll("\u0329", "")
       .replace(/o/g, "ɔ")
+      // The soft "t" of "getting" is one of a word, never of its end.
+      .replace(/ɾ(?= |$)/g, "t")
       .replace(/ɾ/g, "T")
       .replace(/ʔ/g, "t")
       .replaceAll("^", "")
@@ -202,11 +204,10 @@ function english(said: string, british: boolean): string {
       .replace(/ z(?= |$)/g, "z")
       // An "r" that links to the next word, after one already written.
       .replace(/ɹɹ/g, "ɹ")
-      // eSpeak NG runs "in the", "was the" and their like together.
-      .replace(
-        /(^| )(wʌz|wɒz|ɪn|ʌv|ɒv|ɔn|ɒn|fəɹ|fə|fɹʌm|fɹɒm|wɪð|ðæt|ðat)(ð[əɪ])(?= |$)/g,
-        "$1$2 $3"
-      )
+      // Small words that eSpeak NG says weaker than the models were taught.
+      .replace(/(?<=^| )h[əɐ]z(?= |$)/g, british ? "haz" : "hæz")
+      .replace(/(?<=^| )fəɹ(?= |$)/g, british ? "fəɹ" : "fɔɹ")
+      .replace(/(?<=^| )([ˈˌ]?ɪnt)ʊ(?= |$)/g, "$1u")
       .replace(/(^| )ðɪ(?= |$)/g, "$1ði")
       .replace(/ᵻ/g, british ? "ɪ" : "ə")
   )
@@ -316,7 +317,17 @@ export function runsOf(text: string, language: Language): Run[] {
   return runs
 }
 
-async function sounds(run: Run, british: boolean): Promise<string> {
+// "a" before a word in quotes or brackets, or one left out: a "fair" use. By
+// itself, as the end of a stretch, it would be read as the letter.
+const ARTICLE = /(?:^|\s)a\s*$/
+const OPENS = /^(?:\s*(?:…|\.{3})|\s+["“([])/
+
+/** `goesOn` says that what is said goes on after the run without a stop. */
+async function sounds(
+  run: Run,
+  british: boolean,
+  goesOn: boolean
+): Promise<string> {
   if (!/[\p{L}\p{N}]/u.test(run.text)) {
     return ""
   }
@@ -325,10 +336,13 @@ async function sounds(run: Run, british: boolean): Promise<string> {
     run.text,
     inEnglish && british ? "en" : LANGUAGES[run.language].espeak
   )
-  return apply(
+  const written = apply(
     inEnglish ? english(said, british) : other(said, run.language),
     FOLD
   )
+  return inEnglish && goesOn && ARTICLE.test(run.text)
+    ? written.replace(/[ˈˌ]?A$/, "ə")
+    : written
 }
 
 /**
@@ -346,18 +360,19 @@ export async function phonemize(
   )
   const parts: string[] = []
   let from = 0
-  const speak = async (to: number) => {
+  const speak = async (to: number, mark = "") => {
+    const goesOn = OPENS.test(mark)
     const said: string[] = []
     for (const run of runsOf(clean.slice(from, to), language)) {
       // One after another: eSpeak NG speaks one language at a time.
       // oxlint-disable-next-line no-await-in-loop
-      said.push(await sounds(run, british))
+      said.push(await sounds(run, british, goesOn))
     }
     parts.push(said.filter(Boolean).join(" "))
   }
   for (const mark of clean.matchAll(MARKS)) {
     // oxlint-disable-next-line no-await-in-loop
-    await speak(mark.index)
+    await speak(mark.index, mark[0])
     parts.push(mark[0].replace(/[¡¿{}[\]]/g, ""))
     from = mark.index + mark[0].length
   }

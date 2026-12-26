@@ -180,8 +180,10 @@ public struct Phonemizer: Sendable {
     private static let syllabic = Pattern("(\\S)\u{0329}")
     private static let hundred = Pattern("([a-zɹ])(hˈʌndɹɪd)")
     private static let looseZ = Pattern(" z(?= |$)")
-    private static let runTogether = Pattern(
-        "(^| )(wʌz|wɒz|ɪn|ʌv|ɒv|ɔn|ɒn|fəɹ|fə|fɹʌm|fɹɒm|wɪð|ðæt|ðat)(ð[əɪ])(?= |$)")
+    private static let softEnd = Pattern("ɾ(?= |$)")
+    private static let weakHas = Pattern("(?<=^| )h[əɐ]z(?= |$)")
+    private static let weakFor = Pattern("(?<=^| )fəɹ(?= |$)")
+    private static let weakInto = Pattern("(?<=^| )([ˈˌ]?ɪnt)ʊ(?= |$)")
     private static let the = Pattern("(^| )ðɪ(?= |$)")
 
     private static func english(_ said: String, british: Bool) -> String {
@@ -193,6 +195,8 @@ public struct Phonemizer: Sendable {
         result = syllabic.replace(result, with: "ᵊ$1")
         result = result.replacingAll("\u{0329}", "")
         result = result.replacingAll("o", "ɔ")
+        // The soft "t" of "getting" is one of a word, never of its end.
+        result = softEnd.replace(result, with: "t")
         result = result.replacingAll("ɾ", "T")
         result = result.replacingAll("ʔ", "t")
         result = result.replacingAll("^", "")
@@ -201,8 +205,10 @@ public struct Phonemizer: Sendable {
         result = looseZ.replace(result, with: "z")
         // An "r" that links to the next word, after one already written.
         result = result.replacingAll("ɹɹ", "ɹ")
-        // eSpeak NG runs "in the", "was the" and their like together.
-        result = runTogether.replace(result, with: "$1$2 $3")
+        // Small words that eSpeak NG says weaker than the models were taught.
+        result = weakHas.replace(result, with: british ? "haz" : "hæz")
+        result = weakFor.replace(result, with: british ? "fəɹ" : "fɔɹ")
+        result = weakInto.replace(result, with: "$1u")
         result = the.replace(result, with: "$1ði")
         return result.replacingAll("ᵻ", british ? "ɪ" : "ə")
     }
@@ -302,14 +308,23 @@ public struct Phonemizer: Sendable {
 
     // MARK: Phonemes
 
-    private func sounds(_ run: Run, british: Bool) throws -> String {
+    // "a" before a word in quotes or brackets, or one left out: a "fair" use.
+    // By itself, as the end of a stretch, it would be read as the letter.
+    private static let article = Pattern(#"(?:^|\s)a\s*$"#)
+    private static let opens = Pattern(#"^(?:\s*(?:…|\.{3})|\s+["“(\[])"#)
+    private static let asLetter = Pattern("[ˈˌ]?A$")
+
+    /// `goesOn` says that what is said goes on after the run without a stop.
+    private func sounds(_ run: Run, british: Bool, goesOn: Bool) throws -> String {
         guard Chunks.sayable.test(run.text) else { return "" }
         let inEnglish = run.language == .english
         let said = try espeak.phonemes(
             of: run.text, voice: inEnglish && british ? "en" : run.language.entry.espeak)
-        return Self.apply(
+        let written = Self.apply(
             inEnglish ? Self.english(said, british: british) : Self.other(said, run.language),
             Self.fold)
+        return inEnglish && goesOn && Self.article.test(run.text)
+            ? Self.asLetter.replace(written, with: "ə") : written
     }
 
     private static let spaces = Pattern(#"\s+"#)
@@ -322,15 +337,17 @@ public struct Phonemizer: Sendable {
         let clean = Self.normalize(language == .english ? Self.normalizeEnglish(written) : written)
         var parts: [String] = []
         var from = 0
-        func speak(_ to: Int) throws {
+        func speak(_ to: Int, _ mark: String = "") throws {
+            let goesOn = Self.opens.test(mark)
             // One after another: eSpeak NG speaks one language at a time.
             let said = try Self.runs(of: clean.slice(from, to), language: language)
-                .map { try sounds($0, british: british) }
+                .map { try sounds($0, british: british, goesOn: goesOn) }
             parts.append(said.filter { !$0.isEmpty }.joined(separator: " "))
         }
         for mark in Self.marks.matches(in: clean) {
-            try speak(mark.range.location)
-            parts.append(Self.unspoken.replace(clean.slice(mark.range.location, mark.range.location + mark.range.length), with: ""))
+            let written = clean.slice(mark.range.location, mark.range.location + mark.range.length)
+            try speak(mark.range.location, written)
+            parts.append(Self.unspoken.replace(written, with: ""))
             from = mark.range.location + mark.range.length
         }
         try speak(clean.units)

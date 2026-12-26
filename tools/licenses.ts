@@ -212,7 +212,7 @@ const HELD = [
   {
     dir: "espeak-ng",
     heading:
-      "eSpeak NG 1.52.0, GPL-3.0-or-later\nhttps://github.com/espeak-ng/espeak-ng",
+      "eSpeak NG 1.52.0, GPL-3.0-or-later\nhttps://github.com/espeak-ng/espeak-ng\nIts English dictionary was changed on 26 December 2026: tools/espeak/apart.mjs",
   },
   { dir: "adapted", heading: "Adapted code" },
 ]
