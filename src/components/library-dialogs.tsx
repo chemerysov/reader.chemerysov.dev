@@ -100,6 +100,7 @@ export function LibraryDialog({
             >
               <Checkbox
                 id={neverId}
+                className="border-foreground/45"
                 checked={never}
                 onCheckedChange={setNever}
               />
