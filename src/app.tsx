@@ -69,7 +69,7 @@ import {
 } from "@/lib/library"
 import { Pictures, type PictureSource } from "@/lib/pictures"
 import { partedText } from "@/lib/read-text"
-import { hrefOf, navigate, type Route, useRoute } from "@/lib/router"
+import { hrefOf, isForHere, navigate, type Route, useRoute } from "@/lib/router"
 import type { Span } from "@/lib/segments"
 import { type Settings, useSettings } from "@/lib/settings"
 import { pageZooms, textSizes, zoomed } from "@/lib/text-size"
@@ -975,8 +975,10 @@ export function App() {
                     aria-keyshortcuts={shortcuts.library.aria}
                     aria-current={route.view === "library" ? "page" : undefined}
                     onClick={(event) => {
-                      event.preventDefault()
-                      navigate(home)
+                      if (isForHere(event)) {
+                        event.preventDefault()
+                        navigate(home)
+                      }
                     }}
                     className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
                   />
@@ -1004,8 +1006,10 @@ export function App() {
                   <a
                     href={hrefOf({ view: "text", id: entry })}
                     onClick={(event) => {
-                      event.preventDefault()
-                      back()
+                      if (isForHere(event)) {
+                        event.preventDefault()
+                        back()
+                      }
                     }}
                     className="truncate rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
                   >

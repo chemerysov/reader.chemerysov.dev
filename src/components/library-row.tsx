@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import type { Item } from "@/lib/items"
 import type { Entry } from "@/lib/library"
-import { hrefOf } from "@/lib/router"
+import { hrefOf, isForHere } from "@/lib/router"
 
 /** What can be asked of a line, or of all that are selected. */
 export type Asked = "rename" | "move" | "remove"
@@ -119,13 +119,7 @@ export function LibraryRow({
           if (selecting) {
             event.preventDefault()
             onSelect(event.shiftKey)
-          } else if (
-            // The browser opens it in a tab or a window of its own.
-            !event.metaKey &&
-            !event.ctrlKey &&
-            !event.shiftKey &&
-            !event.altKey
-          ) {
+          } else if (isForHere(event)) {
             event.preventDefault()
             onOpen()
           }

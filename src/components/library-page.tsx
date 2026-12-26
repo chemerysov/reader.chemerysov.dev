@@ -46,7 +46,7 @@ import {
   renameFolder,
   useLibrary,
 } from "@/lib/library"
-import { hrefOf } from "@/lib/router"
+import { hrefOf, isForHere } from "@/lib/router"
 
 type LibraryPageProps = {
   /** The folder shown, or null for the library's top. */
@@ -359,7 +359,7 @@ export function LibraryPage({
     <a
       href={hrefOf({ view: "library", folder: to })}
       onClick={(event: MouseEvent) => {
-        if (!event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        if (isForHere(event)) {
           event.preventDefault()
           onFolder(to)
         }

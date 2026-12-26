@@ -85,3 +85,15 @@ export function useRoute(): Route {
   )
   return useMemo(() => routeOf(pathname), [pathname])
 }
+
+/**
+ * Whether a click on a link is for this tab. With Command, Control, Shift or
+ * Option the browser opens a tab or a window, or saves it, by itself.
+ */
+export const isForHere = (event: {
+  metaKey: boolean
+  ctrlKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+}): boolean =>
+  !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
