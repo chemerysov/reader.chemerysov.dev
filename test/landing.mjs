@@ -115,7 +115,7 @@ async function visit({ speed = 1 } = {}) {
   }
 }
 
-const SPEEDS = "0.75 1 1.25 1.5 1.75 2 2.5 3 3.5 4"
+const SPEEDS = "0.75 1 1.25 1.5 1.75 2 2.25 2.5 2.75 3 3.25 3.5 3.75 4"
   .split(" ")
   .map((speed) => `${speed}×`)
 
@@ -189,13 +189,32 @@ async function used() {
   await page.keyboard.press(",")
   await page.keyboard.press(".")
   check(
-    (await the.speed()) === "Speed, 3.5×",
+    (await the.speed()) === "Speed, 3.75×",
     "the comma and the full stop change it"
   )
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 13; i++) {
     await page.keyboard.press(",")
   }
   check((await the.speed()) === "Speed, 0.75×", "down to 0.75×")
+  // In the menu the arrows go the way they point, from the speed set, and
+  // stop at its edges.
+  await button(/^Speed/).click()
+  await page.getByRole("menu").waitFor()
+  const lit = []
+  for (const key of ["Down", "Right", "Down", "Down", "Left", "Down", "Up"]) {
+    await page.keyboard.press(`Arrow${key}`)
+    lit.push(await page.evaluate(() => document.activeElement.textContent))
+  }
+  await page.keyboard.press("Enter")
+  await page.getByRole("menu").waitFor({ state: "hidden" })
+  check(
+    lit.join(" ") === "0.75× 1× 2× 3× 2.75× 3.75× 2.75×" &&
+      (await the.speed()) === "Speed, 2.75×",
+    `the arrows move through the menu, and Enter chooses (${lit.join(" ")})`
+  )
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press(",")
+  }
 
   // The keys of the app, right after a button was pressed too.
   await button("Next sentence").click()

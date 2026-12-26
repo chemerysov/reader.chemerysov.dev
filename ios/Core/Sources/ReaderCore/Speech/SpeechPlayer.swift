@@ -50,7 +50,10 @@ public struct Position: Equatable, Sendable {
 /// The speeds a reading can play at. Speech is always generated at the
 /// model's own pace and sped up afterwards (`Stretch`).
 public enum Speeds {
-    public static let values = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]
+    /// The speeds are quarters, so this many stand between two whole ones.
+    public static let quarters = 4
+    /// 0.75, 1, 1.25 and so on to 4.
+    public static let values = (3...16).map { Double($0) / Double(quarters) }
 
     /// The next step up or down from `value`, or `value` at either end.
     public static func next(_ value: Double, _ direction: Int) -> Double {

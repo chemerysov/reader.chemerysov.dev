@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react"
 import { Segments } from "@/components/appearance-menu"
 import { Info } from "@/components/info"
 import { ShortcutList } from "@/components/shortcuts-dialog"
+import { SpeedSelect } from "@/components/speed-menu"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -28,7 +29,6 @@ import {
   LANGUAGES,
 } from "@/speech/languages"
 import type { PlayerState, SpeechPlayer } from "@/speech/speech-player"
-import { formatSpeed, speeds } from "@/speech/speed"
 
 type SettingsPageProps = {
   player: SpeechPlayer
@@ -186,11 +186,8 @@ export function SettingsPage({
 
         <Section title="Reading">
           <Row label="Speed">
-            <Choice
-              label="Speed"
-              value={state.speed}
-              options={speeds.values}
-              name={formatSpeed}
+            <SpeedSelect
+              speed={state.speed}
               onChange={(speed) => player.setSpeed(speed)}
             />
           </Row>

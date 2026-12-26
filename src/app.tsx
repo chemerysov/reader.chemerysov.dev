@@ -985,7 +985,8 @@ export function App() {
                 }
               >
                 <Logo />
-                Reader
+                {/* The narrowest phones have no room for the name. */}
+                <span className="max-[22rem]:sr-only">Reader</span>
               </TooltipTrigger>
               <TooltipContent side="bottom">
                 Library <Keys shortcut={shortcuts.library} />

@@ -3,9 +3,13 @@
 
 import { steps } from "@/lib/steps"
 
+/** The speeds are quarters, so this many stand between two whole ones. */
+export const QUARTERS = 4
+
 export const speeds = steps(
   "reader-speed",
-  [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4],
+  // 0.75, 1, 1.25 and so on to 4.
+  Array.from({ length: 14 }, (_, index) => (index + 3) / QUARTERS),
   1
 )
 

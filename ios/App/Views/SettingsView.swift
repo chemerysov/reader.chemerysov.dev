@@ -58,9 +58,7 @@ struct SettingsView: View {
                 }
             }
             Section("Reading") {
-                Picker("Speed", selection: Binding(get: { model.player.state.speed }, set: { model.setSpeed($0) })) {
-                    ForEach(Speeds.values, id: \.self) { Text(Speeds.format($0)).tag($0) }
-                }
+                SpeedRow()
                 Picker("Text size", selection: $store.textSize) {
                     ForEach(Steps.textSizes.values, id: \.self) { Text("\(Int($0))").tag($0) }
                 }

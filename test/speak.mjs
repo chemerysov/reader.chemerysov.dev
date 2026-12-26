@@ -272,8 +272,9 @@ await page.evaluate(() => (window.played = 0))
 await button(/Read aloud/).click()
 await page.getByText("Sentence 1 of 3").waitFor({ timeout: 120_000 })
 await page.waitForTimeout(400)
-await page.keyboard.press(">")
-await page.keyboard.press(">")
+for (let i = 0; i < 4; i++) {
+  await page.keyboard.press(">")
+}
 await button("Speed, 3×").waitFor()
 await page.locator('[data-status="ready"]').waitFor({ timeout: 120_000 })
 console.log("sped up from 2× to 3× mid-sentence and read to the end")

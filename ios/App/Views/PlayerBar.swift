@@ -162,23 +162,89 @@ struct PlayerBar: View {
     }
 }
 
+/// The speed in the player bar, with its menu.
 struct SpeedMenu: View {
     @Environment(AppModel.self) private var model
+    @State private var choosing = false
 
     var body: some View {
-        let speed = model.player.state.speed
-        Menu {
-            Picker("Speed", selection: Binding(get: { speed }, set: { model.setSpeed($0) })) {
-                ForEach(Speeds.values, id: \.self) { each in
-                    Text(Speeds.format(each)).tag(each)
-                }
-            }
+        let speed = Speeds.format(model.player.state.speed)
+        Button {
+            choosing = true
         } label: {
-            Text(Speeds.format(speed)).font(.subheadline.weight(.medium)).monospacedDigit()
+            Text(speed).font(.subheadline.weight(.medium)).monospacedDigit()
                 .frame(minWidth: 44, minHeight: 44)
         }
-        .accessibilityLabel("Speed, \(Speeds.format(speed))")
+        .accessibilityLabel("Speed, \(speed)")
         .accessibilityIdentifier("speed")
+        .popover(isPresented: $choosing) { SpeedGrid() }
+    }
+}
+
+/// The speed in the settings, drawn as the menus beside it are.
+struct SpeedRow: View {
+    @Environment(AppModel.self) private var model
+    @State private var choosing = false
+
+    var body: some View {
+        LabeledContent("Speed") {
+            Button {
+                choosing = true
+            } label: {
+                HStack(spacing: 5) {
+                    Text(Speeds.format(model.player.state.speed))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.footnote).accessibilityHidden(true)
+                }
+            }
+            .popover(isPresented: $choosing, arrowEdge: .top) { SpeedGrid() }
+        }
+    }
+}
+
+/// Every speed at once, a row for each whole one, which ends it. The two
+/// places before the first speed hold the menu's name.
+struct SpeedGrid: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let values = Speeds.values
+        let first = values.count % Speeds.quarters
+        Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+            GridRow {
+                Text("Speed").font(.subheadline).foregroundStyle(.secondary)
+                    .padding(.leading, 10)
+                    .gridCellColumns(Speeds.quarters - first)
+                    .gridCellAnchor(.leading)
+                ForEach(values.prefix(first), id: \.self) { choice($0) }
+            }
+            ForEach(Array(stride(from: first, to: values.count, by: Speeds.quarters)), id: \.self) { start in
+                GridRow {
+                    ForEach(values[start..<start + Speeds.quarters], id: \.self) { choice($0) }
+                }
+            }
+        }
+        .padding(12)
+        .presentationCompactAdaptation(.popover)
+    }
+
+    private func choice(_ speed: Double) -> some View {
+        let chosen = speed == model.player.state.speed
+        return Button {
+            model.setSpeed(speed)
+            dismiss()
+        } label: {
+            Text(Speeds.format(speed))
+                .font(.body.weight(chosen ? .semibold : .regular)).monospacedDigit()
+                .foregroundStyle(chosen ? Color.accent : .primary)
+                .frame(width: 64, height: 44)
+                .background(
+                    chosen ? Color.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
