@@ -146,10 +146,7 @@ if (layout === "model") {
     first.includes("goes on at the top of the next one"),
     "a sentence cut by the end of a column is read whole, around the chart"
   )
-  check(
-    first.includes(PAPER.chartLabel),
-    "the words inside a chart are read"
-  )
+  check(first.includes(PAPER.chartLabel), "the words inside a chart are read")
 }
 check(
   first.includes("Characteristically") && first.includes("extraordinarily"),
