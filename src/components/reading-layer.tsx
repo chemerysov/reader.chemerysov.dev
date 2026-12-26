@@ -16,6 +16,7 @@ import { createPortal } from "react-dom"
 import { Keys } from "@/components/keys"
 import { Button } from "@/components/ui/button"
 import { KbdGroup } from "@/components/ui/kbd"
+import { Glide } from "@/lib/glide"
 import { inPopup, isControl, shortcuts } from "@/lib/keyboard"
 import {
   boundaryOffset,
@@ -44,6 +45,8 @@ export type OnPage = {
    * selection is placed in the document, and nothing of the page is changed.
    */
   foreign?: boolean
+  /** Opens what the page keeps folded, as the reading comes to it. */
+  reveal?: (start: number, end: number) => void
 }
 
 // Half the width of the buttons a selection offers, which stay on the page.
@@ -127,42 +130,41 @@ function boxOf(
 /**
  * Holds the line being read a third of the way down where the text is seen:
  * scrolls there each time the reading goes on to a line below that, and
- * whenever it is out of sight above. Returns where the text was sent, so that
- * the next words on the same line do not send it again while it is still on
- * its way.
+ * whenever it is out of sight above.
  */
 function hold(
   view: HTMLElement,
   onPage: OnPage | undefined,
   target: Range,
-  aim: number | null
-): number | null {
+  glide: Glide
+) {
   const scroller = scrollerOf(view, onPage)
+  // Words beside a part of the page that scrolls by itself.
+  if (!scroller.contains(target.startContainer)) {
+    return
+  }
   const box = boxOf(view, onPage)
   // The first line of a sentence that has no timed words; an empty box is
   // the end of the line before it.
   const line =
     [...target.getClientRects()].find((rect) => rect.width > 0) ??
     target.getBoundingClientRect()
+  // Words that have no place on the page, as those that describe a picture.
+  if (line.height === 0) {
+    return
+  }
   const top = line.top - box.top
   const place = box.height / 3
+  if (top <= place + 1 && top >= 48) {
+    return
+  }
   const to = Math.min(
     Math.max(scroller.scrollTop + top - place, 0),
     scroller.scrollHeight - scroller.clientHeight
   )
-  if (
-    (top <= place + 1 && top >= 48) ||
-    (aim !== null && Math.abs(to - aim) < line.height / 2)
-  ) {
-    return aim
+  if (Math.abs(to - scroller.scrollTop) >= 1) {
+    glide.go(scroller, to, box.height)
   }
-  scroller.scrollTo({
-    top: to,
-    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? "instant"
-      : "smooth",
-  })
-  return to
 }
 
 /**
@@ -238,22 +240,30 @@ export function ReadingLayer({
   const hadSelection = useRef(false)
   const touched = useRef(false)
 
-  // What is being read, kept for Follow reading, and where the text was last
-  // sent to keep it in sight.
+  // What is being read, kept for Follow reading, and what scrolls to it.
   const latest = useRef<Range | null>(null)
-  const aim = useRef<number | null>(null)
+  const [glide] = useState(() => new Glide())
+  // Scrolled by hand since the reading was last followed: known here at
+  // once, before what holds this layer has heard of it.
+  const strayed = useRef(false)
   useImperativeHandle(
     handle,
     () => ({
       showReading() {
+        strayed.current = false
         if (ref.current !== null && latest.current !== null) {
-          aim.current = hold(ref.current, onPage, latest.current, null)
+          hold(ref.current, onPage, latest.current, glide)
         }
       },
     }),
-    [ref, onPage]
+    [ref, onPage, glide]
   )
-  const isFollowing = useEffectEvent(() => following)
+  const isFollowing = useEffectEvent(() => following && !strayed.current)
+  useLayoutEffect(() => {
+    if (following) {
+      strayed.current = false
+    }
+  }, [following])
   const isLit = useEffectEvent(() => lit)
   const scrolledAway = useEffectEvent(() => onScrollAway())
 
@@ -288,7 +298,8 @@ export function ReadingLayer({
     const away = (event: Event) => {
       // A menu open over the page scrolls by itself.
       if (!inPopup(event.target)) {
-        aim.current = null
+        strayed.current = true
+        glide.stop()
         scrolledAway()
       }
     }
@@ -329,6 +340,7 @@ export function ReadingLayer({
         const { chunk } = position
         sentence.clear()
         word.clear()
+        onPage?.reveal?.(chunk.start, chunk.start + chunk.text.length)
         const heard = rangeOf(
           runs.current,
           chunk.start,
@@ -351,7 +363,7 @@ export function ReadingLayer({
         const followed = current ?? heard
         latest.current = followed
         if (followed !== null && isFollowing()) {
-          aim.current = hold(view, onPage, followed, aim.current)
+          hold(view, onPage, followed, glide)
         }
       }
       frame = requestAnimationFrame(tick)
@@ -361,7 +373,7 @@ export function ReadingLayer({
     return () => {
       cancelAnimationFrame(frame)
       latest.current = null
-      aim.current = null
+      glide.stop()
       listening.abort()
       sentence.clear()
       word.clear()
@@ -372,7 +384,7 @@ export function ReadingLayer({
       }
     }
     // The text cannot change while it is read.
-  }, [reading, player, ref, onPage])
+  }, [reading, player, ref, onPage, glide])
 
   // The sentence under the pointer is lit up to show where a click reads
   // from, and a click reads from its start to the end of the text. A click
