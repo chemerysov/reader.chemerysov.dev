@@ -167,6 +167,12 @@ export function SettingsPage({
             checked={chosen.keepTexts}
             onChange={(keepTexts) => set({ keepTexts })}
           />
+          <Toggle
+            label="Ask before removing"
+            info="A text, a folder with what is in it, or a voice. Removing all of them at once is always asked about."
+            checked={chosen.askRemove}
+            onChange={(askRemove) => set({ askRemove })}
+          />
           <Row
             label={
               entries === null
@@ -191,7 +197,11 @@ export function SettingsPage({
           <ModelRows kept={kept} onForget={(model) => void forget(model)} />
           {pageModels > 0 && (
             <Row label="Page recognition" detail={megabytes(pageModels)}>
-              <Confirm label="Remove" onConfirm={() => void forgetPages()} />
+              <Confirm
+                label="Remove"
+                asks={chosen.askRemove}
+                onConfirm={() => void forgetPages()}
+              />
             </Row>
           )}
           {persisted === false && (

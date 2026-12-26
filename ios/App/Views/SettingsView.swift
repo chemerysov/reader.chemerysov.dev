@@ -85,6 +85,7 @@ struct SettingsView: View {
             }
             Section("Storage") {
                 Toggle("Keep texts", isOn: $store.settings.keepTexts)
+                Toggle("Ask before removing", isOn: $store.settings.askRemove)
                 let count = model.entries?.count ?? 0
                 LabeledContent(count == 1 ? "1 text" : "\(count) texts") {
                     HStack {
@@ -98,7 +99,7 @@ struct SettingsView: View {
                     LabeledContent(each.name) {
                         HStack {
                             Text(megabytes(model.keptModels[each.id] ?? 0)).monospacedDigit()
-                            Button("Remove", role: .destructive) { asking = .model(each.id) }
+                            Button("Remove", role: .destructive) { ask(.model(each.id)) }
                                 .buttonStyle(.borderless)
                         }
                     }
@@ -107,7 +108,7 @@ struct SettingsView: View {
                     LabeledContent("Page recognition") {
                         HStack {
                             Text(megabytes(pagesSize)).monospacedDigit()
-                            Button("Remove", role: .destructive) { asking = .pages }.buttonStyle(.borderless)
+                            Button("Remove", role: .destructive) { ask(.pages) }.buttonStyle(.borderless)
                         }
                     }
                 }
@@ -146,6 +147,11 @@ struct SettingsView: View {
     private func verb(_ removal: Removal) -> String {
         if case .reset = removal { return "Reset" }
         return "Remove"
+    }
+
+    /// Asks first, unless the reader asked not to be asked again.
+    private func ask(_ removal: Removal) {
+        if store.settings.askRemove { asking = removal } else { act(removal) }
     }
 
     private func act(_ removal: Removal) {

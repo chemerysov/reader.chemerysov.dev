@@ -344,14 +344,73 @@ check(true, "the address of a folder that is gone leads to the library")
 // A folder is removed from inside it.
 await line("Articles").getByRole("link").click()
 await heading("Articles").waitFor()
-await page.getByRole("button", { name: "Actions for Articles" }).click()
-await page.getByRole("menuitem", { name: "Remove" }).click()
+await page.getByRole("button", { name: "Remove Articles" }).click()
 await dialog.getByRole("button", { name: "Remove", exact: true }).click()
 await heading("Library").waitFor()
 await lists(
   ["Alpha", "Beta", "Gamma", "Zeta"],
   "a folder is removed from inside it"
 )
+
+// Asked not to be asked again, but only by a removal that goes ahead, the
+// library removes at once, until the settings say otherwise.
+const never = dialog.getByRole("checkbox", { name: "Don’t ask again" })
+await ask(page, "Zeta", "Remove")
+// The focus comes a moment after the question.
+await page.waitForFunction(
+  () => document.activeElement?.textContent === "Keep",
+  null,
+  { timeout: 5000 }
+)
+check(true, "Keep has the focus when a removal is asked about")
+await never.click()
+await shot("library-never")
+await dialog.getByRole("button", { name: "Keep" }).click()
+await dialog.waitFor({ state: "hidden" })
+await ask(page, "Zeta", "Remove")
+check(!(await never.isChecked()), "Keep leaves the question as it was")
+await never.click()
+await dialog.getByRole("button", { name: "Remove", exact: true }).click()
+await dialog.waitFor({ state: "hidden" })
+await lists(["Alpha", "Beta", "Gamma"], "a text is removed with the question")
+await ask(page, "Gamma", "Remove")
+await lists(["Alpha", "Beta"], "and the next without it")
+check((await dialog.count()) === 0, "no question is shown any more")
+await page.keyboard.press("s")
+const asks = page.getByRole("switch", { name: "Ask before removing" })
+check(!(await asks.isChecked()), "the settings say so")
+await asks.click()
+await page.getByRole("link", { name: "Reader", exact: true }).click()
+await ask(page, "Beta", "Remove")
+await dialog.getByText("Remove this text?").waitFor()
+check(true, "and bring the question back")
+await dialog.getByRole("button", { name: "Keep" }).click()
+await dialog.waitFor({ state: "hidden" })
+
+// A line's actions are in sight where there is room, and in a menu on a
+// phone.
+check(
+  (await line("Alpha")
+    .getByRole("button")
+    .evaluateAll((all) =>
+      all.map((each) => each.getAttribute("aria-label")).join()
+    )) === "Select Alpha,Move Alpha,Remove Alpha",
+  "the actions of a line are in sight"
+)
+const size = page.viewportSize()
+await page.setViewportSize({ width: 390, height: 844 })
+await line("Alpha").getByRole("button", { name: "Actions for Alpha" }).click()
+await page.getByRole("menuitem", { name: "Move", exact: true }).click()
+await dialog.getByText("Move to").waitFor()
+check(
+  await line("Alpha")
+    .getByRole("button", { name: "Move Alpha", includeHidden: true })
+    .isHidden(),
+  "and in a menu on a phone"
+)
+await page.keyboard.press("Escape")
+await dialog.waitFor({ state: "hidden" })
+await page.setViewportSize(size)
 
 // The plus over a text adds a text or a file.
 await line("Alpha").getByRole("link").click()

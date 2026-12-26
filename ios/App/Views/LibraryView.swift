@@ -136,6 +136,11 @@ struct LibraryView: View {
                 model.remove(items.items)
                 finish()
             }
+            Button("Remove and don’t ask again", role: .destructive) {
+                model.settings.settings.askRemove = false
+                model.remove(items.items)
+                finish()
+            }
             Button("Keep", role: .cancel) {}
         } message: { items in
             Text(loss(of: items))
@@ -184,7 +189,7 @@ struct LibraryView: View {
             }
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
-                Button("Remove", systemImage: "trash", role: .destructive) { removing = chosen }
+                Button("Remove", systemImage: "trash", role: .destructive) { remove(chosen) }
                     .labelStyle(.titleOnly).tint(.red)
                     .disabled(chosen.isEmpty)
                     .keyboardShortcut(.delete, modifiers: [])
@@ -232,6 +237,16 @@ struct LibraryView: View {
     private func finish() {
         withAnimation { editing = .inactive }
         selected = []
+    }
+
+    /// Asks first, unless the reader asked not to be asked again.
+    private func remove(_ items: [Item]) {
+        if model.settings.settings.askRemove {
+            removing = items
+        } else {
+            model.remove(items.items)
+            finish()
+        }
     }
 
     private var question: String {
@@ -287,7 +302,7 @@ struct LibraryView: View {
             ForEach(shown) { item in
                 line(item)
                     .swipeActions {
-                        Button("Remove", systemImage: "trash", role: .destructive) { removing = [item] }
+                        Button("Remove", systemImage: "trash", role: .destructive) { remove([item]) }
                         Button("Move", systemImage: "folder") { moving = Moving(items: [item]) }.tint(.indigo)
                     }
                     .contextMenu {
@@ -295,7 +310,7 @@ struct LibraryView: View {
                             Button("Rename", systemImage: "pencil") { ask(.rename(folder)) }
                         }
                         Button("Move", systemImage: "folder") { moving = Moving(items: [item]) }
-                        Button("Remove", systemImage: "trash", role: .destructive) { removing = [item] }
+                        Button("Remove", systemImage: "trash", role: .destructive) { remove([item]) }
                     }
                     .listRowBackground(background(of: item))
             }

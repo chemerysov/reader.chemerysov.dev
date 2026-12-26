@@ -1,3 +1,4 @@
+import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { cn } from "cn"
 import {
   BookOpen,
@@ -19,6 +20,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Item } from "@/lib/items"
 import type { Entry } from "@/lib/library"
 import { hrefOf, isForHere } from "@/lib/router"
@@ -178,16 +180,13 @@ export function LibraryRow({
           </span>
         )}
       </a>
-      <ItemMenu
+      <ItemActions
         name={item.name}
         onRename={"folder" in item ? () => onAsk("rename") : undefined}
         onSelect={() => onSelect(false)}
         onMove={() => onAsk("move")}
         onRemove={() => onAsk("remove")}
-        className={cn(
-          "mr-2 pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 pointer-fine:aria-expanded:opacity-100",
-          selecting && "invisible"
-        )}
+        className={cn("mr-2", selecting && "invisible")}
       />
     </li>
   )
@@ -219,8 +218,22 @@ function Details({ entry }: { entry: Entry }) {
   )
 }
 
-/** What can be done with one text or folder. */
-export function ItemMenu({
+// One tooltip for the actions of every line, however many there are.
+const actionTip = TooltipPrimitive.createHandle<string>()
+
+export function ActionTip() {
+  return (
+    <TooltipPrimitive.Root handle={actionTip}>
+      {({ payload }) => <TooltipContent>{payload}</TooltipContent>}
+    </TooltipPrimitive.Root>
+  )
+}
+
+/**
+ * What can be done with one text or folder: in sight where there is room for
+ * it, else in a menu.
+ */
+export function ItemActions({
   name,
   onRename,
   onSelect,
@@ -235,43 +248,63 @@ export function ItemMenu({
   onRemove: () => void
   className?: string
 }) {
+  const actions = [
+    { label: "Rename", icon: Pencil, act: onRename },
+    { label: "Select", icon: CircleCheck, act: onSelect },
+    { label: "Move", icon: FolderInput, act: onMove },
+    { label: "Remove", icon: Trash2, act: onRemove, destructive: true },
+  ].filter((action) => action.act !== undefined)
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`Actions for ${name}`}
-            className={cn("shrink-0 text-muted-foreground", className)}
-          />
-        }
-      >
-        <Ellipsis aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-36">
-        {onSelect !== undefined && (
-          <DropdownMenuItem onClick={onSelect}>
-            <CircleCheck aria-hidden="true" />
-            Select
-          </DropdownMenuItem>
-        )}
-        {onRename !== undefined && (
-          <DropdownMenuItem onClick={onRename}>
-            <Pencil aria-hidden="true" />
-            Rename
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onClick={onMove}>
-          <FolderInput aria-hidden="true" />
-          Move
-        </DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onClick={onRemove}>
-          <Trash2 aria-hidden="true" />
-          Remove
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div className={cn("flex shrink-0 text-muted-foreground", className)}>
+      {actions.map(({ label, icon: Icon, act, destructive }) => (
+        <TooltipTrigger
+          key={label}
+          handle={actionTip}
+          payload={label}
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`${label} ${name}`}
+              onClick={act}
+              className={cn(
+                "max-md:hidden pointer-coarse:size-9",
+                destructive &&
+                  "hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
+              )}
+            />
+          }
+        >
+          <Icon aria-hidden="true" />
+        </TooltipTrigger>
+      ))}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Actions for ${name}`}
+              className="md:hidden"
+            />
+          }
+        >
+          <Ellipsis aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-36">
+          {actions.map(({ label, icon: Icon, act, destructive }) => (
+            <DropdownMenuItem
+              key={label}
+              variant={destructive ? "destructive" : "default"}
+              onClick={act}
+            >
+              <Icon aria-hidden="true" />
+              {label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   )
 }
 

@@ -1,9 +1,10 @@
 import { cn } from "cn"
 import { Folder as FolderIcon, FolderPlus, LibraryBig } from "lucide-react"
-import { type SyntheticEvent, useState } from "react"
+import { type SyntheticEvent, useId, useRef, useState } from "react"
 
 import { type Item, parentOf } from "@/lib/items"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -15,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { canMove, type Folder, treeOf, within } from "@/lib/folders"
 import type { Entry } from "@/lib/library"
+import { settings } from "@/lib/settings"
 
 /** What is asked of the reader before the library changes. */
 export type Question =
@@ -46,8 +48,12 @@ export function LibraryDialog({
 }: LibraryDialogProps) {
   // What was asked last is shown while the dialog closes.
   const [asked, setAsked] = useState(question)
+  const [never, setNever] = useState(false)
+  const keep = useRef<HTMLButtonElement>(null)
+  const neverId = useId()
   if (question !== null && question !== asked) {
     setAsked(question)
+    setNever(false)
   }
   return (
     <Dialog
@@ -60,6 +66,7 @@ export function LibraryDialog({
     >
       <DialogContent
         showCloseButton={asked?.kind === "move"}
+        initialFocus={asked?.kind === "remove" ? keep : true}
         className="sm:max-w-sm"
       >
         {asked?.kind === "new" && (
@@ -87,11 +94,31 @@ export function LibraryDialog({
                 {lossOf(asked.items, entries, folders)}
               </DialogDescription>
             </DialogHeader>
+            <label
+              htmlFor={neverId}
+              className="flex w-fit items-center gap-2 text-sm"
+            >
+              <Checkbox
+                id={neverId}
+                checked={never}
+                onCheckedChange={setNever}
+              />
+              Don’t ask again
+            </label>
             <DialogFooter>
-              <Button variant="outline" size="lg" onClick={onClose}>
+              <Button ref={keep} variant="outline" size="lg" onClick={onClose}>
                 Keep
               </Button>
-              <Button variant="destructive" size="lg" onClick={onRemove}>
+              <Button
+                variant="destructive"
+                size="lg"
+                onClick={() => {
+                  if (never) {
+                    settings.set({ askRemove: false })
+                  }
+                  onRemove()
+                }}
+              >
                 Remove
               </Button>
             </DialogFooter>

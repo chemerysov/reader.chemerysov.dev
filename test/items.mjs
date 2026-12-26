@@ -1,11 +1,9 @@
-/** Asks for something of one line of the library, by its menu. */
+/** Asks for something of one line of the library, by its button. */
 export async function ask(page, name, what) {
   const line = page.getByRole("listitem").filter({
-    has: page.getByRole("button", { name: new RegExp(`^Actions for ${name}`) }),
+    has: page.getByRole("button", { name: new RegExp(`^Remove ${name}`) }),
   })
-  await line.hover()
-  await line.getByRole("button", { name: /^Actions for/ }).click()
-  await page.getByRole("menuitem", { name: what, exact: true }).click()
+  await line.getByRole("button", { name: new RegExp(`^${what} `) }).click()
 }
 
 /** Removes a text, or a folder with what is in it, and says yes to it. */

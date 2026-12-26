@@ -21,7 +21,7 @@ import {
 
 import { Keys } from "@/components/keys"
 import { LibraryDialog, type Question } from "@/components/library-dialogs"
-import { ItemMenu, LibraryRow } from "@/components/library-row"
+import { ActionTip, ItemActions, LibraryRow } from "@/components/library-row"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -47,6 +47,7 @@ import {
   useLibrary,
 } from "@/lib/library"
 import { hrefOf, isForHere } from "@/lib/router"
+import { settings } from "@/lib/settings"
 
 type LibraryPageProps = {
   /** The folder shown, or null for the library's top. */
@@ -244,14 +245,23 @@ export function LibraryPage({
     }
     setQuestion(null)
   }
-  const ask = (item: Item, asked: "rename" | "move" | "remove") =>
-    setQuestion(
-      asked === "rename"
-        ? "folder" in item
-          ? { kind: "rename", folder: item.folder }
-          : null
-        : { kind: asked, items: [item] }
-    )
+  // A reader who asked not to be asked again is not.
+  function askRemoval(items: Item[]) {
+    if (settings.get().askRemove) {
+      setQuestion({ kind: "remove", items })
+    } else {
+      void remove(items)
+    }
+  }
+  function ask(item: Item, asked: "rename" | "move" | "remove") {
+    if (asked === "remove") {
+      askRemoval([item])
+    } else if (asked === "move") {
+      setQuestion({ kind: "move", items: [item] })
+    } else if ("folder" in item) {
+      setQuestion({ kind: "rename", folder: item.folder })
+    }
+  }
 
   // Lines, and files from outside, are dragged onto a folder, or onto one of
   // the way above.
@@ -347,7 +357,7 @@ export function LibraryPage({
           return true
         }
         if (key === "Backspace" || key === "Delete") {
-          setQuestion({ kind: "remove", items: chosen })
+          askRemoval(chosen)
           return true
         }
       }
@@ -401,7 +411,7 @@ export function LibraryPage({
                   {here?.name ?? "Library"}
                 </h1>
                 {here !== undefined && (
-                  <ItemMenu
+                  <ItemActions
                     name={here.name}
                     onRename={() =>
                       setQuestion({ kind: "rename", folder: here })
@@ -409,9 +419,7 @@ export function LibraryPage({
                     onMove={() =>
                       setQuestion({ kind: "move", items: [asItem(here)] })
                     }
-                    onRemove={() =>
-                      setQuestion({ kind: "remove", items: [asItem(here)] })
-                    }
+                    onRemove={() => askRemoval([asItem(here)])}
                   />
                 )}
               </div>
@@ -607,7 +615,7 @@ export function LibraryPage({
                 disabled={chosen.length === 0}
                 aria-keyshortcuts={shortcuts.remove.aria}
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                onClick={() => setQuestion({ kind: "remove", items: chosen })}
+                onClick={() => askRemoval(chosen)}
               >
                 Remove
               </Button>
@@ -631,6 +639,7 @@ export function LibraryPage({
         aria-hidden="true"
         className="pointer-events-none fixed -top-96 left-0 max-w-64 truncate rounded-lg border bg-popover px-3 py-1.5 text-xs font-medium"
       />
+      <ActionTip />
       <LibraryDialog
         question={question}
         entries={entries}

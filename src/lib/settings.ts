@@ -39,6 +39,8 @@ export type Settings = {
   follow: boolean
   /** Keeps the texts read in this browser's library. */
   keepTexts: boolean
+  /** Asks before a text, a folder or a voice is removed. */
+  askRemove: boolean
   pageLayout: PageLayout
   /** What of a PDF is read aloud beside its running text. */
   readCaptions: boolean
@@ -64,6 +66,7 @@ export const DEFAULTS: Settings = {
   highlightSentence: true,
   follow: true,
   keepTexts: true,
+  askRemove: true,
   pageLayout: "auto",
   readCaptions: true,
   readFootnotes: false,
@@ -103,6 +106,7 @@ type Flag =
   | "highlightSentence"
   | "follow"
   | "keepTexts"
+  | "askRemove"
   | "readCaptions"
   | "readFootnotes"
   | "readTables"
@@ -147,6 +151,7 @@ function parse(stored: string | null): Settings {
     highlightSentence: flag("highlightSentence"),
     follow: flag("follow"),
     keepTexts: flag("keepTexts"),
+    askRemove: flag("askRemove"),
     pageLayout:
       oneOf(value["pageLayout"], ["auto", "model", "geometry"]) ?? "auto",
     readCaptions: flag("readCaptions"),

@@ -132,7 +132,11 @@ struct VoicePicker: View {
             if let kept = model.keptModels[each.id] {
                 Label("Downloaded", systemImage: "checkmark").textCase(nil)
                 Button("Remove \(each.name) from this device, \(megabytes(kept))", systemImage: "trash") {
-                    removing = each.id
+                    if model.settings.settings.askRemove {
+                        removing = each.id
+                    } else {
+                        model.forget(each.id)
+                    }
                 }
                 .labelStyle(.iconOnly)
                 .accessibilityIdentifier("remove-\(each.id.rawValue)")

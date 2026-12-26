@@ -239,7 +239,13 @@ export function VoicePicker({
                                 variant="ghost"
                                 size="icon"
                                 aria-label={`Remove ${model.name} from this browser`}
-                                onClick={() => setRemoving(model.id)}
+                                onClick={() => {
+                                  if (chosen.askRemove) {
+                                    setRemoving(model.id)
+                                  } else {
+                                    void forget(model.id)
+                                  }
+                                }}
                               />
                             }
                           >

@@ -40,6 +40,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var follow: Bool
     /// Keeps the texts read in this device's library.
     public var keepTexts: Bool
+    /// Asks before a text, a folder or a voice is removed.
+    public var askRemove: Bool
     public var pageLayout: PageLayout
     /// What of a PDF is read aloud beside its running text.
     public var readCaptions: Bool
@@ -56,13 +58,13 @@ public struct Settings: Codable, Equatable, Sendable {
         // Kokoro asks more of a processor than most of them have.
         voice: VoiceRef(model: .kittenNano, voice: "eleanor"), voices: [:], language: nil,
         theme: .system, typeface: .sans, highlightWord: true, highlightSentence: true, follow: true,
-        keepTexts: true, pageLayout: .auto, readCaptions: true, readFootnotes: false,
+        keepTexts: true, askRemove: true, pageLayout: .auto, readCaptions: true, readFootnotes: false,
         readTables: true, readReferences: false, readMarks: false, readBrackets: true)
 
     public init(
         voice: VoiceRef, voices: [Language: VoiceRef], language: Language?, theme: Theme,
         typeface: Typeface, highlightWord: Bool, highlightSentence: Bool, follow: Bool,
-        keepTexts: Bool, pageLayout: PageLayout, readCaptions: Bool, readFootnotes: Bool,
+        keepTexts: Bool, askRemove: Bool, pageLayout: PageLayout, readCaptions: Bool, readFootnotes: Bool,
         readTables: Bool, readReferences: Bool, readMarks: Bool, readBrackets: Bool
     ) {
         self.voice = voice
@@ -74,6 +76,7 @@ public struct Settings: Codable, Equatable, Sendable {
         self.highlightSentence = highlightSentence
         self.follow = follow
         self.keepTexts = keepTexts
+        self.askRemove = askRemove
         self.pageLayout = pageLayout
         self.readCaptions = readCaptions
         self.readFootnotes = readFootnotes
@@ -109,6 +112,7 @@ public struct Settings: Codable, Equatable, Sendable {
         highlightSentence = value(.highlightSentence, defaults.highlightSentence)
         follow = value(.follow, defaults.follow)
         keepTexts = value(.keepTexts, defaults.keepTexts)
+        askRemove = value(.askRemove, defaults.askRemove)
         pageLayout = value(.pageLayout, defaults.pageLayout)
         readCaptions = value(.readCaptions, defaults.readCaptions)
         readFootnotes = value(.readFootnotes, defaults.readFootnotes)

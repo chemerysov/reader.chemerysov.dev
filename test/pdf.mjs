@@ -553,9 +553,7 @@ await page.evaluate(
 )
 await page.goto(`${base}/app/`, { waitUntil: "load" })
 await page.getByRole("heading", { name: "Library" }).waitFor()
-await library
-  .getByRole("button", { name: /^Actions for quarterly-notes/ })
-  .waitFor()
+await library.getByRole("button", { name: /^Remove quarterly-notes/ }).waitFor()
 check(
   (await library.getByText("preview.html").count()) === 0,
   "one kept under such a title before is named anew"

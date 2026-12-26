@@ -207,9 +207,14 @@ export function ModelRows({
   kept: Map<ModelId, number> | null
   onForget: (model: ModelId) => void
 }) {
+  const { askRemove } = useSettings()
   return [...(kept ?? [])].map(([model, size]) => (
     <Row key={model} label={modelOf(model).name} detail={megabytes(size)}>
-      <Confirm label="Remove" onConfirm={() => onForget(model)} />
+      <Confirm
+        label="Remove"
+        asks={askRemove}
+        onConfirm={() => onForget(model)}
+      />
     </Row>
   ))
 }
@@ -326,10 +331,13 @@ export function Choice<T extends string | number>({
 export function Confirm({
   label,
   disabled,
+  asks = true,
   onConfirm,
 }: {
   label: string
   disabled?: boolean
+  /** Not, where the reader asked not to be. */
+  asks?: boolean
   onConfirm: () => void
 }) {
   const [asking, setAsking] = useState(false)
@@ -339,7 +347,7 @@ export function Confirm({
         variant="outline"
         size="lg"
         disabled={disabled ?? false}
-        onClick={() => setAsking(true)}
+        onClick={() => (asks ? setAsking(true) : onConfirm())}
       >
         {label}
       </Button>
