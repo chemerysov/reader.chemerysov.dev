@@ -1,5 +1,5 @@
 import { cn } from "cn"
-import { Play } from "lucide-react"
+import { Check, Copy, Play } from "lucide-react"
 import {
   type CSSProperties,
   type Ref,
@@ -15,6 +15,7 @@ import { createPortal } from "react-dom"
 
 import { Keys } from "@/components/keys"
 import { Button } from "@/components/ui/button"
+import { KbdGroup } from "@/components/ui/kbd"
 import { inPopup, isControl, shortcuts } from "@/lib/keyboard"
 import {
   boundaryOffset,
@@ -44,6 +45,9 @@ export type OnPage = {
    */
   foreign?: boolean
 }
+
+// Half the width of the buttons a selection offers, which stay on the page.
+const HALF = 156
 
 type ReadingLayerProps = {
   /** What holds the text on the page. */
@@ -228,6 +232,8 @@ export function ReadingLayer({
     /** Beside the selection, or above the bar when there is no place. */
     place: CSSProperties | null
   } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const picked = useRef<Range | null>(null)
   const selecting = useRef(false)
   const hadSelection = useRef(false)
   const touched = useRef(false)
@@ -481,26 +487,27 @@ export function ReadingLayer({
         setSelection(null)
         return
       }
-      const range = selected.getRangeAt(0)
-      if (!view.contains(range.commonAncestorContainer)) {
+      const chosen = selected.getRangeAt(0)
+      if (!view.contains(chosen.commonAncestorContainer)) {
         setSelection(null)
         return
       }
       const span = text.wholeWords(
         boundaryOffset(
           runs.current,
-          range.startContainer,
-          range.startOffset,
+          chosen.startContainer,
+          chosen.startOffset,
           text.end
         ),
         boundaryOffset(
           runs.current,
-          range.endContainer,
-          range.endOffset,
+          chosen.endContainer,
+          chosen.endOffset,
           text.end
         )
       )
-      const rect = range.getBoundingClientRect()
+      picked.current = chosen.cloneRange()
+      const rect = chosen.getBoundingClientRect()
       // What Read selection is placed in: the view's frame, or the page.
       const frame = (
         onPage === undefined
@@ -526,8 +533,8 @@ export function ReadingLayer({
         span,
         place: {
           left: Math.min(
-            Math.max(rect.left + rect.width / 2 - frame.left, 72),
-            frame.width - 72
+            Math.max(rect.left + rect.width / 2 - frame.left, HALF),
+            frame.width - HALF
           ),
           top:
             (above < boxOf(view, onPage).top + 8 ? rect.bottom + 8 : above) -
@@ -552,6 +559,29 @@ export function ReadingLayer({
     window.getSelection()?.removeAllRanges()
     setSelection(null)
   }
+
+  // Copies as the browser's own Copy does, with the lines of a PDF put
+  // together (./pdf-selection.ts): no other call leaves the copying to it.
+  function copySelection() {
+    const selected = window.getSelection()
+    // Safari on iOS lets the selection go as the button is pressed.
+    if (selected?.isCollapsed === true && picked.current !== null) {
+      selected.removeAllRanges()
+      selected.addRange(picked.current)
+    }
+    if (document.execCommand("copy")) {
+      setCopied(true)
+    }
+  }
+
+  // Said for a moment, and no longer than the selection is offered.
+  useEffect(() => {
+    if (!copied) {
+      return undefined
+    }
+    const timer = setTimeout(() => setCopied(false), 1600)
+    return () => clearTimeout(timer)
+  }, [copied])
 
   // Enter reads the selection offered, unless a control has the focus.
   const offered = shown && selection !== null
@@ -586,30 +616,57 @@ export function ReadingLayer({
     return null
   }
   const offer = (
-    <Button
-      size="sm"
-      // Keeps the selection while the button is pressed.
+    <div
+      // Keeps the selection while a button is pressed.
       onPointerDown={(event) => event.preventDefault()}
-      onClick={() => readSelection(selection.span)}
-      aria-keyshortcuts={shortcuts.readSelection.aria}
       {...(selection.place !== null && { style: selection.place })}
       className={cn(
-        "gap-3 shadow-lg shadow-black/10 pointer-fine:pr-1",
+        "flex w-max gap-1.5",
         selection.place === null
           ? "pointer-events-auto order-first"
           : "absolute z-10 -translate-x-1/2"
       )}
     >
-      <span className="flex items-center gap-1.5">
-        <Play className="fill-current" aria-hidden="true" />
-        Read selection
-      </span>
-      {/* Touch screens have no keys to press. */}
-      <Keys
-        shortcut={shortcuts.readSelection}
-        className="h-4 min-w-4 bg-primary-foreground/15 text-primary-foreground pointer-coarse:hidden"
-      />
-    </Button>
+      <Button
+        size="sm"
+        onClick={() => readSelection(selection.span)}
+        aria-keyshortcuts={shortcuts.readSelection.aria}
+        className="gap-3 shadow-lg shadow-black/10 pointer-fine:pr-1"
+      >
+        <span className="flex items-center gap-1.5">
+          <Play className="fill-current" aria-hidden="true" />
+          Read selection
+        </span>
+        {/* Touch screens have no keys to press. */}
+        <Keys
+          shortcut={shortcuts.readSelection}
+          className="h-4 min-w-4 bg-primary-key text-primary-foreground pointer-coarse:hidden"
+        />
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={copySelection}
+        aria-keyshortcuts={shortcuts.copy.aria}
+        className="gap-3 bg-popover shadow-lg shadow-black/10 hover:bg-muted dark:bg-popover dark:hover:bg-muted pointer-fine:pr-1"
+      >
+        <span className="flex items-center gap-1.5">
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {/* As wide with either word, so that nothing moves. */}
+          <span className="grid text-left" aria-live="polite">
+            <span className={cn("[grid-area:1/1]", copied && "invisible")}>
+              Copy
+            </span>
+            <span className={cn("[grid-area:1/1]", !copied && "invisible")}>
+              Copied
+            </span>
+          </span>
+        </span>
+        <KbdGroup className="gap-0.5 pointer-coarse:hidden">
+          <Keys shortcut={shortcuts.copy} className="h-4 min-w-4" />
+        </KbdGroup>
+      </Button>
+    </div>
   )
   return selection.place === null && bar.current !== null
     ? createPortal(offer, bar.current)

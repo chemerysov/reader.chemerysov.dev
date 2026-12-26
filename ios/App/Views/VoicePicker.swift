@@ -124,7 +124,7 @@ struct VoicePicker: View {
 
     private func header(_ each: Model) -> some View {
         HStack(spacing: 6) {
-            Text(each.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+            Text(each.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: .label))
                 .textCase(nil)
             Button("About \(each.name)", systemImage: "info.circle") { about = each }
                 .labelStyle(.iconOnly)
@@ -164,11 +164,11 @@ struct VoicePicker: View {
                             Text(grade).font(.caption.weight(.medium)).monospaced()
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.quiet)
                                 .accessibilityLabel("Grade \(grade)")
                         }
                     }
-                    Text(describe(voice)).font(.footnote).foregroundStyle(.secondary)
+                    Text(describe(voice)).font(.footnote).foregroundStyle(Color.quiet)
                 }
                 Spacer()
                 if chosen { Image(systemName: "checkmark").foregroundStyle(Color.accent) }

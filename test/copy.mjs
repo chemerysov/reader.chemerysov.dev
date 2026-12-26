@@ -110,6 +110,12 @@ check(
   `each line is painted once, none over another (${lines.length} lines)`
 )
 await shot("copy-lines")
+await page.evaluate(() => (window.copied = null))
+await page.getByRole("button", { name: /^Copy/ }).click()
+check(
+  (await page.evaluate(() => window.copied)) === (await copy()),
+  "the Copy button copies the same as the keyboard"
+)
 await drag(await at("This", 0.1), await at("Introduction", 0.99))
 check(
   (await copy())?.endsWith("must undo.\n\n1. Introduction"),

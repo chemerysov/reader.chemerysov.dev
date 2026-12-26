@@ -78,7 +78,7 @@ function describe(
     case "idle":
       return {
         label: name,
-        dot: "bg-muted-foreground/40",
+        dot: "bg-muted-foreground/70",
         device: null,
         more:
           state.status === "idle"

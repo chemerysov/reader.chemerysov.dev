@@ -29,7 +29,7 @@ struct ReaderScreen: View {
                             if model.text.isEmpty {
                                 Text("Paste text to read aloud")
                                     .font(.system(size: look.size))
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(Color.faint)
                                     .padding(.top, 32)
                                     .padding(.leading, look.insets(in: 0, bottom: 0).left)
                                     .allowsHitTesting(false)
@@ -146,7 +146,7 @@ struct ContentsMenu: View {
                     } label: {
                         HStack {
                             Text(entry.title)
-                                .foregroundStyle(entry.depth == 0 ? .primary : .secondary)
+                                .foregroundStyle(entry.depth == 0 ? .primary : Color.quiet)
                                 .fontWeight(entry.depth == 0 ? .medium : .regular)
                                 .padding(.leading, Double(min(entry.depth, 3)) * 16)
                             Spacer()

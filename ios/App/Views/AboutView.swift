@@ -82,7 +82,7 @@ struct AboutView: View {
                 NavigationLink("Licences of the code it includes") { LicencesView() }
             }
             Section {
-                Text("Last changed on \(Self.updated).").font(.footnote).foregroundStyle(.secondary)
+                Text("Last changed on \(Self.updated).").font(.footnote).foregroundStyle(Color.quiet)
             }
         }
         .navigationTitle("About")

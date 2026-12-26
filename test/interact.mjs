@@ -236,6 +236,31 @@ await page.mouse.move(to.x, to.y, { steps: 8 })
 await page.mouse.up()
 await button("Read selection").waitFor()
 check(true, "a selection offers Read selection")
+// Beside it Copy copies the words selected, as the browser would, says so
+// for a moment and leaves them selected.
+await page.evaluate(() => {
+  document.addEventListener(
+    "copy",
+    () => (window.copied = getSelection().toString()),
+    { once: true }
+  )
+})
+await button(/^Copy/).click()
+await button("Copied").waitFor()
+const kept = await page.evaluate(() => getSelection().toString())
+check(
+  kept.length > 10 && (await page.evaluate(() => window.copied)) === kept,
+  `Copy copies what is selected, and leaves it selected ("${kept}")`
+)
+// The cursor over the text is the one that selects.
+const cursor = await page.evaluate(({ x, y }) => {
+  const under = document.elementFromPoint(x, y)
+  return getComputedStyle(under).cursor
+}, to)
+check(
+  cursor === "auto" || cursor === "text",
+  `the cursor over the text is the one for text (${cursor})`
+)
 await button("Read selection").click()
 await page.getByText("Sentence 1 of 2").waitFor({ timeout: 60_000 })
 const { words } = await heard()

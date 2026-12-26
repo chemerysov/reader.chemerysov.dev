@@ -171,7 +171,7 @@ export function Segments<T extends string>({
           className={cn(
             "h-7 min-w-14 flex-1 rounded-[calc(var(--radius-md)-2px)] px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
             option === value
-              ? "bg-background text-foreground shadow-sm"
+              ? "bg-background text-foreground shadow-sm dark:bg-muted-foreground/35"
               : "text-muted-foreground hover:text-foreground"
           )}
         >

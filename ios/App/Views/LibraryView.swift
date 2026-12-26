@@ -268,7 +268,7 @@ struct LibraryView: View {
                     ProgressView()
                     Text("Adding \(min(adding.done + 1, adding.of)) of \(adding.of)").monospacedDigit()
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(Color.quiet)
                 .listRowSeparator(.hidden).selectionDisabled()
             }
             if let problem = model.problem {
@@ -303,19 +303,21 @@ struct LibraryView: View {
                 if !shown.isEmpty {
                     pasteRow.selectionDisabled()
                 } else if !query.isEmpty {
-                    Text("Nothing matches").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Nothing matches").font(.subheadline).foregroundStyle(Color.quiet)
                         .frame(maxWidth: .infinity).padding(.vertical, 48)
                         .listRowSeparator(.hidden).selectionDisabled()
                 }
             }
         }
         .listStyle(.plain)
+        // The mark of a selected line is white.
+        .tint(editing.isEditing ? .on : .accent)
         .searchable(text: $query, prompt: "Search")
     }
 
     private func background(of item: Item) -> Color? {
-        if editing.isEditing { return selected.contains(item.id) ? .accent.opacity(0.18) : nil }
-        return isOpen(item) ? .accent.opacity(0.06) : nil
+        if editing.isEditing { return selected.contains(item.id) ? .accent.opacity(0.26) : nil }
+        return isOpen(item) ? .accent.opacity(0.13) : nil
     }
 
     private func isOpen(_ item: Item) -> Bool {
@@ -353,6 +355,8 @@ struct LibraryView: View {
             }
         }
         .labelStyle(.titleAndIcon)
+        // The system writes on it in white.
+        .tint(.on)
         .listRowSeparator(.hidden)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
@@ -368,15 +372,15 @@ struct LibraryView: View {
                 picking = true
             } label: {
                 VStack(spacing: 10) {
-                    Image(systemName: "arrow.up.doc").font(.largeTitle).foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.doc").font(.largeTitle).foregroundStyle(Color.quiet)
                     Text("Paste text, or open files")
                     Text("Books, documents, web pages, PDFs, pictures of a page")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, minHeight: 220)
                 .overlay {
                     RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(.quaternary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                        .strokeBorder(Color.track, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
                 }
             }
             .buttonStyle(.plain)
@@ -426,20 +430,20 @@ private struct Row: View {
                 switch item {
                 case let .folder(_, count):
                     Text(count == 0 ? "Empty" : "\(count) \(count == 1 ? "item" : "items")")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.quiet)
                 case let .entry(entry): details(of: entry)
                 }
                 if let place, !place.isEmpty {
                     Label(place, systemImage: "folder")
-                        .labelStyle(Beside()).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        .labelStyle(Beside()).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
                 }
                 if case let .entry(entry) = item {
-                    Text(when(entry.updated)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                    Text(when(entry.updated)).font(.footnote).foregroundStyle(Color.quiet).monospacedDigit()
                 }
             }
             if case .folder = item {
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.faint)
                     .accessibilityHidden(true)
             }
         }
@@ -453,16 +457,16 @@ private struct Row: View {
         if entry.kind == .pdf {
             let pages = entry.pages ?? 0
             Label("PDF, \(pages) \(pages == 1 ? "page" : "pages")", systemImage: "doc.richtext")
-                .labelStyle(Beside()).font(.footnote).foregroundStyle(.secondary)
+                .labelStyle(Beside()).font(.footnote).foregroundStyle(Color.quiet)
         } else if entry.kind == .book {
             let parts = entry.pages ?? 0
             Label(
                 "\(entry.preview.isEmpty ? "" : "\(entry.preview), ")\(parts) \(parts == 1 ? "part" : "parts")",
                 systemImage: "book"
             )
-            .labelStyle(Beside()).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            .labelStyle(Beside()).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
         } else if !entry.preview.isEmpty {
-            Text(entry.preview).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            Text(entry.preview).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
         }
     }
 
@@ -539,9 +543,9 @@ private struct MoveSheet: View {
             finish()
         } label: {
             Label {
-                Text(name).foregroundStyle(closed ? .tertiary : .primary)
+                Text(name).foregroundStyle(closed ? Color.faint : .primary)
             } icon: {
-                Image(systemName: image).foregroundStyle(closed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
+                Image(systemName: image).foregroundStyle(closed ? AnyShapeStyle(Color.faint) : AnyShapeStyle(.tint))
             }
             .lineLimit(1)
         }
@@ -561,7 +565,7 @@ private struct Ring: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(.quaternary, lineWidth: 2.5)
+            Circle().stroke(Color.track, lineWidth: 2.5)
             if read > 0 {
                 Circle().trim(from: 0, to: read)
                     .stroke(Color.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))

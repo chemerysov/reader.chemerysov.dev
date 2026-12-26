@@ -99,7 +99,8 @@ export function ContentsMenu({
                     : "text-muted-foreground",
                   entry.depth === 1 && "pl-5",
                   entry.depth >= 2 && "pl-8",
-                  entry === current && "bg-primary/6 text-foreground"
+                  entry === current &&
+                    "bg-primary/6 text-foreground dark:bg-primary/18"
                 )}
               >
                 {entry.title}

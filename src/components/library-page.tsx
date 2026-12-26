@@ -470,7 +470,7 @@ export function LibraryPage({
                 </span>
                 <Keys
                   shortcut={shortcuts.newText}
-                  className="bg-primary-foreground/15 text-primary-foreground pointer-coarse:hidden"
+                  className="bg-primary-key text-primary-foreground pointer-coarse:hidden"
                 />
               </Button>
             </div>

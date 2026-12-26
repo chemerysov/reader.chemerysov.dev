@@ -1181,7 +1181,7 @@ export function App() {
             autoFocus
             className={cn(
               TEXT,
-              "resize-none bg-transparent placeholder:text-muted-foreground/70"
+              "resize-none bg-transparent placeholder:text-muted-foreground"
             )}
           />
           <Pictures value={picture}>
@@ -1207,10 +1207,7 @@ export function App() {
               player={player}
               onScroll={keepScroll}
               onRead={read}
-              className={cn(
-                TEXT,
-                "cursor-pointer overflow-y-auto wrap-break-word"
-              )}
+              className={cn(TEXT, "overflow-y-auto wrap-break-word")}
             />
           </Pictures>
           {pdf !== null && (

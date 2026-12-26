@@ -90,8 +90,9 @@ export function LibraryRow({
     <li
       className={cn(
         "group relative flex items-center rounded-lg hover:bg-muted has-focus-visible:bg-muted",
-        current && "bg-primary/6",
-        selected && "bg-primary/10 hover:bg-primary/14",
+        current && "bg-primary/6 dark:bg-primary/12",
+        selected &&
+          "bg-primary/10 hover:bg-primary/14 dark:bg-primary/22 dark:hover:bg-primary/28",
         over && "bg-primary/14 ring-2 ring-primary/50"
       )}
       {...drop}
@@ -103,7 +104,7 @@ export function LibraryRow({
         aria-label={`Select ${item.name}`}
         onClick={(event) => onSelect(event.shiftKey)}
         className={cn(
-          "absolute left-3.5 z-10 size-4 border-foreground/30 bg-background",
+          "absolute left-3.5 z-10 size-4 border-foreground/45 bg-background",
           !selecting &&
             "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden"
         )}
@@ -285,7 +286,7 @@ function Progress({ read }: { read: number }) {
           r="8"
           fill="none"
           strokeWidth="2.5"
-          className="stroke-border"
+          className="stroke-foreground/15 dark:stroke-foreground/35"
         />
         {read > 0 && (
           <circle

@@ -56,19 +56,44 @@ struct RootView: View {
     }
 }
 
+/// The colours, as on the website (src/index.css). On black the system's own
+/// greys are too dim, and an accent white can be read on is too dim as well:
+/// there the accent is light, and what stands on it dark.
 extension Color {
     static let accent = Color("AccentColor")
-    /// The sentence being read, and the word in it: the accent, thin enough
-    /// to read through, and stronger on a dark ground, where a thin wash
-    /// cannot be seen.
-    static let sentence = Color(lit(light: 0.10, dark: 0.40))
-    static let word = Color(lit(light: 0.28, dark: 0.75))
+    /// What stands on the accent.
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x131328)
+    /// A switch that is on, whose thumb is white.
+    static let on = Color(light: 0x5155C4, dark: 0x6A69DB)
+    /// What is said beside something else, and what is only hinted at.
+    static let quiet = Color(uiColor: .quiet)
+    static let faint = Color(uiColor: .faint)
+    /// What a ring or a frame is drawn in.
+    static let track = Color(light: 0xD1D1D6, dark: 0x6C6D78)
+    /// The sentence being read, and the word in it with its letters.
+    static let sentence = Color(light: 0xEDEEFA, dark: 0x3E3D76)
+    static let word = Color(light: 0xCDCFF0, dark: 0xB0B3FA)
+    static let onWord = Color(light: 0x000000, dark: 0x131328)
 
-    private static func lit(light: Double, dark: Double) -> UIColor {
-        UIColor { traits in
-            (UIColor(named: "AccentColor") ?? .tintColor).resolvedColor(with: traits)
-                .withAlphaComponent(traits.userInterfaceStyle == .dark ? dark : light)
-        }
+    init(light: UInt32, dark: UInt32) {
+        self.init(
+            uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) })
+    }
+}
+
+extension UIColor {
+    static let quiet = UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(hex: 0xB6B7BF) : .secondaryLabel.resolvedColor(with: $0)
+    }
+    static let faint = UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(hex: 0x8E8F9A) : .tertiaryLabel.resolvedColor(with: $0)
+    }
+    /// The accent on the pages of a PDF, which are white in either theme.
+    static let onPaper = UIColor(hex: 0x5155C4)
+
+    convenience init(hex: UInt32) {
+        let part = { (shift: UInt32) in CGFloat((hex >> shift) & 0xFF) / 255 }
+        self.init(red: part(16), green: part(8), blue: part(0), alpha: 1)
     }
 }
 

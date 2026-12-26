@@ -382,7 +382,7 @@ function Picture() {
           <span className="flex h-8 min-w-28 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-primary-foreground sm:pointer-fine:min-w-38 sm:pointer-fine:justify-start sm:pointer-fine:pr-1.5">
             <Pause />
             Pause
-            <Kbd className="ml-auto bg-primary-foreground/15 text-primary-foreground max-sm:hidden pointer-coarse:hidden">
+            <Kbd className="ml-auto bg-primary-key text-primary-foreground max-sm:hidden pointer-coarse:hidden">
               Space
             </Kbd>
           </span>

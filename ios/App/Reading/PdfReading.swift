@@ -20,6 +20,8 @@ struct PdfReadingView: UIViewRepresentable {
         view.displayDirection = .vertical
         view.displaysPageBreaks = true
         view.backgroundColor = .secondarySystemBackground
+        // What is selected is on white paper.
+        view.tintColor = .onPaper
         view.pageOverlayViewProvider = context.coordinator
         view.document = pdf.document.file.document
         view.accessibilityIdentifier = "pdf"
@@ -128,13 +130,13 @@ struct PdfReadingView: UIViewRepresentable {
             guard let context = UIGraphicsGetCurrentContext() else { return }
             let scale = bounds.width / max(1, page.width)
             context.scaleBy(x: scale, y: bounds.height / max(1, page.height))
-            context.setFillColor(UIColor(Color.accent).withAlphaComponent(0.14).cgColor)
+            context.setFillColor(UIColor.onPaper.withAlphaComponent(0.16).cgColor)
             for line in sentence {
                 context.addPath(UIBezierPath(roundedRect: line.insetBy(dx: -1.5, dy: -1), cornerRadius: 2).cgPath)
             }
             context.fillPath()
             if let word {
-                context.setFillColor(UIColor(Color.accent).withAlphaComponent(0.30).cgColor)
+                context.setFillColor(UIColor.onPaper.withAlphaComponent(0.34).cgColor)
                 context.addPath(UIBezierPath(roundedRect: word.insetBy(dx: -1.5, dy: -1), cornerRadius: 2).cgPath)
                 context.fillPath()
             }
@@ -343,7 +345,7 @@ struct PageMenu: View {
                             .keyboardType(.numberPad)
                             .accessibilityIdentifier("page-number")
                             .onSubmit(go)
-                        Text("of \(pdf.document.pages)").foregroundStyle(.secondary).monospacedDigit()
+                        Text("of \(pdf.document.pages)").foregroundStyle(Color.quiet).monospacedDigit()
                         Button("Go", action: go).disabled(page == nil)
                     }
                 }
@@ -358,7 +360,7 @@ struct PageMenu: View {
                                         .padding(.leading, Double(entry.depth) * 16)
                                     Spacer()
                                     if let page = entry.page {
-                                        Text("\(page + 1)").foregroundStyle(.secondary).monospacedDigit()
+                                        Text("\(page + 1)").foregroundStyle(Color.quiet).monospacedDigit()
                                     }
                                 }
                             }

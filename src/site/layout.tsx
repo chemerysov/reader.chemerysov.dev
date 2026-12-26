@@ -37,7 +37,7 @@ export function Site({
             </a>
             <a
               href="/app/"
-              className="rounded-md bg-primary px-3.5 py-1.5 font-medium text-primary-foreground hover:bg-primary/85"
+              className="rounded-md bg-primary px-3.5 py-1.5 font-medium text-primary-foreground hover:bg-primary/90"
             >
               Open Reader
             </a>
@@ -97,7 +97,7 @@ export function Action({
   return (
     <a
       href={href}
-      className="rounded-lg bg-primary px-5 py-2.5 font-medium text-primary-foreground hover:bg-primary/85"
+      className="rounded-lg bg-primary px-5 py-2.5 font-medium text-primary-foreground hover:bg-primary/90"
     >
       {children}
     </a>

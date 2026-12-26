@@ -48,6 +48,8 @@ export const shortcuts = {
   previous: { keys: ["←"], aria: "ArrowLeft" },
   next: { keys: ["→"], aria: "ArrowRight" },
   readSelection: { keys: ["↵"], aria: "Enter" },
+  /** The browser's own. */
+  copy: { keys: [modifier.label, "C"], aria: `${modifier.aria}+C` },
   follow: { keys: ["F"], aria: "F" },
   edit: { keys: ["E"], aria: "E" },
   done: { keys: ["Esc"], aria: "Escape" },

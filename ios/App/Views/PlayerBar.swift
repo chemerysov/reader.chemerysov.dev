@@ -45,7 +45,7 @@ struct PlayerBar: View {
                         }
                     }
                     .font(.footnote)
-                    .foregroundStyle(status.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(status.failed ? AnyShapeStyle(.red) : AnyShapeStyle(Color.quiet))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(status.label)
                     .accessibilityIdentifier("status")
@@ -57,6 +57,7 @@ struct PlayerBar: View {
                     } label: {
                         Label(primary(state, reading), systemImage: reading && state.status == .playing ? "pause.fill" : "play.fill")
                             .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.onAccent)
                             .padding(.horizontal, 6)
                     }
                     .buttonStyle(.borderedProminent)
@@ -69,7 +70,7 @@ struct PlayerBar: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 18))
             // How far through the text the reading is, along the bar's edge.
             .overlay(alignment: .bottomLeading) {
                 if reading, let share = share(state) {
@@ -213,7 +214,7 @@ struct SpeedGrid: View {
         let first = values.count % Speeds.quarters
         Grid(horizontalSpacing: 4, verticalSpacing: 4) {
             GridRow {
-                Text("Speed").font(.subheadline).foregroundStyle(.secondary)
+                Text("Speed").font(.subheadline).foregroundStyle(Color.quiet)
                     .padding(.leading, 10)
                     .gridCellColumns(Speeds.quarters - first)
                     .gridCellAnchor(.leading)
@@ -240,7 +241,7 @@ struct SpeedGrid: View {
                 .foregroundStyle(chosen ? Color.accent : .primary)
                 .frame(width: 64, height: 44)
                 .background(
-                    chosen ? Color.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                    chosen ? Color.accent.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -271,7 +272,7 @@ struct LanguageHint: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("\(voice.name) was not made for \(language.name)")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.quiet)
                     Spacer(minLength: 4)
                     Button("Dismiss", systemImage: "xmark") { model.dismissed = language }
                         .labelStyle(.iconOnly).font(.footnote)

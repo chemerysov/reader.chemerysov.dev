@@ -67,7 +67,7 @@ struct ShownText {
         let result = NSMutableAttributedString()
         var runs: [ShownRun] = []
         let primary = UIColor.label
-        let muted = UIColor.secondaryLabel
+        let muted = UIColor.quiet
 
         // The tab stops of each row whose table is set as columns: one for
         // the rule before a column and one for the column itself.
@@ -202,7 +202,7 @@ struct ShownText {
             if block.kind == .rule {
                 var rule = base
                 rule[.font] = look.font()
-                rule[.foregroundColor] = UIColor.tertiaryLabel
+                rule[.foregroundColor] = UIColor.faint
                 let centred = look.paragraph()
                 centred.alignment = .center
                 rule[.paragraphStyle] = centred
@@ -213,7 +213,7 @@ struct ShownText {
                 if column > 0 {
                     var gap = base
                     gap[.font] = look.font()
-                    gap[.foregroundColor] = UIColor.tertiaryLabel
+                    gap[.foregroundColor] = UIColor.faint
                     result.append(
                         NSAttributedString(string: columns[index] == nil ? "  │  " : "\t│\t", attributes: gap))
                 }
@@ -475,6 +475,7 @@ struct ReadingTextView: UIViewRepresentable {
         /// The white between the lines of the text, which the look sets.
         private var spacing: CGFloat { CGFloat((look?.size ?? 17) * 0.5) }
         private weak var drawn: Highlights?
+        private weak var word: LitWord?
 
         init(model: AppModel) {
             self.model = model
@@ -489,19 +490,39 @@ struct ReadingTextView: UIViewRepresentable {
             return made
         }
 
+        /// The layer the word being heard is drawn in, over the text.
+        private func litWord(in view: UITextView) -> LitWord {
+            if let word { return word }
+            let made = LitWord()
+            view.addSubview(made)
+            word = made
+            return made
+        }
+
         /// Where a stretch of the shown text is on the page, line by line.
         private func rects(of range: NSRange, in view: UITextView) -> [CGRect] {
             let glyphs = view.layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
             var rects: [CGRect] = []
             let spacing = spacing
-            view.layoutManager.enumerateEnclosingRects(
+            let manager = view.layoutManager
+            manager.enumerateEnclosingRects(
                 forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
                 in: view.textContainer
-            ) { rect, _ in
-                var rect = rect.offsetBy(dx: view.textContainerInset.left, dy: view.textContainerInset.top)
-                // Without the white the line leaves under its letters.
-                rect.size.height = max(1, rect.height - spacing)
-                rects.append(rect)
+            ) { whole, _ in
+                var rect = whole
+                // Without the white the line leaves under its letters, but
+                // with the tails of the letters themselves.
+                let glyph = manager.glyphIndex(for: CGPoint(x: whole.midX, y: whole.midY), in: view.textContainer)
+                let baseline =
+                    manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+                    + manager.location(forGlyphAt: glyph).y
+                let font =
+                    view.textStorage.attribute(
+                        .font, at: manager.characterIndexForGlyph(at: glyph), effectiveRange: nil) as? UIFont
+                let tails = baseline - (font?.descender ?? 0) - whole.minY
+                rect.size.height = min(whole.height, max(1, whole.height - spacing, tails))
+                rects.append(
+                    rect.offsetBy(dx: view.textContainerInset.left, dy: view.textContainerInset.top))
             }
             return rects
         }
@@ -563,14 +584,16 @@ struct ReadingTextView: UIViewRepresentable {
             // them, so that nothing of the text is set again.
             let highlights = highlights(in: view)
             highlights.sentence = []
-            highlights.word = []
+            let word = litWord(in: view)
+            word.hide()
             if let next {
                 if settings.highlightSentence {
                     highlights.sentence = shown.shown(next.sentence.start, next.sentence.end)
                         .flatMap { rects(of: $0, in: view) }
                 }
-                if settings.highlightWord, let word = next.word {
-                    highlights.word = shown.shown(word.start, word.end).flatMap { rects(of: $0, in: view) }
+                if settings.highlightWord, let heard = next.word {
+                    let ranges = shown.shown(heard.start, heard.end)
+                    word.show(ranges, boxes: ranges.flatMap { rects(of: $0, in: view) }, in: view)
                 }
             }
             lit = next
@@ -715,7 +738,7 @@ final class SectionFooter: UIView {
             button.configuration?.imagePlacement = by < 0 ? .leading : .trailing
             button.configuration?.titleLineBreakMode = .byTruncatingTail
             button.configuration?.contentInsets = .init(top: 10, leading: 0, bottom: 10, trailing: 0)
-            button.configuration?.baseForegroundColor = by < 0 ? .secondaryLabel : .label
+            button.configuration?.baseForegroundColor = by < 0 ? .quiet : .label
             button.titleLabel?.numberOfLines = 2
             button.contentHorizontalAlignment = by < 0 ? .leading : .trailing
             button.accessibilityIdentifier = name
@@ -759,10 +782,9 @@ final class SectionFooter: UIView {
     }
 }
 
-/// The sentence being read and the word in it, drawn under the text.
+/// The sentence being read, drawn under the text.
 final class Highlights: UIView {
     var sentence: [CGRect] = [] { didSet { changed(oldValue != sentence) } }
-    var word: [CGRect] = [] { didSet { changed(oldValue != word) } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -780,21 +802,97 @@ final class Highlights: UIView {
     // As large as what is lit, wherever in a long text that is.
     private func changed(_ differs: Bool) {
         guard differs else { return }
-        let all = sentence + word
-        frame = all.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -4, dy: -4)
-        isHidden = all.isEmpty
+        frame = sentence.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -4, dy: -4)
+        isHidden = sentence.isEmpty
         setNeedsDisplay()
     }
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         context.translateBy(x: -frame.minX, y: -frame.minY)
-        for (rects, colour) in [(sentence, UIColor(Color.sentence)), (word, UIColor(Color.word))] {
-            context.setFillColor(colour.resolvedColor(with: traitCollection).cgColor)
-            for line in rects {
-                context.addPath(UIBezierPath(roundedRect: line.insetBy(dx: -2, dy: 0), cornerRadius: 3).cgPath)
+        context.setFillColor(UIColor(Color.sentence).resolvedColor(with: traitCollection).cgColor)
+        for line in sentence {
+            context.addPath(UIBezierPath(roundedRect: line.insetBy(dx: -2, dy: 0), cornerRadius: 3).cgPath)
+        }
+        context.fillPath()
+    }
+}
+
+/// The word being heard, drawn over the text with its letters again in a
+/// colour of their own, so that nothing of the text is set anew.
+final class LitWord: UIView {
+    /// A part of the word on one line: its letters and where they stand.
+    private struct Piece {
+        var letters: NSAttributedString
+        var origin: CGPoint
+    }
+    private var pieces: [Piece] = []
+    private var boxes: [CGRect] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        isHidden = true
+        isUserInteractionEnabled = false
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: LitWord, _) in
+            view.setNeedsDisplay()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Not made from a file.") }
+
+    func hide() {
+        pieces = []
+        isHidden = true
+    }
+
+    func show(_ ranges: [NSRange], boxes: [CGRect], in view: UITextView) {
+        let manager = view.layoutManager
+        let inset = view.textContainerInset
+        self.boxes = boxes
+        pieces = []
+        for range in ranges {
+            let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            manager.enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, onLine, _ in
+                let part = NSIntersectionRange(glyphs, onLine)
+                guard part.length > 0 else { return }
+                let letters = NSMutableAttributedString(
+                    attributedString: view.textStorage.attributedSubstring(
+                        from: manager.characterRange(forGlyphRange: part, actualGlyphRange: nil)))
+                let all = NSRange(location: 0, length: letters.length)
+                for key in [NSAttributedString.Key.paragraphStyle, .backgroundColor, .link] {
+                    letters.removeAttribute(key, range: all)
+                }
+                let start = manager.location(forGlyphAt: part.location)
+                self.pieces.append(
+                    Piece(
+                        letters: letters,
+                        origin: CGPoint(
+                            x: line.minX + start.x + inset.left, y: line.minY + start.y + inset.top)))
             }
-            context.fillPath()
+        }
+        frame = boxes.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -4, dy: -4)
+        isHidden = pieces.isEmpty
+        setNeedsDisplay()
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.translateBy(x: -frame.minX, y: -frame.minY)
+        context.setFillColor(UIColor(Color.word).resolvedColor(with: traitCollection).cgColor)
+        for box in boxes {
+            context.addPath(UIBezierPath(roundedRect: box.insetBy(dx: -2, dy: 0), cornerRadius: 3).cgPath)
+        }
+        context.fillPath()
+        for piece in pieces {
+            let letters = NSMutableAttributedString(attributedString: piece.letters)
+            letters.addAttribute(
+                .foregroundColor, value: UIColor(Color.onWord).resolvedColor(with: traitCollection),
+                range: NSRange(location: 0, length: letters.length))
+            // Without the option for line fragments, the origin is where the
+            // letters stand.
+            letters.draw(with: CGRect(origin: piece.origin, size: .zero), options: [], context: nil)
         }
     }
 }

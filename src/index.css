@@ -25,6 +25,7 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-key: var(--primary-key);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -48,48 +49,58 @@
   --card-foreground: oklch(0.2 0.004 286);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2 0.004 286);
-  --primary: oklch(0.55 0.16 277);
+  --primary: oklch(0.51 0.17 277);
   --primary-foreground: oklch(0.99 0 0);
+  /* Under the sign of a key on a button of the accent. */
+  --primary-key: oklch(0 0 0 / 16%);
   --secondary: oklch(0.96 0.002 286);
   --secondary-foreground: oklch(0.2 0.004 286);
   --muted: oklch(0.96 0.002 286);
-  --muted-foreground: oklch(0.55 0.01 286);
+  --muted-foreground: oklch(0.51 0.01 286);
   --accent: oklch(0.96 0.002 286);
   --accent-foreground: oklch(0.2 0.004 286);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.53 0.215 27.3);
   --border: oklch(0.92 0.003 286);
   --input: oklch(0.92 0.003 286);
-  --ring: oklch(0.55 0.16 277);
+  --ring: oklch(0.51 0.17 277);
   --radius: 0.5rem;
   /* The sentence being read and the word in it: the accent, thin enough to
      read through. */
   --lit-sentence: oklch(0.55 0.16 277 / 10%);
   --lit-word: oklch(0.55 0.16 277 / 28%);
+  --lit-word-foreground: var(--foreground);
+  /* What the reader selects. */
+  --selected: oklch(0.55 0.16 277 / 26%);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: oklch(0.15 0.004 286);
-  --foreground: oklch(0.96 0.002 286);
-  --card: oklch(0.19 0.005 286);
-  --card-foreground: oklch(0.96 0.002 286);
-  --popover: oklch(0.19 0.005 286);
-  --popover-foreground: oklch(0.96 0.002 286);
-  --primary: oklch(0.62 0.15 277);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.23 0.006 286);
-  --secondary-foreground: oklch(0.96 0.002 286);
-  --muted: oklch(0.23 0.006 286);
-  --muted-foreground: oklch(0.66 0.012 286);
-  --accent: oklch(0.23 0.006 286);
-  /* Stronger on a dark ground, where a thin wash cannot be seen. */
-  --lit-sentence: oklch(0.62 0.15 277 / 40%);
-  --lit-word: oklch(0.62 0.15 277 / 75%);
-  --accent-foreground: oklch(0.96 0.002 286);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 8%);
-  --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.62 0.15 277);
+  --background: oklch(0.17 0.008 282);
+  --foreground: oklch(0.97 0.003 282);
+  --card: oklch(0.215 0.011 282);
+  --card-foreground: oklch(0.97 0.003 282);
+  --popover: oklch(0.245 0.013 282);
+  --popover-foreground: oklch(0.97 0.003 282);
+  /* The accent is lighter here than on white, and what stands on it dark:
+     one that white can be read on is too dim beside black. */
+  --primary: oklch(0.79 0.1 282);
+  --primary-foreground: oklch(0.2 0.04 282);
+  --primary-key: oklch(0.2 0.04 282 / 16%);
+  --secondary: oklch(0.31 0.015 282);
+  --secondary-foreground: oklch(0.97 0.003 282);
+  --muted: oklch(0.31 0.015 282);
+  --muted-foreground: oklch(0.78 0.012 282);
+  --accent: oklch(0.31 0.015 282);
+  --accent-foreground: oklch(0.97 0.003 282);
+  --destructive: oklch(0.75 0.14 22);
+  --border: oklch(1 0 0 / 17%);
+  --input: oklch(1 0 0 / 38%);
+  --ring: oklch(0.79 0.1 282);
+  /* Solid, where a thin wash cannot be seen, and dark letters on the word. */
+  --lit-sentence: oklch(0.39 0.095 282);
+  --lit-word: oklch(0.79 0.1 282);
+  --lit-word-foreground: oklch(0.2 0.04 282);
+  --selected: oklch(0.52 0.13 282);
 }
 
 @layer base {
@@ -104,6 +115,11 @@
   }
   body {
     @apply bg-background text-foreground;
+    caret-color: var(--primary);
+  }
+  ::selection {
+    background-color: var(--selected);
+    color: var(--foreground);
   }
 }
 
@@ -133,7 +149,7 @@
 /* The sentence under the pointer, the sentence being read and the word in it
    (src/components/text-view.tsx). */
 ::highlight(reader-hover) {
-  background-color: color-mix(in oklab, var(--foreground) 6%, transparent);
+  background-color: color-mix(in oklab, var(--foreground) 9%, transparent);
 }
 
 ::highlight(reader-sentence) {
@@ -142,13 +158,7 @@
 
 ::highlight(reader-word) {
   background-color: var(--lit-word);
-  color: var(--foreground);
-}
-
-/* On the landing page while it is read (src/site/listen.tsx): a click on what
-   is read goes on from there, as in the app. */
-[data-listening] [data-narrated] {
-  cursor: pointer;
+  color: var(--lit-word-foreground);
 }
 
 /* The picture of the reader on the landing page (src/site/landing.tsx): a
@@ -168,10 +178,12 @@
 @keyframes reading-word {
   0% {
     background-color: var(--lit-word);
+    color: var(--lit-word-foreground);
   }
   8.33%,
   100% {
     background-color: transparent;
+    color: inherit;
   }
 }
 
@@ -219,6 +231,7 @@
   }
   .reading-sentence > :nth-child(5) > .reading-word {
     background-color: var(--lit-word);
+    color: var(--lit-word-foreground);
   }
 }
 
@@ -242,11 +255,6 @@
   line-height: 1;
   font-family: sans-serif;
   color: transparent;
-  cursor: pointer;
-}
-
-/* A word that is not read is there to be selected. */
-.pdf-words > span:not([data-at]) {
   cursor: text;
 }
 

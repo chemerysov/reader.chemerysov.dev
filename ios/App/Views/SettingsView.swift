@@ -119,6 +119,7 @@ struct SettingsView: View {
                 NavigationLink("About, privacy and licences", value: Route.about)
             }
         }
+        .toggleStyle(SwitchToggleStyle(tint: .on))
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .task { pagesSize = await model.library.pagesSize() }
@@ -200,7 +201,7 @@ struct ShortcutsView: View {
         NavigationStack {
             List(Self.keys, id: \.0) { action, key in
                 LabeledContent(action) {
-                    Text(key).font(.callout.monospaced()).foregroundStyle(.secondary)
+                    Text(key).font(.callout.monospaced()).foregroundStyle(Color.quiet)
                 }
             }
             .navigationTitle("Keyboard")

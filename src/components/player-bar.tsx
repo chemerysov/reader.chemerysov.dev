@@ -138,7 +138,7 @@ export function PlayerBar({
           <KbdGroup className="max-sm:hidden pointer-coarse:hidden">
             <Keys
               shortcut={shortcuts.toggle}
-              className="bg-primary-foreground/15 text-primary-foreground"
+              className="bg-primary-key text-primary-foreground"
             />
           </KbdGroup>
         </Button>

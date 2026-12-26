@@ -1,4 +1,3 @@
-import { cn } from "cn"
 import {
   type ComponentProps,
   memo,
@@ -555,10 +554,7 @@ const Page = memo(
       <div
         ref={register}
         data-page={page}
-        className={cn(
-          "relative shrink-0 cursor-default overflow-hidden bg-white shadow-sm ring-1 shadow-black/5 ring-black/8",
-          text !== null && "cursor-pointer"
-        )}
+        className="relative shrink-0 cursor-default overflow-hidden bg-white shadow-sm ring-1 shadow-black/5 ring-black/8"
         style={{ width: `${width}px`, height: `${height}px` }}
       >
         <div ref={picture} className="absolute inset-0" aria-hidden="true" />
