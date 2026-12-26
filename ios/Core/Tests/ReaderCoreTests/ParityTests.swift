@@ -100,6 +100,7 @@ struct Parity: Decodable {
             let speed: Double
             let rate: Double
             let output: [Float]
+            let places: [Double]
         }
         let input: [Float]
         let cases: [Case]
@@ -381,7 +382,10 @@ private func short(_ text: String) -> String {
     @Test func stretch() {
         for each in parity.stretch.cases {
             let output = Stretch.stretch(parity.stretch.input, speed: each.speed, sampleRate: each.rate)
-            #expect(output == each.output, "stretch at \(each.speed)")
+            #expect(output.samples == each.output, "stretch at \(each.speed)")
+            for (seconds, place) in zip([0, 0.01, 0.02, 0.05, 0.1], each.places) {
+                #expect(abs(output.place(seconds) - place) < 1e-9, "the place at \(seconds) s at \(each.speed)")
+            }
         }
     }
 

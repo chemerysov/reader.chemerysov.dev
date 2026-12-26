@@ -495,11 +495,15 @@ await write(`${FIXTURES}/parity.json`, {
       [1.25, 24000],
       [2, 24000],
       [3.5, 24000],
+      [4, 24000],
       [1.5, 44100],
     ].map(([speed, rate]) => ({
       speed,
       rate,
-      output: [...stretching.stretch(signal, speed, rate)],
+      output: [...stretching.stretch(signal, speed, rate).samples],
+      places: [0, 0.01, 0.02, 0.05, 0.1].map(
+        stretching.stretch(signal, speed, rate).placeAt
+      ),
     })),
   },
   voiceFor: choices.flatMap((choice) =>

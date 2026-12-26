@@ -150,7 +150,8 @@ public final class SpeechPlayer {
         let offset: Double
         /// How long it plays, in seconds of the audio clock.
         let length: Double
-        let speed: Double
+        /// Its audio at the speed, which knows where in the speech it is.
+        let stretched: Stretched
     }
 
     /// A chunk, placed in the whole, and the part of the reading it is of.
@@ -400,7 +401,7 @@ public final class SpeechPlayer {
         guard Speeds.values.contains(speed), speed != state.speed else { return }
         state.speed = speed
         guard let current = scheduled.first else { return }
-        let offset = current.offset + max(0, output.currentTime - current.at) * current.speed
+        let offset = current.offset + current.stretched.place(max(0, output.currentTime - current.at))
         unschedule()
         pump(offset: offset)
     }
@@ -489,7 +490,7 @@ public final class SpeechPlayer {
             return played < chunks.count ? Position(chunk: chunks[played].chunk, word: nil) : nil
         }
         guard playing.index < chunks.count else { return nil }
-        let time = playing.offset + max(0, heard - playing.at) * playing.speed
+        let time = playing.offset + playing.stretched.place(max(0, heard - playing.at))
         // The word last begun, which stays through the pause after it.
         let word = words[playing.index]?.last { $0.from <= time }
         return Position(chunk: chunks[playing.index].chunk, word: word)
@@ -703,12 +704,12 @@ public final class SpeechPlayer {
         guard let generated = audio[index] else { return }
         let speed = state.speed
         let from = min(generated.samples.count, Int((offset * generated.sampleRate).rounded()))
-        var samples = Stretch.stretch(
+        let stretched = Stretch.stretch(
             from == 0 ? generated.samples : Array(generated.samples[from...]), speed: speed,
             sampleRate: generated.sampleRate)
         // A chunk with nothing to say still takes its place, as a moment of
         // silence, so that it ends like any other.
-        if samples.isEmpty { samples = [0] }
+        let samples = stretched.samples.isEmpty ? [0] : stretched.samples
         // What follows a piece that plays on leaves its pause; what starts a
         // reading, or follows a wait for speech, starts at once.
         let now = output.currentTime
@@ -721,7 +722,8 @@ public final class SpeechPlayer {
         output.schedule(samples, sampleRate: generated.sampleRate, at: at, id: sources)
         nextStartTime = at + length
         scheduled.append(
-            Scheduled(id: sources, index: index, at: at, offset: offset, length: length, speed: speed))
+            Scheduled(
+                id: sources, index: index, at: at, offset: offset, length: length, stretched: stretched))
         watchEnds()
     }
 

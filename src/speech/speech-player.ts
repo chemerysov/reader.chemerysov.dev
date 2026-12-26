@@ -113,7 +113,8 @@ type Scheduled = {
   offset: number
   /** How long it plays, in seconds of the audio clock. */
   length: number
-  speed: number
+  /** The seconds of speech gone by after so many of the audio clock. */
+  placeAt: (seconds: number) => number
 }
 
 /**
@@ -522,7 +523,7 @@ export class SpeechPlayer {
     }
     const offset =
       current.offset +
-      Math.max(0, context.currentTime - current.at) * current.speed
+      current.placeAt(Math.max(0, context.currentTime - current.at))
     this.#unschedule()
     this.#pump(offset)
   }
@@ -672,7 +673,7 @@ export class SpeechPlayer {
       return null
     }
     const time =
-      playing.offset + Math.max(0, heard - playing.at) * playing.speed
+      playing.offset + playing.placeAt(Math.max(0, heard - playing.at))
     // The word last begun, which stays through the pause after it.
     const words = this.#words.get(playing.index) ?? []
     const word = words.findLast((each) => each.from <= time) ?? null
@@ -994,7 +995,7 @@ export class SpeechPlayer {
       audio.samples.length,
       Math.round(offset * audio.sampleRate)
     )
-    const samples = stretch(
+    const { samples, placeAt } = stretch(
       audio.samples.subarray(from),
       speed,
       audio.sampleRate
@@ -1025,7 +1026,7 @@ export class SpeechPlayer {
       at,
       offset,
       length: buffer.duration,
-      speed,
+      placeAt,
     }
     this.#scheduled.push(scheduled)
     source.addEventListener(

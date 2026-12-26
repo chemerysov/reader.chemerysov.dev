@@ -29,22 +29,23 @@ function frequency(samples: Float32Array): number {
 describe("stretch", () => {
   it("leaves the audio as it is at normal speed", () => {
     const input = tone(220, 0.5)
-    expect(stretch(input, 1, RATE)).toBe(input)
+    expect(stretch(input, 1, RATE).samples).toBe(input)
   })
 
   it.each([0.75, 1.5, 2, 3, 4])(
     "plays %sx in the time it should, at the same pitch",
     (speed) => {
       const input = tone(220, 2)
-      const output = stretch(input, speed, RATE)
+      const { samples: output, placeAt } = stretch(input, speed, RATE)
       expect(output.length).toBe(Math.ceil(input.length / speed))
+      expect(placeAt(output.length / RATE)).toBeCloseTo(2, 1)
       expect(frequency(output)).toBeCloseTo(220, -1)
       expect(Math.abs(frequency(output) - 220)).toBeLessThan(5)
     }
   )
 
   it("keeps a steady tone at a steady level", () => {
-    const output = stretch(tone(220, 2), 2, RATE)
+    const { samples: output } = stretch(tone(220, 2), 2, RATE)
     let peak = 0
     let trough = Infinity
     // The loudest sample of each 10 ms, away from the edges.
@@ -60,8 +61,22 @@ describe("stretch", () => {
     expect(trough).toBeGreaterThan(0.4)
   })
 
+  // Between two frames nothing may be passed over: a click of 5 ms, as short
+  // as the burst of a "t", is heard wherever it falls.
+  it("keeps every short sound at 4x", () => {
+    for (let at = 0.5; at < 0.6; at += 0.007) {
+      const input = tone(150, 1.2)
+      const from = Math.round(at * RATE)
+      for (let i = 0; i < 120; i++) {
+        input[from + i]! += i % 6 < 3 ? 0.4 : -0.4
+      }
+      const { samples } = stretch(input, 4, RATE)
+      expect(samples.some((sample) => Math.abs(sample) > 0.6)).toBe(true)
+    }
+  })
+
   it("handles audio shorter than a frame", () => {
-    const output = stretch(tone(220, 0.01), 2, RATE)
+    const { samples: output } = stretch(tone(220, 0.01), 2, RATE)
     expect(output.length).toBe(120)
     expect(output.every(Number.isFinite)).toBe(true)
   })
