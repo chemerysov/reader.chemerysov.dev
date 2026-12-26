@@ -38,6 +38,16 @@ Then open `ios/Reader.xcodeproj`, or run the tests of everything that is not a s
 
 `node ./ios/tools/export.mjs`, from the repository's root, writes the voice catalog, the importers' script and the tests' fixtures again after a change to `src/speech/`, `src/import/` or `src/pdf/`. `ios/project.yml` is the source of the Xcode project (`xcodegen generate`).
 
+## Browser extension
+
+`extension/` holds an extension for Chrome that reads the page in the tab aloud, with the app's own voices, bar, keys and highlights. It does nothing in a page until its toolbar button is pressed, and is not in the Chrome Web Store.
+
+    pnpm build:extension
+
+Then, at `chrome://extensions`, switch on Developer mode and load `extension/dist/` with Load unpacked. `node test/extension.mjs` checks the build.
+
+The speech is made and played in one page of the extension that is out of sight, for every tab. The script put into a page finds the text of its article, leaves out what `src/import/` leaves out of a saved page, and draws the bar in a frame of its own.
+
 ## Use of AI
 
 Development of this repository is assisted by Claude, an AI model developed by Anthropic. Commits containing AI-generated code or text end with an `Assisted-by` trailer.

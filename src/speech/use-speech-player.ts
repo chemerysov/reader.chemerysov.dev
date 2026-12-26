@@ -24,7 +24,7 @@ let player: SpeechPlayer | null = null
 // One player for the whole app, created on first use so that its worker looks
 // for the voice in this browser as soon as the page renders. It follows the
 // settings from then on.
-function getPlayer(): SpeechPlayer {
+export function sharedPlayer(): SpeechPlayer {
   if (player === null) {
     let known = settings.get()
     const created = new SpeechPlayer(
@@ -54,7 +54,7 @@ function getPlayer(): SpeechPlayer {
 }
 
 export function useSpeechPlayer() {
-  const speechPlayer = getPlayer()
+  const speechPlayer = sharedPlayer()
   const state = useSyncExternalStore(
     speechPlayer.subscribe,
     speechPlayer.getSnapshot

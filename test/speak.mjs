@@ -216,7 +216,7 @@ if (moved > 0) fail("the text moves when the reading starts")
 
 // The word highlighted goes through the text in order, each a word of it.
 const heard = []
-const watch = setInterval(async () => {
+const look = async () => {
   const word = await page
     .evaluate(() => {
       const range = CSS.highlights.get("reader-word")?.values().next().value
@@ -232,7 +232,8 @@ const watch = setInterval(async () => {
     })
     .catch(() => null)
   if (word !== null && heard.at(-1)?.[0] !== word[0]) heard.push(word)
-}, 50)
+}
+const watch = setInterval(() => void look(), 50)
 await button("Resume").click()
 await page.locator('[data-status="ready"]').waitFor({ timeout: 120_000 })
 clearInterval(watch)

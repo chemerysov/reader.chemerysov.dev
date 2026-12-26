@@ -25,14 +25,24 @@ import {
 } from "@/lib/runs"
 import type { ReadText } from "@/lib/read-text"
 import type { Span } from "@/lib/segments"
-import type { SpeechPlayer } from "@/speech/speech-player"
+import type { Player } from "@/speech/speech-player"
 
 /** A text that scrolls with the page around it rather than on its own. */
 export type OnPage = {
   /** How much of the top of the window the page's header covers. */
   covered: () => number
-  /** What on the page is read text; the rest answers no click. */
-  readable: string
+  /**
+   * What on the page is read text; the rest answers no click. Where none is
+   * given, all of the view is.
+   */
+  readable?: string
+  /** What scrolls the text, where that is not the page as a whole. */
+  scroller?: () => HTMLElement
+  /**
+   * The page is another site's, read by the browser extension: Read
+   * selection is placed in the document, and nothing of the page is changed.
+   */
+  foreign?: boolean
 }
 
 type ReadingLayerProps = {
@@ -47,7 +57,7 @@ type ReadingLayerProps = {
   locate?: (x: number, y: number) => number | null
   /** Given for a text that is part of a page. */
   onPage?: OnPage
-  player: SpeechPlayer
+  player: Pick<Player, "position">
   /** The text is shown to be read. */
   shown: boolean
   /** A reading plays or is paused. */
@@ -68,6 +78,10 @@ type ReadingLayerProps = {
 
 export type ReadingHandle = { showReading: () => void }
 
+// What a click works by itself, so that it reads nothing.
+const PRESSED =
+  "a, button, summary, label, input, select, textarea, [role='button'], [role='link'], [role='tab'], [contenteditable]"
+
 // Keys that scroll the view when it has the focus.
 const SCROLL_KEYS = new Set([
   "ArrowUp",
@@ -80,7 +94,9 @@ const SCROLL_KEYS = new Set([
 
 /** What scrolls a text: its view, or the page it is part of. */
 const scrollerOf = (view: HTMLElement, onPage: OnPage | undefined) =>
-  onPage === undefined ? view : document.documentElement
+  onPage === undefined
+    ? view
+    : (onPage.scroller?.() ?? document.documentElement)
 
 /** Where on the screen a text is seen. */
 function boxOf(
@@ -90,8 +106,18 @@ function boxOf(
   if (onPage === undefined) {
     return view.getBoundingClientRect()
   }
-  const top = onPage.covered()
-  return { top, height: window.innerHeight - top }
+  const covered = onPage.covered()
+  const scroller = scrollerOf(view, onPage)
+  if (
+    scroller === document.documentElement ||
+    scroller === document.scrollingElement
+  ) {
+    return { top: covered, height: window.innerHeight - covered }
+  }
+  // A part of the page that scrolls by itself, as far as it is in the window.
+  const box = scroller.getBoundingClientRect()
+  const top = Math.max(box.top, covered)
+  return { top, height: Math.min(box.bottom, window.innerHeight) - top }
 }
 
 /**
@@ -335,7 +361,9 @@ export function ReadingLayer({
       word.clear()
       CSS.highlights.delete("reader-sentence")
       CSS.highlights.delete("reader-word")
-      repaint(view)
+      if (onPage?.foreign !== true) {
+        repaint(view)
+      }
     }
     // The text cannot change while it is read.
   }, [reading, player, ref, onPage])
@@ -347,7 +375,7 @@ export function ReadingLayer({
   const sentenceUnder = useEffectEvent(
     (view: HTMLElement, event: MouseEvent): Span | null => {
       if (
-        onPage !== undefined &&
+        onPage?.readable !== undefined &&
         !(
           event.target instanceof Element &&
           event.target.closest(onPage.readable) !== null
@@ -410,7 +438,7 @@ export function ReadingLayer({
         window.getSelection()?.isCollapsed === false ||
         hadSelection.current ||
         (event.target instanceof Element &&
-          event.target.closest("a, button") !== null)
+          event.target.closest(PRESSED) !== null)
       ) {
         return
       }
@@ -475,7 +503,11 @@ export function ReadingLayer({
       const rect = range.getBoundingClientRect()
       // What Read selection is placed in: the view's frame, or the page.
       const frame = (
-        onPage === undefined ? view.parentElement : document.body
+        onPage === undefined
+          ? view.parentElement
+          : onPage.foreign === true
+            ? document.documentElement
+            : document.body
       )?.getBoundingClientRect()
       if (span === null || frame === undefined) {
         setSelection(null)

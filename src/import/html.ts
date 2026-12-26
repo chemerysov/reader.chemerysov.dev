@@ -4,6 +4,15 @@
 import { type Block, Inline, type Style } from "./markdown"
 import { fromDataAddress, type Pictures } from "./pictures"
 import {
+  CHROME,
+  CHROME_NAMES,
+  CHROME_ROLES,
+  LINKED,
+  NOTE_MARK,
+  SKIPPED,
+  UNSEEN_NAMES,
+} from "./not-read"
+import {
   childrenOf,
   type Element,
   find,
@@ -21,91 +30,12 @@ export type Converted = {
   anchors: Map<string, number>
 }
 
-// Never part of what is read.
-const SKIPPED = new Set([
-  "audio",
-  "button",
-  "canvas",
-  "datalist",
-  "dialog",
-  "embed",
-  "head",
-  "iframe",
-  "input",
-  "map",
-  "noscript",
-  "object",
-  "rp",
-  "rt",
-  "script",
-  "select",
-  "style",
-  "template",
-  "textarea",
-  "title",
-  "video",
-])
-
 const BOLD = new Set(["b", "strong"])
 const ITALIC = new Set(["cite", "dfn", "em", "i", "var"])
 const STRUCK = new Set(["del", "s", "strike"])
 const CODE = new Set(["code", "kbd", "samp", "tt"])
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"])
 
-// Around a web page's article: its site's menus and the like.
-const CHROME = new Set(["aside", "footer", "nav"])
-const CHROME_ROLES = new Set([
-  "alert",
-  "banner",
-  "complementary",
-  "contentinfo",
-  "dialog",
-  "navigation",
-  "search",
-])
-// Words in the names sites give to what surrounds an article.
-const CHROME_NAMES = new Set([
-  "ad",
-  "ads",
-  "advert",
-  "advertisement",
-  "breadcrumb",
-  "breadcrumbs",
-  "comments",
-  "consent",
-  "cookie",
-  "cookies",
-  "disqus",
-  "metadata",
-  "modal",
-  "navbox",
-  "newsletter",
-  "noprint",
-  "pagination",
-  "paywall",
-  "popup",
-  "promo",
-  "related",
-  "share",
-  "sharing",
-  "sidebar",
-  "social",
-  "sponsored",
-  "subscribe",
-  "toc",
-])
-// Meant for screen readers or for nobody.
-const UNSEEN_NAMES = new Set([
-  "hidden",
-  "mw-editsection",
-  "screen-reader-text",
-  "sr-only",
-  "visually-hidden",
-  "visuallyhidden",
-])
-
-// The mark of a note: a number, a letter or a sign, perhaps in brackets.
-const NOTE_MARK = /^[[(]?(?:\d{1,4}|[a-z]|[*†‡§¶#]{1,3})[\])]?$/i
 // A picture's description that describes nothing.
 const EMPTY_ALT =
   /^(?:cover|image|img|logo|photo|picture|figure|icon|illustration|graphic)?\s*\d*$|\.(?:jpe?g|png|gif|svg|webp)$/i
@@ -176,9 +106,6 @@ function isLineNumber(element: Element): boolean {
 }
 
 const length = (element: Element) => textOf(element).replace(/\s+/g, "").length
-
-// What holds lists of links and little else: a menu, whatever it is called.
-const LINKED = new Set(["div", "ol", "section", "table", "ul"])
 
 function isChrome(element: Element, whole: number): boolean {
   if (

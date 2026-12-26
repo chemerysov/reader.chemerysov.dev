@@ -43,6 +43,8 @@ type PlayerBarProps = {
   waiting?: { label: string; share: number | null } | null | undefined
   /** What went wrong with the document, said while nothing is read. */
   issue?: string | null | undefined
+  /** Buttons after the speed, where the page has no header to hold them. */
+  more?: ReactNode
   onToggle: () => void
   onStop: () => void
   onStep: (direction: 1 | -1) => void
@@ -60,6 +62,7 @@ export function PlayerBar({
   page,
   waiting,
   issue,
+  more,
   onToggle,
   onStop,
   onStep,
@@ -156,6 +159,7 @@ export function PlayerBar({
           <Square className="fill-current" aria-hidden="true" />
         </BarButton>
         <SpeedMenu speed={state.speed} onChange={onSpeed} />
+        {more}
         {/* Said only while there is something to say. */}
         {status !== null && (
           <output
@@ -200,16 +204,16 @@ export function PlayerBar({
   )
 }
 
-function BarButton({
+export function BarButton({
   label,
   shortcut,
-  disabled,
+  disabled = false,
   onClick,
   children,
 }: {
   label: string
-  shortcut: Shortcut
-  disabled: boolean
+  shortcut?: Shortcut
+  disabled?: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -223,14 +227,22 @@ function BarButton({
             onClick={onClick}
             disabled={disabled}
             aria-label={label}
-            aria-keyshortcuts={shortcut.aria}
+            {...(shortcut !== undefined && {
+              "aria-keyshortcuts": shortcut.aria,
+            })}
           />
         }
       >
         {children}
       </TooltipTrigger>
       <TooltipContent>
-        {label} <Keys shortcut={shortcut} />
+        {shortcut === undefined ? (
+          label
+        ) : (
+          <>
+            {label} <Keys shortcut={shortcut} />
+          </>
+        )}
       </TooltipContent>
     </Tooltip>
   )

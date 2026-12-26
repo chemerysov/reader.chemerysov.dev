@@ -24,11 +24,13 @@ import type { PdfDocument } from "@/pdf/document"
 import { printedOf } from "@/pdf/printed"
 import type { PageText, Placed } from "@/pdf/text"
 import { baseOf, pageOf } from "@/pdf/types"
+import type { SpeechPlayer } from "@/speech/speech-player"
 
 type PdfViewProps = Omit<
   ComponentProps<typeof ReadingLayer>,
-  "view" | "text" | "runsOf" | "onPage" | "locate" | "handle"
+  "view" | "text" | "runsOf" | "onPage" | "locate" | "handle" | "player"
 > & {
+  player: SpeechPlayer
   doc: PdfDocument
   /** How wide a page is drawn, as a share of the width that fits the view. */
   zoom: number

@@ -54,6 +54,27 @@ export type PlayerState = {
 /** What is being heard: the chunk, and the word in it once there is one. */
 export type Position = { chunk: Chunk; word: WordTiming | null }
 
+/**
+ * A player as the bar, the reading layer, the voices and the settings use
+ * it. The browser extension has one that stands for a player in another
+ * page (`extension/src/remote-player.ts`).
+ */
+export type Player = Pick<
+  SpeechPlayer,
+  | "subscribe"
+  | "getSnapshot"
+  | "read"
+  | "sample"
+  | "pause"
+  | "resume"
+  | "leave"
+  | "stop"
+  | "step"
+  | "setSpeed"
+  | "forget"
+  | "position"
+>
+
 /** Where the models may run, as the reader set it. */
 export type DeviceChoice = Device | "auto"
 

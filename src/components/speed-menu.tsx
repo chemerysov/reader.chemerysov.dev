@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Keys } from "@/components/keys"
+import { usePortalContainer } from "@/components/portal"
 import {
   Tooltip,
   TooltipContent,
@@ -27,8 +28,11 @@ type SpeedMenuProps = {
 
 /** The speed in the player bar, with its menu. */
 export function SpeedMenu({ speed, onChange }: SpeedMenuProps) {
+  // In the extension's frame on another's page, an open menu leaves that
+  // page as it is: it locks no scrolling there.
+  const framed = usePortalContainer() !== undefined
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={!framed}>
       <Tooltip>
         <DropdownMenuTrigger
           render={

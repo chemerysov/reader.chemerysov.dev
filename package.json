@@ -18,6 +18,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --build && vite build",
+    "build:extension": "tsc --build && vite build -c ./extension/vite.config.ts && vite build -c ./extension/vite.config.ts --mode content",
     "preview": "vite preview",
     "typecheck": "tsc --build",
     "lint": "oxlint",
@@ -48,6 +49,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/chrome": "^0.3.10",
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

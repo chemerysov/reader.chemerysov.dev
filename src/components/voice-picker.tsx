@@ -38,12 +38,12 @@ import {
 import { keptModels } from "@/speech/files"
 import { byName, type Language, LANGUAGES } from "@/speech/languages"
 import { SAMPLES } from "@/speech/samples"
-import type { PlayerState, SpeechPlayer } from "@/speech/speech-player"
+import type { Player, PlayerState } from "@/speech/speech-player"
 
 type VoicePickerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  player: SpeechPlayer
+  player: Pick<Player, "forget" | "sample" | "stop">
   state: PlayerState
   /** The language to open on: that of the text, once it is known. */
   language: Language | null

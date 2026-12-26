@@ -1,0 +1,6 @@
+/* Reader's own styles, with every class the app's parts use: for the
+   extension's settings page, and for the bar it draws on a page
+   (./shadow-css.ts makes them fit for that). */
+@import "../../src/index.css";
+@source "../../src";
+@source "./";

@@ -1,9 +1,10 @@
-// Renders the pictures in public/ that come from others: favicon.ico (32 px)
+// Renders the pictures that come from others: in public/, favicon.ico (32 px)
 // and apple-touch-icon.png (180 px, square, since iOS rounds it) from
-// favicon.svg, and og-image.png, the picture links show, from the top of the
+// favicon.svg, with the browser extension's icons in extension/icons/, and
+// og-image.png, the picture links show, from the top of the
 // built landing page at 1200 × 630. Run after `pnpm build`, then build again
 // so they are in dist/; run it again when the icon or the page's look changes.
-import { readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 
 import { chromium } from "playwright"
 
@@ -44,6 +45,15 @@ await writeFile(
   await render(svg.replace(' rx="6"', ""), 180)
 )
 
+// The browser extension's icons, at the sizes Chrome asks for.
+await mkdir("extension/icons", { recursive: true })
+for (const size of [16, 32, 48, 128]) {
+  await writeFile(
+    `extension/icons/${size}.png`,
+    await render(svg, size, { omitBackground: true })
+  )
+}
+
 const site = await serve()
 const page = await browser.newPage({
   viewport: { width: 1200, height: 630 },
@@ -59,5 +69,5 @@ site.close()
 
 await browser.close()
 console.log(
-  "public/favicon.ico, public/apple-touch-icon.png, public/og-image.png"
+  "public/favicon.ico, public/apple-touch-icon.png, public/og-image.png, extension/icons/"
 )

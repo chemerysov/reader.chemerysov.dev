@@ -4,7 +4,7 @@
 // follows the code; what is held outside them is named below. A package that ships no licence text gets one from
 // ./licenses/<package>/; the build stops when neither has one.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { dirname, isAbsolute, join, resolve } from "node:path"
 import type { Plugin, Rolldown } from "vite"
 
 const LICENCE_FILE = /^(licen[cs]e|copying|notice)/i
@@ -100,11 +100,18 @@ function compiledIn(file: string): { dirs: string[]; inner: Inner[] } {
   return { dirs, inner }
 }
 
-/** Packages a stylesheet of the app imports, which Tailwind inlines. */
+/**
+ * Packages a stylesheet of the app imports, which Tailwind inlines, also
+ * through another stylesheet of the app that it imports.
+ */
 function cssImports(file: string, root: string): string[] {
   const css = readFileSync(file, "utf8")
-  return [...css.matchAll(/@import\s+["']([^"'./][^"']*)["']/g)].flatMap(
+  return [...css.matchAll(/@import\s+["']([^"']+)["']/g)].flatMap(
     ([, specifier = ""]) => {
+      if (specifier.startsWith(".")) {
+        const imported = resolve(dirname(file), specifier)
+        return existsSync(imported) ? cssImports(imported, root) : []
+      }
       const parts = specifier.split("/")
       const name = parts.slice(0, specifier.startsWith("@") ? 2 : 1).join("/")
       const dir = join(root, "node_modules", name)
@@ -223,7 +230,20 @@ function held(root: string): string[] {
   )
 }
 
-export function licenses({ source }: { source: string }): {
+export function licenses({
+  source,
+  whole = true,
+  base = ".",
+}: {
+  source: string
+  /** The folder the build names its files from, where not this one. */
+  base?: string
+  /**
+   * The build is all of Reader, so that a licence text kept for a package
+   * it does not include is a mistake. The browser extension is a part.
+   */
+  whole?: boolean
+}): {
   page: Plugin
   worker: Plugin
 } {
@@ -235,7 +255,11 @@ export function licenses({ source }: { source: string }): {
     for (const output of Object.values(bundle)) {
       const files =
         output.type === "chunk" ? output.moduleIds : output.originalFileNames
-      for (const file of files) {
+      for (const named of files) {
+        const file =
+          named.startsWith("\0") || isAbsolute(named)
+            ? named
+            : resolve(base, named)
         const dir = packageRoot(file) ?? helper(file, root)
         if (dir !== null) {
           packages.add(realpathSync(dir))
@@ -293,7 +317,7 @@ export function licenses({ source }: { source: string }): {
           ...sections.map((section) => section.split(/\s/)[0]),
           ...HELD.map(({ dir }) => dir),
         ])
-        for (const name of readdirSync(join(root, "licenses"))) {
+        for (const name of whole ? readdirSync(join(root, "licenses")) : []) {
           if (!listed.has(name)) {
             throw new Error(
               `./licenses/${name}/ is for a package the build no longer includes.`

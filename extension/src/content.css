@@ -1,0 +1,5 @@
+/* Reader's own styles, for the bar the extension draws on a page
+   (./shadow-css.ts makes them fit for it). */
+@import "../../src/index.css";
+@source "../../src";
+@source "./";

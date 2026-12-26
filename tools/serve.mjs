@@ -121,7 +121,7 @@ function headers(type) {
 
 export function serve(dir = "dist", host = "127.0.0.1") {
   const root = resolve(dir)
-  const server = createServer(async (req, res) => {
+  const answer = async (req, res) => {
     const path = decodeURIComponent(
       new URL(req.url ?? "/", "http://x").pathname
     )
@@ -216,7 +216,8 @@ export function serve(dir = "dist", host = "127.0.0.1") {
     } catch {
       res.writeHead(404, { "content-type": "text/plain" }).end("Not found\n")
     }
-  })
+  }
+  const server = createServer((req, res) => void answer(req, res))
   return new Promise((done) =>
     server.listen(0, host, () =>
       done({

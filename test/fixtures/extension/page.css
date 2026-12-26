@@ -1,0 +1,71 @@
+body {
+  margin: 0;
+  font:
+    18px/1.6 Georgia,
+    serif;
+  color: #1c1c1e;
+  background: #fff;
+}
+.top {
+  position: sticky;
+  top: 0;
+  height: 56px;
+  background: #f2f2f5;
+}
+main,
+.plain {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+.gone {
+  display: none;
+}
+.faint {
+  visibility: hidden;
+}
+.banner {
+  position: fixed;
+  right: 12px;
+  bottom: 140px;
+  background: #ffd;
+}
+pre {
+  background: #17171a;
+  color: #f4f4f6;
+  padding: 12px;
+}
+.night {
+  background: #111114;
+  color: #ececf1;
+}
+.night a {
+  color: #9db4ff;
+}
+.pane {
+  height: 100vh;
+  overflow-y: auto;
+}
+html.fixed,
+html.fixed body {
+  height: 100%;
+  overflow: hidden;
+}
+table {
+  border-collapse: collapse;
+}
+td,
+th {
+  padding: 4px 12px;
+  text-align: left;
+}
+.tall {
+  height: 1600px;
+}

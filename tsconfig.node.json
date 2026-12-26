@@ -5,5 +5,10 @@
     "lib": ["ES2024"],
     "types": ["node"]
   },
-  "include": ["./vite.config.ts", "./tools/"]
+  "include": [
+    "./vite.config.ts",
+    "./tools/",
+    "./extension/vite.config.ts",
+    "./extension/tools/"
+  ]
 }
