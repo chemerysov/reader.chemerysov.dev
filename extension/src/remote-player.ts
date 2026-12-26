@@ -12,6 +12,7 @@ import {
   type Shown,
   type ToBackground,
   type ToPlayer,
+  whyClosed,
 } from "./protocol"
 
 const STARTING: PlayerState = {
@@ -97,6 +98,7 @@ export class RemotePlayer implements Player {
 
   /** Once the settings are known, or are not to be had. */
   settled(): Promise<void> {
+    void this.#open()
     return Promise.race([
       this.#settled.promise,
       new Promise<void>((resolve) => setTimeout(resolve, SETTLING)),
@@ -179,10 +181,19 @@ export class RemotePlayer implements Player {
     return isReading(this.#state) ? this.#position : null
   }
 
-  /** Lets go of the player: a reading of this page ends with it. */
+  /**
+   * Lets go of the player: a reading of this page ends with it. What is asked
+   * for later connects to it anew.
+   */
   close() {
-    this.#port?.disconnect()
-    this.#port = null
+    const port = this.#port
+    if (port !== null) {
+      this.#lost = false
+      this.#text = null
+      this.#apart()
+      this.#update({ ...this.#state, status: "ready", pending: false })
+      port.disconnect()
+    }
   }
 
   #send(message: ToPlayer) {
@@ -212,31 +223,47 @@ export class RemotePlayer implements Player {
       await chrome.runtime.sendMessage(wake)
       const port = chrome.runtime.connect({ name: PLAYER_PORT })
       port.onMessage.addListener((message: FromPlayer) => this.#hear(message))
-      port.onDisconnect.addListener(() => this.#closed(port))
+      port.onDisconnect.addListener(() => {
+        whyClosed()
+        this.#closed(port)
+      })
       this.#port = port
       return port
     } catch {
-      this.#gone()
+      this.#asking = false
+      if (chrome.runtime?.id === undefined) {
+        this.#gone()
+      } else {
+        // The page was put aside while it waited for an answer.
+        this.#update({ ...this.#state, status: "ready", pending: false })
+      }
       return null
     }
+  }
+
+  /** The connection is over: nothing more is heard of what was asked. */
+  #apart() {
+    this.#port = null
+    this.#asking = false
+    // The settings may change before the next one.
+    this.#settled = Promise.withResolvers()
+    for (const done of this.#forgetting.values()) {
+      done()
+    }
+    this.#forgetting.clear()
   }
 
   #closed(port: chrome.runtime.Port) {
     if (this.#port !== port) {
       return
     }
-    this.#port = null
-    this.#asking = false
+    this.#apart()
     // An extension updated or removed leaves its scripts in the pages,
     // where they can reach nothing of it.
     if (chrome.runtime?.id === undefined) {
       this.#gone()
       return
     }
-    for (const done of this.#forgetting.values()) {
-      done()
-    }
-    this.#forgetting.clear()
     // The player's page closes after a long silence. A reading it held is
     // kept as paused, and goes on when it is resumed.
     if (isReading(this.#state) && !this.#state.sample && this.#text !== null) {

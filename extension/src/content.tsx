@@ -253,9 +253,12 @@ chrome.runtime.onMessage.addListener((message: ToPage, _sender, respond) => {
 
 // A page left is not read on: one kept by the browser to come back to would
 // otherwise show a reading that is over.
+// Its connection to the player is closed by Chrome in any case, without a
+// word to the page until it is back.
 addEventListener("pagehide", () => {
   asked = null
   close()
+  player?.close()
 })
 
 // A site that changes its page without loading another has a new text.

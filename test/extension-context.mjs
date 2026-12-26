@@ -68,6 +68,8 @@ export const context = await chromium.launchPersistentContext("", {
   channel: "chromium",
   headless: true,
   viewport: { width: 1200, height: 800 },
+  // Chrome keeps a page left for the Back button, which Playwright turns off.
+  ignoreDefaultArgs: ["--disable-back-forward-cache"],
   args: [
     ...muted.chromium.args,
     `--disable-extensions-except=${copy}`,
@@ -162,9 +164,31 @@ export const shot = async (page, name) => {
   }
 }
 
+// The list of errors that Chrome keeps of an extension and shows of it.
+const manager = await context.newPage()
+await manager.goto("chrome://extensions")
+await manager.evaluate(async (extensionId) => {
+  await chrome.developerPrivate.updateProfileConfiguration({
+    inDeveloperMode: true,
+  })
+  await chrome.developerPrivate.updateExtensionConfiguration({
+    extensionId,
+    errorCollection: true,
+  })
+}, id)
+export const recorded = () =>
+  manager.evaluate(async (extension) => {
+    const { runtimeErrors, manifestErrors } =
+      await chrome.developerPrivate.getExtensionInfo(extension)
+    return [...manifestErrors, ...runtimeErrors].map(
+      ({ message, source }) => `${source}: ${message}`
+    )
+  }, id)
+
 /** Says what went wrong in the pages, and closes the browser. */
 export async function finish() {
-  check(errors.length === 0, "no errors in the pages")
+  errors.push(...(await recorded()))
+  check(errors.length === 0, "no errors in the pages or the extension")
   for (const error of errors) {
     console.log(`     ${error}`)
   }

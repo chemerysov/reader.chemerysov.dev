@@ -11,6 +11,7 @@ import {
   PLAYER_PORT,
   type Shown,
   type ToPlayer,
+  whyClosed,
 } from "./protocol"
 
 type Port = chrome.runtime.Port
@@ -108,6 +109,7 @@ chrome.runtime.onConnect.addListener((port) => {
   post(port, { type: "state", state: stateFor(port) })
   port.onMessage.addListener((message: ToPlayer) => handle(port, message))
   port.onDisconnect.addListener(() => {
+    whyClosed()
     ports.delete(port)
     // A tab closed, or gone to another page, is no longer read.
     if (port === owner) {
@@ -117,10 +119,21 @@ chrome.runtime.onConnect.addListener((port) => {
   })
 })
 
+// Told once the player is done with what it is at: a reading begun anew, as
+// after a change of voice, is stopped for an instant, which a page would take
+// for its end.
+let telling = false
 player.subscribe(() => {
-  for (const port of ports) {
-    post(port, { type: "state", state: stateFor(port) })
+  if (telling) {
+    return
   }
+  telling = true
+  queueMicrotask(() => {
+    telling = false
+    for (const port of ports) {
+      post(port, { type: "state", state: stateFor(port) })
+    }
+  })
 })
 
 settings.subscribe(() => {

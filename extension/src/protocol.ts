@@ -50,3 +50,10 @@ export type ToPage = {
   /** The toolbar button or its key, or Read selection in the page's menu. */
   what: "action" | "selection"
 }
+
+/**
+ * Looks at why a connection closed, which Chrome records as an error of the
+ * extension unless it is looked at: a page put aside for the Back button
+ * closes its connection too.
+ */
+export const whyClosed = () => chrome.runtime?.lastError?.message
