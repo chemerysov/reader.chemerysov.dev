@@ -209,6 +209,15 @@ public final class SettingsStore {
     public var pageZoom: Double {
         didSet { defaults.set(pageZoom, forKey: "reader-page-zoom") }
     }
+    /// Whether the buttons that step the speed float over a text being read,
+    /// and where: how far across and down the room they have, from 0 to 1.
+    public var speedButtons: Bool {
+        didSet { defaults.set(speedButtons, forKey: "reader-speed-buttons") }
+    }
+    public var speedPlace: SIMD2<Double> {
+        didSet { defaults.set([speedPlace.x, speedPlace.y], forKey: "reader-speed-place") }
+    }
+    private static let corner = SIMD2(1.0, 1.0)
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -222,10 +231,15 @@ public final class SettingsStore {
         speed = step("reader-speed", .speeds)
         textSize = step("reader-text-size", .textSizes)
         pageZoom = step("reader-page-zoom", .pageZooms)
+        speedButtons = defaults.object(forKey: "reader-speed-buttons") as? Bool ?? true
+        let place = defaults.array(forKey: "reader-speed-place") as? [Double] ?? []
+        speedPlace = place.count == 2 ? SIMD2(place[0], place[1]) : Self.corner
     }
 
     /// Back to how Reader starts out.
     public func reset() {
         settings = .defaults
+        speedButtons = true
+        speedPlace = Self.corner
     }
 }

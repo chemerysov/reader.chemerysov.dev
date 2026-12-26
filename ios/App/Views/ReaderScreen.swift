@@ -38,6 +38,7 @@ struct ReaderScreen: View {
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
+            if model.reading, settings.speedButtons { SpeedButtons() }
             PlayerBar()
                 .onGeometryChange(for: Double.self) { $0.size.height } action: { barHeight = $0 }
         }
@@ -208,19 +209,37 @@ struct VoiceStatus: View {
     }
 }
 
-/// Text size or page size, typeface and theme, in one menu.
+/// Text size or page size, typeface and theme, in one panel, which stays
+/// open while they are tried.
 struct AppearanceMenu: View {
+    @State private var choosing = false
+
+    var body: some View {
+        Button("Appearance", systemImage: "textformat.size") { choosing = true }
+            .accessibilityIdentifier("appearance")
+            .popover(isPresented: $choosing) { AppearancePanel() }
+    }
+}
+
+struct AppearancePanel: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         @Bindable var settings = settings
-        Menu("Appearance", systemImage: "textformat.size") {
-            ControlGroup {
-                Button("Smaller", systemImage: "textformat.size.smaller") { model.zoom(-1) }
-                Button("Larger", systemImage: "textformat.size.larger") { model.zoom(1) }
+        let pages = model.pdf != nil
+        let size = pages ? settings.pageZoom : settings.textSize
+        let steps = pages ? Steps.pageZooms : Steps.textSizes
+        VStack(spacing: 14) {
+            HStack {
+                step(pages ? "Smaller pages" : "Smaller text", "textformat.size.smaller", -1, steps.next(size, -1) == size)
+                Text(pages ? "\(Int((size * 100).rounded()))%" : "\(Int(size)) pt")
+                    .monospacedDigit().fixedSize()
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("size")
+                step(pages ? "Larger pages" : "Larger text", "textformat.size.larger", 1, steps.next(size, 1) == size)
             }
-            if model.pdf == nil {
+            if !pages {
                 Picker("Typeface", selection: $settings.settings.typeface) {
                     Text("Sans").tag(Typeface.sans)
                     Text("Serif").tag(Typeface.serif)
@@ -232,5 +251,20 @@ struct AppearanceMenu: View {
                 Text("Dark").tag(Theme.dark)
             }
         }
+        .pickerStyle(.segmented)
+        .padding(16)
+        .frame(width: 280)
+        .presentationCompactAdaptation(.popover)
+    }
+
+    private func step(_ label: String, _ image: String, _ direction: Int, _ ends: Bool) -> some View {
+        Button {
+            model.zoom(direction)
+        } label: {
+            Image(systemName: image).frame(width: 52, height: 30)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel(label)
+        .disabled(ends)
     }
 }

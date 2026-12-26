@@ -193,6 +193,71 @@ struct SpeedMenu: View {
     }
 }
 
+/// Faster and slower, a step at a time, over a text being read. The two are
+/// moved together by dragging either, and stay where they were left.
+struct SpeedButtons: View {
+    @Environment(AppModel.self) private var model
+    @Environment(SettingsStore.self) private var settings
+    @State private var size = CGSize(width: 48, height: 124)
+    @GestureState private var moved = CGSize.zero
+
+    var body: some View {
+        GeometryReader { area in
+            let room = CGSize(
+                width: max(1, area.size.width - size.width), height: max(1, area.size.height - size.height))
+            let place = place(moved, in: room)
+            pair
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                .offset(x: place.x * room.width, y: place.y * room.height)
+                .highPriorityGesture(
+                    // Measured on the screen, since what is dragged moves.
+                    DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                        .updating($moved) { drag, moved, _ in moved = drag.translation }
+                        .onEnded { settings.speedPlace = self.place($0.translation, in: room) })
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
+        // Clear of the bar and of what floats above it.
+        .padding(.bottom, 150)
+    }
+
+    private var pair: some View {
+        let speed = model.player.state.speed
+        return VStack(spacing: 0) {
+            step("Faster", "plus", 1)
+            Text(Speeds.format(speed))
+                .font(.footnote.weight(.medium)).monospacedDigit()
+                .frame(width: 48, height: 20)
+                .accessibilityLabel("Speed, \(Speeds.format(speed))")
+            step("Slower", "minus", -1)
+        }
+        .padding(.vertical, 4)
+        .background(.regularMaterial, in: Capsule())
+        .contentShape(Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+        .sensoryFeedback(.selection, trigger: speed)
+    }
+
+    private func step(_ label: String, _ image: String, _ direction: Int) -> some View {
+        let speed = model.player.state.speed
+        let next = Speeds.next(speed, direction)
+        return Button {
+            model.setSpeed(next)
+        } label: {
+            Image(systemName: image).font(.body.weight(.semibold))
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .disabled(next == speed)
+        .accessibilityLabel(label)
+    }
+
+    private func place(_ moved: CGSize, in room: CGSize) -> SIMD2<Double> {
+        let at = settings.speedPlace + SIMD2(moved.width / room.width, moved.height / room.height)
+        return at.clamped(lowerBound: SIMD2(0, 0), upperBound: SIMD2(1, 1))
+    }
+}
+
 /// The speed in the settings, drawn as the menus beside it are.
 struct SpeedRow: View {
     @Environment(AppModel.self) private var model

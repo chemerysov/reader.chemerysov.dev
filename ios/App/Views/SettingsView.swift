@@ -59,6 +59,7 @@ struct SettingsView: View {
             }
             Section("Reading") {
                 SpeedRow()
+                Toggle("Speed buttons while reading", isOn: $store.speedButtons)
                 Picker("Text size", selection: $store.textSize) {
                     ForEach(Steps.textSizes.values, id: \.self) { Text("\(Int($0))").tag($0) }
                 }
