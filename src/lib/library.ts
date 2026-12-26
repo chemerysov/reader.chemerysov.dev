@@ -385,6 +385,19 @@ export async function keepPosition(
   })
 }
 
+/**
+ * Whether an entry is kept as it is open: with the place its reading came to
+ * and, for a text that can be written in, its last words.
+ */
+export async function isKept(
+  id: number,
+  position: number,
+  text: string | null
+): Promise<boolean> {
+  const body = await library.bodies.get(id)
+  return body?.position === position && (text === null || body.text === text)
+}
+
 /** Makes a folder in another, or at the top. */
 export async function addFolder(
   name: string,

@@ -74,6 +74,8 @@ type LibraryPageProps = {
 export type LibraryHandle = {
   /** Does what a key does in the library; says whether it was such a key. */
   onKey: (event: KeyboardEvent) => boolean
+  /** Whether nothing is selected or searched for. */
+  isIdle: () => boolean
 }
 
 // What a drag of the library's own lines is known by.
@@ -318,6 +320,7 @@ export function LibraryPage({
   })
 
   useImperativeHandle(handle, () => ({
+    isIdle: () => !selecting && query === "",
     onKey(event) {
       if (event.key === "Escape") {
         if (selecting) {

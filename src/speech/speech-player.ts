@@ -89,6 +89,9 @@ const SCHEDULED_SECONDS = 12
 // is ready or the piece after the first is, so that it does not start only
 // to stop again.
 const READY_SECONDS = 4
+// The next part of a document is asked for this many chunks before the end of
+// what is known of it.
+const NEAR_END = 3
 // Chunks kept after they are heard, for stepping back.
 const KEPT_BEHIND = 3
 
@@ -403,10 +406,13 @@ export class SpeechPlayer {
         ? current.offset + (context.currentTime - current.at) * current.speed
         : 0
     const to = this.#played + (direction === -1 && begun > 1.5 ? 0 : direction)
-    if (to >= this.#chunks.length) {
-      this.stop()
-    } else {
+    if (to < this.#chunks.length) {
       this.#seek(Math.max(0, to))
+    } else if (this.#reading?.open === true) {
+      // Past what is known of a document, whose next part is waited for.
+      this.#seek(this.#chunks.length)
+    } else {
+      this.stop()
     }
   }
 
@@ -969,6 +975,10 @@ export class SpeechPlayer {
     this.#update({ chunkIndex: index })
     this.#pump()
     this.#fill()
+    // Near the end of what is known, without waiting for its speech.
+    if (index >= this.#chunks.length - NEAR_END) {
+      this.#more()
+    }
   }
 
   /** The voice could not be loaded, or the worker stopped. */

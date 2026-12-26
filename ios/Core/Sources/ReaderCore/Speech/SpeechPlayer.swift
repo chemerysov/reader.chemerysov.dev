@@ -110,6 +110,9 @@ public final class SpeechPlayer {
     // listening is ready or the piece after the first is, so that it does
     // not start only to stop again.
     private static let readySeconds = 4.0
+    // The next part of a document is asked for this many chunks before the
+    // end of what is known of it.
+    private static let nearEnd = 3
     // Chunks kept after they are heard, for stepping back.
     private static let keptBehind = 3
     // Audio that starts now is started a moment later, so that its first
@@ -311,10 +314,14 @@ public final class SpeechPlayer {
             begun = current.offset + (output.currentTime - current.at) * current.speed
         }
         let to = played + (direction == -1 && begun > 1.5 ? 0 : direction)
-        if to >= chunks.count {
-            stop()
-        } else {
+        if to < chunks.count {
             seek(max(0, to))
+        } else if reading?.open == true {
+            // Past what is known of a document, whose next part is waited
+            // for.
+            seek(chunks.count)
+        } else {
+            stop()
         }
     }
 
@@ -700,6 +707,8 @@ public final class SpeechPlayer {
         state.chunkIndex = index
         pump()
         fill()
+        // Near the end of what is known, without waiting for its speech.
+        if index >= chunks.count - Self.nearEnd { more() }
     }
 
     /// The voice could not be loaded, or the speaker stopped.

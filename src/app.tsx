@@ -58,6 +58,7 @@ import type { Section } from "@/import"
 import { keepTaken, problemOf, takeFile } from "@/lib/files"
 import {
   keepPictures,
+  isKept,
   keepPosition,
   keepText,
   keptPicture,
@@ -69,6 +70,7 @@ import {
 } from "@/lib/library"
 import { Pictures, type PictureSource } from "@/lib/pictures"
 import { partedText } from "@/lib/read-text"
+import { hasOther, renew } from "@/lib/renewal"
 import {
   hrefOf,
   isForHere,
@@ -97,6 +99,11 @@ const TEXT =
 
 // A text is kept once the reader has stopped typing for this long.
 const KEEP_AFTER = 600
+// How often a tab out of sight looks for a newer version, in milliseconds.
+const RENEW_EVERY = 15 * 60_000
+// How many times it is tried to take one, while something is still being kept
+// or a voice is loading.
+const RENEW_TRIES = 6
 // The opening of a text that a voice reads as a sample.
 const EXCERPT = 180
 // What is told from the start of a text: its language.
@@ -222,7 +229,12 @@ export function App() {
   const pdfHandle = useRef<PdfHandle>(null)
   const libraryHandle = useRef<LibraryHandle>(null)
   const picker = useRef<HTMLInputElement>(null)
-  const pickFiles = () => picker.current?.click()
+  // The files are chosen in a window of the system's.
+  const picking = useRef(false)
+  const pickFiles = () => {
+    picking.current = true
+    picker.current?.click()
+  }
   // How many times another text was put in the reader.
   const puts = useRef(0)
   // The PDF that is open, at hand for whatever closes it.
@@ -817,6 +829,63 @@ export function App() {
     Math.abs(page - leapt.spot.page) <= 2
       ? { page: leapt.from, onReturn: () => history.back() }
       : null
+
+  // An open tab takes the site's newer version in the library, where nothing
+  // is lost by it: a text is kept with the place its reading came to.
+  const canRenew = useEffectEvent(
+    () =>
+      route.view === "library" &&
+      (entry !== null || !hasText) &&
+      adding === null &&
+      !opening &&
+      !picking.current &&
+      !state.pending &&
+      state.status !== "playing" &&
+      // A voice is being downloaded.
+      state.loadProgress === null &&
+      libraryHandle.current?.isIdle() !== false &&
+      document.querySelector(
+        "[role=dialog], [role=alertdialog], [role=menu]"
+      ) === null
+  )
+  // What is written, and how far it was read, is kept a moment later.
+  const isSaved = useEffectEvent(
+    async () =>
+      entry === null || (await isKept(entry, position, isText ? text : null))
+  )
+  const renewSoon = useEffectEvent(async (tries: number): Promise<void> => {
+    if (canRenew() && (await isSaved()) && canRenew()) {
+      renew()
+    } else if (tries > 1) {
+      await new Promise((resolve) => setTimeout(resolve, KEEP_AFTER))
+      await renewSoon(tries - 1)
+    }
+  })
+  useEffect(() => {
+    const look = () => {
+      // The files chosen come after the focus does.
+      if (picking.current) {
+        setTimeout(() => {
+          picking.current = false
+        }, 1000)
+        return
+      }
+      void hasOther()
+        .then((other) => (other ? renewSoon(RENEW_TRIES) : undefined))
+        // A library that cannot be read is left as it is.
+        .catch(() => undefined)
+    }
+    look()
+    // On the way back to the tab, and while it waits out of sight.
+    const waiting = setInterval(() => document.hidden && look(), RENEW_EVERY)
+    document.addEventListener("visibilitychange", look)
+    window.addEventListener("focus", look)
+    return () => {
+      clearInterval(waiting)
+      document.removeEventListener("visibilitychange", look)
+      window.removeEventListener("focus", look)
+    }
+  }, [route.view])
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     // Keys pressed in a dialog or a menu are its own: Escape closes it, and a

@@ -203,4 +203,43 @@ private func loudness(_ samples: [Float]) -> Double {
             #expect(abs(gap - pause / 2) < 1e-6, "a gap of \(gap) s before sentence \(index + 2)")
         }
     }
+
+    /// A document is handed over a part at a time: steps taken faster than
+    /// its parts come do not end the reading, and it ends with the last.
+    @MainActor @Test func stepsOverTheEndsOfParts() async throws {
+        let output = FakeOutput()
+        let player = SpeechPlayer(
+            preferences: Preferences(choice: VoiceChoice(voice: VoiceRef(model: .kittenNano, voice: "eleanor"))),
+            speed: 1, output: output
+        ) { hear in SpeechWorker(store: models, espeak: espeak, hear: hear) }
+        let parts = 6
+        func text(_ part: Int) -> String { "Part \(part) opens here. It goes on for a while. Then it ends." }
+        player.read(
+            text(0),
+            within: Within(base: 0) { base in
+                let next = base / 1000 + 1
+                try await Task.sleep(for: .milliseconds(120))
+                return next < parts ? Part(text: text(next), base: next * 1000) : nil
+            })
+        func wait(_ what: () -> Bool) async throws {
+            for _ in 0..<1500 where !what() {
+                try await Task.sleep(for: .milliseconds(10))
+                if player.state.status == .playing { output.advance(0.01) }
+            }
+            #expect(what())
+        }
+        try await wait { player.position()?.word != nil }
+        for _ in 0..<12 {
+            player.step(1)
+            try await Task.sleep(for: .milliseconds(5))
+            #expect(player.state.status == .playing)
+        }
+        // Where it waited, it goes on with the part that comes.
+        try await wait { (player.place() ?? 0) >= 1000 && player.position()?.word != nil }
+        for _ in 0..<400 where player.state.status == .playing {
+            player.step(1)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(player.state.status == .ready)
+    }
 }
