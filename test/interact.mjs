@@ -195,6 +195,17 @@ check(
   "pointing at a sentence lights it up"
 )
 
+// The white beside a short text is not the text.
+await page.mouse.move(secondPoint.x + 500, secondPoint.y)
+await page.waitForTimeout(100)
+check(
+  (await page.evaluate(() => CSS.highlights.get("reader-hover")?.size)) === 0,
+  "pointing at the white beside a sentence lights up nothing"
+)
+await page.mouse.click(secondPoint.x + 500, secondPoint.y)
+await page.waitForTimeout(200)
+check((await button("Pause").count()) === 0, "and a click there reads nothing")
+
 // Clicking a sentence reads from it to the end.
 await page.mouse.click(secondPoint.x, secondPoint.y)
 await page.getByText("Sentence 1 of 2").waitFor({ timeout: 600_000 })

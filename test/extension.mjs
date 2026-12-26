@@ -26,6 +26,7 @@ import {
   watch,
   worker,
 } from "./extension-context.mjs"
+import { checkHover } from "./hover.mjs"
 
 // A reading of a page, from its top.
 
@@ -128,6 +129,41 @@ await shot(page, "speeds")
 await menu.getByRole("menuitemradio", { name: "2×", exact: true }).click()
 await bar(page).getByRole("button", { name: "Speed, 2×" }).waitFor()
 check(true, "a speed is chosen in the menu")
+
+// The mouse over the text, and in the white beside it. The menu keeps the
+// keys until it has gone.
+await menu.waitFor({ state: "detached" })
+await page.keyboard.press("Space")
+await bar(page).getByRole("button", { name: "Resume" }).waitFor()
+await page.evaluate(() => scrollTo(0, 0))
+await page.waitForTimeout(400)
+const climbed = page.getByText("The keeper climbed the stairs at dusk")
+const { white, letter } = await checkHover(page, climbed, check)
+const before = await lit(page)
+await page.mouse.click(...white)
+await page.waitForTimeout(300)
+check(
+  (await bar(page).getByRole("button", { name: "Resume" }).isVisible()) &&
+    (await lit(page)).sentence === before.sentence,
+  "a click in the white reads nothing"
+)
+await page.mouse.move(letter.left + 2, letter.top + 8)
+const rested = () =>
+  page.evaluate(
+    () =>
+      CSS.highlights.get("reader-hover")?.values().next().value?.cloneContents()
+        .textContent ?? null
+  )
+const first = await rested()
+await page.evaluate(() => scrollBy(0, 74))
+await page.waitForTimeout(150)
+check(
+  first !== null && (await rested()) !== first,
+  "what is lit up is what the page brings under a resting mouse"
+)
+await page.evaluate(() => scrollTo(0, 0))
+await page.keyboard.press("Space")
+await bar(page).getByRole("button", { name: "Pause" }).waitFor()
 
 // A click on a sentence.
 await page

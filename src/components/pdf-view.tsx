@@ -88,7 +88,10 @@ function blocksOf(text: PageText): Map<number, Placed[]> {
   return blocks
 }
 
-/** The word of a page nearest a point of it, within the block around it. */
+/**
+ * The word of a page at a point of it, or beside it by no more than the space
+ * between two words or two lines.
+ */
 function wordAt(text: PageText, x: number, y: number): Placed | null {
   let nearest: Placed | null = null
   let least = Infinity
@@ -110,6 +113,9 @@ function wordAt(text: PageText, x: number, y: number): Placed | null {
       const { word } = place
       const dx = Math.max(word.x - x, 0, x - (word.x + word.w))
       const dy = Math.max(word.y - y, 0, y - (word.y + word.h))
+      if (dx > word.size / 2 || dy > word.size) {
+        continue
+      }
       // The line under the point before the word nearest to it.
       const distance = dx + dy * 4
       if (distance < least) {

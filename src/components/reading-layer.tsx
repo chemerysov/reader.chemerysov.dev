@@ -18,15 +18,10 @@ import { Button } from "@/components/ui/button"
 import { KbdGroup } from "@/components/ui/kbd"
 import { Glide } from "@/lib/glide"
 import { inPopup, isControl, shortcuts } from "@/lib/keyboard"
-import {
-  boundaryOffset,
-  rangeOf,
-  readRuns,
-  type Run,
-  spokenOffset,
-} from "@/lib/runs"
+import { boundaryOffset, rangeOf, readRuns, type Run } from "@/lib/runs"
 import type { ReadText } from "@/lib/read-text"
 import type { Span } from "@/lib/segments"
+import { sorted } from "@/lib/sorted"
 import type { Player } from "@/speech/speech-player"
 
 /** A text that scrolls with the page around it rather than on its own. */
@@ -177,12 +172,56 @@ function repaint(view: HTMLElement) {
     view.style.backgroundColor === "" ? "rgb(255 255 255 / 0)" : ""
 }
 
-/** The place in the spoken text under a point, if it falls on read text. */
+// How far beside its letters a text is still pointed at, in pixels: a finger
+// is less exact than a mouse.
+const BESIDE = { mouse: 3, touch: 14 }
+
+type Letter = { at: number; box: DOMRect; between: number }
+
+/** The letter of a run at a place in it, or the next one that way. */
+function letterAt(
+  run: Run | undefined,
+  from: number,
+  way: 1 | -1
+): Letter | null {
+  if (run === undefined) {
+    return null
+  }
+  const { node } = run
+  let place = from
+  // The space between two words may be folded away, and has no box then.
+  while (/\s/.test(node.data[place] ?? "")) {
+    place += way
+  }
+  if (place < 0 || place >= node.length) {
+    return null
+  }
+  const letter = new Range()
+  letter.setStart(node, place)
+  letter.setEnd(node, place + 1)
+  const box = letter.getBoundingClientRect()
+  // How high its line is, beyond the letter itself.
+  const line =
+    node.parentElement === null
+      ? 0
+      : Number.parseFloat(getComputedStyle(node.parentElement).lineHeight) || 0
+  return {
+    at: run.at + place,
+    box,
+    between: Math.max(0, (line - box.height) / 2) + 1,
+  }
+}
+
+/**
+ * The place in the spoken text under a point, if it falls on read text. The
+ * browser gives the letter nearest to a point, however far away it is.
+ */
 function offsetAt(
   x: number,
   y: number,
   view: HTMLElement,
-  runs: Run[]
+  runs: Run[],
+  beside: number
 ): number | null {
   let node: Node | undefined
   let offset = 0
@@ -200,9 +239,41 @@ function offsetAt(
     node = range?.startContainer
     offset = range?.startOffset ?? 0
   }
-  return node !== undefined && view.contains(node)
-    ? spokenOffset(runs, node, offset)
-    : null
+  if (node === undefined || !view.contains(node)) {
+    return null
+  }
+  const index = runs.findIndex((run) => run.node === node)
+  const run = runs[index]
+  if (run === undefined) {
+    return null
+  }
+  // The letters on both sides of the place, which may be in other runs, as
+  // far as they are on the line under the point.
+  const last = runs[index - 1]
+  const near = [
+    letterAt(run, offset - 1, -1) ??
+      letterAt(last, (last?.node.length ?? 0) - 1, -1),
+    letterAt(run, offset, 1) ?? letterAt(runs[index + 1], 0, 1),
+  ].flatMap((letter) =>
+    letter !== null &&
+    y >= letter.box.top - letter.between &&
+    y <= letter.box.bottom + letter.between
+      ? {
+          at: letter.at,
+          height: letter.box.height,
+          away: Math.max(letter.box.left - x, 0, x - letter.box.right),
+        }
+      : []
+  )
+  const [first, second] = sorted(near, (a, b) => a.away - b.away)
+  if (first === undefined) {
+    return null
+  }
+  // Between two words of a line, also of one spread out to the margin, but
+  // not between a number and what stands beside it, or two columns.
+  const amid =
+    second !== undefined && first.away + second.away <= first.height * 0.8
+  return amid || first.away <= beside ? first.at : null
 }
 
 /**
@@ -391,20 +462,23 @@ export function ReadingLayer({
   // that ends a selection, or only clears one, reads nothing, and one on a
   // link follows it.
   const sentenceUnder = useEffectEvent(
-    (view: HTMLElement, event: MouseEvent): Span | null => {
+    (view: HTMLElement, on: Element | null, x: number, y: number) => {
       if (
         onPage?.readable !== undefined &&
-        !(
-          event.target instanceof Element &&
-          event.target.closest(onPage.readable) !== null
-        )
+        (on === null || on.closest(onPage.readable) === null)
       ) {
         return null
       }
       const offset =
         locate === undefined
-          ? offsetAt(event.clientX, event.clientY, view, runs.current)
-          : locate(event.clientX, event.clientY)
+          ? offsetAt(
+              x,
+              y,
+              view,
+              runs.current,
+              touched.current ? BESIDE.touch : BESIDE.mouse
+            )
+          : locate(x, y)
       return offset === null ? null : (text?.sentenceAt(offset) ?? null)
     }
   )
@@ -425,11 +499,18 @@ export function ReadingLayer({
       pointedAt = -1
       highlight?.clear()
     }
-    const pointAt = (event: PointerEvent) => {
-      if (highlight === null || event.pointerType !== "mouse") {
+    // Where the mouse is, while it is over the view.
+    let mouse: { x: number; y: number } | null = null
+    const look = () => {
+      if (highlight === null || mouse === null) {
         return
       }
-      const sentence = selecting.current ? null : sentenceUnder(view, event)
+      const { x, y } = mouse
+      const on = document.elementFromPoint(x, y)
+      const sentence =
+        selecting.current || on === null || !view.contains(on)
+          ? null
+          : sentenceUnder(view, on, x, y)
       const start = sentence?.start ?? -1
       if (start === pointedAt) {
         return
@@ -442,6 +523,25 @@ export function ReadingLayer({
           : rangeOf(runs.current, sentence.start, sentence.end)
       if (range !== null) {
         highlight.add(range)
+      }
+    }
+    const pointAt = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") {
+        touched.current = false
+        mouse = { x: event.clientX, y: event.clientY }
+        look()
+      }
+    }
+    const away = () => {
+      mouse = null
+      leave()
+    }
+    // The text goes on under a mouse that rests, as when the page scrolls.
+    let frame = 0
+    const moved = () => {
+      if (mouse !== null) {
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(look)
       }
     }
     const press = (event: PointerEvent) => {
@@ -460,7 +560,12 @@ export function ReadingLayer({
       ) {
         return
       }
-      const sentence = sentenceUnder(view, event)
+      const sentence = sentenceUnder(
+        view,
+        event.target instanceof Element ? event.target : null,
+        event.clientX,
+        event.clientY
+      )
       if (sentence !== null) {
         readFrom(sentence.start)
       }
@@ -468,11 +573,17 @@ export function ReadingLayer({
     const listening = new AbortController()
     const { signal } = listening
     view.addEventListener("pointermove", pointAt, { signal })
-    view.addEventListener("pointerleave", leave, { signal })
+    view.addEventListener("pointerleave", away, { signal })
+    window.addEventListener("scroll", moved, {
+      signal,
+      capture: true,
+      passive: true,
+    })
     view.addEventListener("pointerdown", press, { signal })
     view.addEventListener("click", click, { signal })
     return () => {
       listening.abort()
+      cancelAnimationFrame(frame)
       highlight?.clear()
       if (highlight !== null) {
         CSS.highlights.delete("reader-hover")
