@@ -19,7 +19,7 @@ import { chromium } from "playwright"
 
 const KEPT = resolve("node_modules/.cache/reader-fixtures")
 // Raised when the fixtures change, so that old ones are made again.
-const VERSION = 10
+const VERSION = 13
 
 /** What the paper says, for the checks to look for. */
 export const PAPER = {
@@ -171,19 +171,20 @@ export const REPORT = {
   opening:
     "Toy sales in the twelve countries rose in 2025 [7]. Building sets rose faster,",
   marked: "their sixth year of growth in a row.",
+  // The names of the columns, said before every cell, have no place there.
   rows: [
-    "Rule Product safety [20] What it requires A kit for ages 14 and over is an ordinary product under this rule.",
-    "Relief for a small seller None. The operator can be a paid service",
-    "Rule Consumer rights [36] What it requires Fourteen days to withdraw without a reason",
-    "Rule Guarantee What it requires At least two years Relief for a small seller None",
+    "Product safety [20] A kit for ages 14 and over is an ordinary product under this rule.",
+    "address. None. The operator can be a paid service Consumer rights [36]",
+    "Fourteen days to withdraw without a reason Goods made to the buyer's order",
+    "Guarantee At least two years None",
   ],
   caption: "Figure 1. Demand per person in four markets.",
   chartLabel: "Sweden",
   after: "Demand is highest in the north, where spending is higher.",
   account: [
-    "Revenue 2024 £m 389.9 2023 £m 364.3",
-    "Administrative expenses 2024 £m (133.6) 2023 £m (106.3)",
-    "Profit before tax 2024 £m 258.4 2023 £m 259.7",
+    "Revenue 389.9 364.3",
+    "Administrative expenses (133.6) (106.3)",
+    "Profit before tax 258.4 259.7",
   ],
   pairs: ["Germany A packaging register entry", "Italy A fee for pictures"],
 }
@@ -272,7 +273,26 @@ const report = `<!doctype html><html lang="en"><meta charset="utf-8">
 </div>
 </body></html>`
 
-/** How many pages the book has, and where its chapters start. */
+/** A table longer than a window, whose columns have short names. */
+export const TOWNS = {
+  names: ["Town", "Size", "Known for"],
+  rows: Array.from({ length: 36 }, (_, at) => [
+    `${["Alder", "Birch", "Cedar", "Elm", "Hazel", "Linden"][at % 6]}${["ford", "ham", "ton", "wick", "bury", "dale"][Math.floor(at / 6)]}`,
+    String(120 + at * 7),
+    ["glass", "a mill by the river and the long bridge over it", "salt"][
+      at % 3
+    ],
+  ]),
+}
+const towns = `<!doctype html><title>Towns</title><style>
+  body { font: 12pt/1.6 sans-serif } table { border-collapse: collapse }
+  th, td { text-align: left; vertical-align: top; padding: 2pt 24pt 2pt 0; max-width: 2.4in }
+</style><h1>Towns</h1><table><tr>${TOWNS.names
+  .map((name) => `<th>${name}</th>`)
+  .join("")}</tr>${TOWNS.rows
+  .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`)
+  .join("")}</table><p>That is all of them.</p>`
+
 /** Pages that lead to one another, as the slides of a deck do. */
 const linked = `<!doctype html><title>Pages that lead on</title>
 <style>section { break-after: page; font: 12pt/1.5 serif } .deep { margin-top: 5in }</style>
@@ -291,6 +311,7 @@ sources <a href="#deep">far down another</a>. <a href="#s3"><svg width="60" heig
 <p>${fill(6, at)}</p>${at === 8 ? `<p id="deep" class="deep">Here the sources are named.</p>` : ""}</section>`
 ).join("")}`
 
+/** How many pages the book has, and where its chapters start. */
 export const BOOK = { pages: 320, chapterEvery: 16 }
 
 const book = () => {
@@ -451,6 +472,16 @@ async function make() {
 
     await page.setContent(linked, { waitUntil: "load" })
     await page.pdf({ ...pdf, path: join(KEPT, "links.pdf") })
+
+    await page.setContent(towns, { waitUntil: "load" })
+    await page.pdf({ ...pdf, path: join(KEPT, "towns.pdf"), tagged: true })
+    // The same table as text.
+    await writeFile(
+      join(KEPT, "towns.md"),
+      `# Towns\n\n${[TOWNS.names, TOWNS.names.map(() => "---"), ...TOWNS.rows]
+        .map((row) => `| ${row.join(" | ")} |`)
+        .join("\n")}\n\nThat is all of them.\n`
+    )
 
     await page.setContent(book(), { waitUntil: "load" })
     await page.pdf({

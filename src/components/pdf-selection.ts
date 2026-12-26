@@ -121,7 +121,7 @@ class Selected {
       const { word } = each.piece
       const dx = Math.max(word.x - x, 0, x - (word.x + word.w))
       const dy = Math.max(word.y - y, 0, y - (word.y + word.h))
-      if (!each.piece.echo && dx + dy * 4 < least) {
+      if (dx + dy * 4 < least) {
         least = dx + dy * 4
         nearest = each
       }

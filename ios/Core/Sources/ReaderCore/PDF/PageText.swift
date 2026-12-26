@@ -7,6 +7,9 @@ public struct Placed: Equatable, Sendable {
     public var word: PageWord
     /// Which of the page's blocks it is in.
     public var block: Int
+    /// It is in the name of a table's column, said before a cell under it:
+    /// the view does not go there as it is said, nor back down for the cell.
+    public var isName = false
 }
 
 /// The text of a page as it is read aloud, and where each of its words is on
@@ -112,7 +115,7 @@ public struct PageText: Equatable, Sendable {
 
         /// Says words one after another, after `lead` when anything is said
         /// yet.
-        func run(_ words: [Read], _ block: Int, _ lead: String) {
+        func run(_ words: [Read], _ block: Int, _ lead: String, isName: Bool = false) {
             for (position, (word, startsLine)) in words.enumerated() {
                 let opens = position == 0
                 if cut, startsLine || (opens && lead == " "), Self.small.test(word.text) {
@@ -133,7 +136,7 @@ public struct PageText: Equatable, Sendable {
                 }
                 let at = spoken.units
                 spoken += word.text
-                places.append(Placed(at: at, end: spoken.units, word: word, block: block))
+                places.append(Placed(at: at, end: spoken.units, word: word, block: block, isName: isName))
                 cut = Self.hyphenated.test(word.text)
             }
         }
@@ -173,7 +176,7 @@ public struct PageText: Equatable, Sendable {
                     let name = names.flatMap { column < $0.count ? $0[column] : nil } ?? []
                     if name.contains(where: { Tables.said.test($0.word.text) }) {
                         cut = false
-                        run(name, index, lead)
+                        run(name, index, lead, isName: true)
                         spoken += Tables.afterName(Self.text(of: name))
                         lead = " "
                     }

@@ -119,7 +119,13 @@ describe("what is copied", () => {
       },
     }
     const printed = all([table])
-    expect(printed.some(({ piece }) => piece.echo)).toBe(true)
+    // Said with every row, and lit up or gone to in none.
+    expect(printed.slice(0, 3).map(({ piece }) => piece.at)).toEqual([
+      null,
+      null,
+      null,
+    ])
+    expect(printed).toHaveLength(8)
     expect(copied(printed)).toBe(
       "Rule\tWhat\tFee\nSafety\t\tNone\n\tTwo years\t5"
     )

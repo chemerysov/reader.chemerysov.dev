@@ -13,6 +13,11 @@ export type Placed = {
   word: Word
   /** Which of the page's blocks it is in. */
   block: number
+  /**
+   * It is in the name of a table's column, said before a cell under it: the
+   * view does not go there as it is said, nor back down for the cell.
+   */
+  isName: boolean
 }
 
 export type PageText = { spoken: string; places: Placed[] }
@@ -139,7 +144,12 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
   const isCompound = compoundsOf(blocks)
 
   /** Says words one after another, after `lead` when anything is said yet. */
-  const run = (words: readonly Read[], block: number, lead: string) => {
+  const run = (
+    words: readonly Read[],
+    block: number,
+    lead: string,
+    isName = false
+  ) => {
     words.forEach(({ word, startsLine }, position) => {
       const opens = position === 0
       if (
@@ -164,7 +174,7 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
       }
       const at = spoken.length
       spoken += word.text
-      places.push({ at, end: spoken.length, word, block })
+      places.push({ at, end: spoken.length, word, block, isName })
       cut = HYPHENATED.test(word.text)
     })
   }
@@ -209,7 +219,7 @@ export function pageText(blocks: readonly Block[], reads: Reads): PageText {
         const name = names?.[column] ?? []
         if (name.some(({ word }) => SAID.test(word.text))) {
           cut = false
-          run(name, index, lead)
+          run(name, index, lead, true)
           spoken += afterName(textOf(name))
           lead = " "
         }

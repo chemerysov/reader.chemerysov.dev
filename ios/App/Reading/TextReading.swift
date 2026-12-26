@@ -600,7 +600,9 @@ struct ReadingTextView: UIViewRepresentable {
             if next != nil, model.following, settings.follow { bring(animated: true) }
         }
 
-        /// Holds the line being read a third of the way down the view.
+        /// Holds the line being read a third of the way down the view, or
+        /// above that while it is in sight, as the cells of a tall row are
+        /// by turns.
         func bring(animated: Bool) {
             guard let view, let shown, let lit else { return }
             let at = lit.word ?? lit.sentence
@@ -611,6 +613,7 @@ struct ReadingTextView: UIViewRepresentable {
             // Only when the reading moves to another line.
             guard top != line || !animated else { return }
             line = top
+            guard !animated || !isHeld(top, in: view) else { return }
             let room = max(0, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
             let target = min(room, max(-view.adjustedContentInset.top, top - view.bounds.height / 3))
             if abs(target - view.contentOffset.y) > 1 {
@@ -975,4 +978,12 @@ struct WritingTextView: UIViewRepresentable {
             super.paste(sender)
         }
     }
+}
+
+/// Whether a line of what a view scrolls is where a reading is held: in sight
+/// under its bar, and no further down than a third of it.
+@MainActor
+func isHeld(_ top: CGFloat, in view: UIScrollView) -> Bool {
+    let down = top - view.contentOffset.y
+    return down >= view.adjustedContentInset.top + 24 && down <= view.bounds.height / 3 + 1
 }

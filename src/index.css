@@ -273,14 +273,6 @@
   outline-offset: 2px;
 }
 
-/* The name of a table's column, said again for a later row: it lies over the
-   name itself, which is the one selected. */
-.pdf-words > span[data-echo] {
-  pointer-events: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
 /* A selection is painted line by line (src/components/pdf-selection.ts): the
    browser would paint each word apart, one over the edge of another. */
 .pdf-words > *::selection {

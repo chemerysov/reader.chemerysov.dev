@@ -268,7 +268,7 @@ private func short(_ text: String) -> String {
                 captions: true, footnotes: true, tables: true, references: true, formulas: true, charts: true,
                 pictures: true, running: true, marks: true)
             #expect(PageText(blocks: blocks, reads: all).spoken == each.all, "all of \(each.name)")
-            #expect(text.places.map { [$0.at, $0.end] } == each.places)
+            #expect(text.places.map { [$0.at, $0.end, $0.isName ? 1 : 0] } == each.places)
             #expect(
                 Printed.copied([Printed.words(of: blocks, text: text)]) == each.copied, "what is copied of \(each.name)")
         }

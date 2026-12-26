@@ -428,13 +428,19 @@ export function ReadingLayer({
         if (heard !== null && isLit().sentence) {
           sentence.add(heard)
         }
-        if (current !== null && isLit().word) {
-          word.add(current)
-        }
-        const followed = current ?? heard
-        latest.current = followed
-        if (followed !== null && isFollowing()) {
-          hold(view, onPage, followed, glide)
+        // Words said that are not printed there, as the name of a column
+        // before each cell under it, are nowhere, and the view stays put.
+        const followed = position.word === null ? heard : current
+        if (followed !== null && !followed.collapsed) {
+          if (current !== null && isLit().word) {
+            word.add(current)
+          }
+          latest.current = followed
+          if (isFollowing()) {
+            hold(view, onPage, followed, glide)
+          }
+        } else if (heard === null) {
+          latest.current = null
         }
       }
       frame = requestAnimationFrame(tick)

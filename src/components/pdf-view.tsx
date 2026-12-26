@@ -653,22 +653,19 @@ const Page = memo(
         return span
       }
       const laidWords = pieces.map((piece, index) => {
-        const { word, at, line, echo } = piece
-        const link = echo ? null : linkOf(links, word)
+        const { word, at, line } = piece
+        const link = linkOf(links, word)
         const span = put(word.text, word.x, word.y, word.w, word.h, link)
         order.set(span, index * 2)
         if (at !== null) {
           span.dataset["at"] = String(base + at)
-        }
-        if (echo) {
-          span.dataset["echo"] = ""
         }
         // The space up to the next word of its line, so that a sentence is
         // lit up, and selected, as one stretch; and one of no width where the
         // line ends, so that its last word is not one with the next.
         const next = pieces[index + 1]
         const gap = next === undefined ? 0 : next.word.x - (word.x + word.w)
-        const goesOn = next?.line === line && next.echo === echo
+        const goesOn = next?.line === line
         if (!goesOn || (gap > 0.2 && gap < word.h * 6)) {
           const space = put(
             " ",
@@ -681,9 +678,6 @@ const Page = memo(
               : null
           )
           order.set(space, index * 2 + 1)
-          if (echo) {
-            space.dataset["echo"] = ""
-          }
         }
         return { piece, span }
       })

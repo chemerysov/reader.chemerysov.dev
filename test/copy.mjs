@@ -47,7 +47,7 @@ async function pick(name) {
 /** A place on the page: a share of the way across the nth such word. */
 const at = async (word, share, nth = 0) => {
   const box = await page
-    .locator(".pdf-words > span:not([data-echo])")
+    .locator(".pdf-words > span")
     .filter({ hasText: new RegExp(`^${word}$`) })
     .nth(nth)
     .boundingBox()

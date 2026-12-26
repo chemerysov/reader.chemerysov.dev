@@ -17,12 +17,9 @@ export type Printed = {
   line: number
   /** Where it is in a table. */
   cell?: { row: number; column: number }
-  /** The name of a column said again for a later row: lit up as it is read,
-   *  and neither selected nor copied. */
-  echo: boolean
 }
 
-type Placing = Omit<Printed, "at" | "echo">
+type Placing = Omit<Printed, "at">
 
 // What stands around the text. It is copied only where nothing else is
 // selected, so that a paragraph copied over the end of a page is whole.
@@ -134,12 +131,6 @@ export function printedOf(blocks: readonly Block[], text: PageText): Printed[] {
   const printed: Printed[] = []
   for (const block of orderOf(blocks, text)) {
     const inBlock = words[block]!
-    const table = blocks[block]!.table
-    const names =
-      table?.header === true && table.rows.length > 1
-        ? new Set(inBlock.filter((each) => each.cell?.row === 0))
-        : null
-    const byWord = new Map(inBlock.map((each) => [each.word, each]))
     // Each word once, where it is printed, with its place if it has one.
     let next = 0
     const take = (until: Word | null) => {
@@ -148,19 +139,13 @@ export function printedOf(blocks: readonly Block[], text: PageText): Printed[] {
         if (each.word === until) {
           break
         }
-        printed.push({ ...each, at: null, echo: false })
+        printed.push({ ...each, at: null })
       }
     }
     for (const place of text.places) {
-      if (place.block !== block) {
-        continue
-      }
-      const each = byWord.get(place.word)!
-      if (names?.has(each) === true) {
-        printed.push({ ...each, at: place.at, echo: true })
-      } else {
+      if (place.block === block && !place.isName) {
         take(place.word)
-        printed.push({ ...each, at: place.at, echo: false })
+        printed.push({ ...inBlock[next]!, at: place.at })
         next++
       }
     }
@@ -174,9 +159,8 @@ export type Picked = { page: number; piece: Printed; from: number; to: number }
 
 /** The words selected that are copied, and shown as selected. */
 export function kept(picked: readonly Picked[]): Picked[] {
-  const words = picked.filter(({ piece }) => !piece.echo)
-  const text = words.filter(({ piece }) => !ASIDE.has(piece.kind))
-  return text.length > 0 ? text : words
+  const text = picked.filter(({ piece }) => !ASIDE.has(piece.kind))
+  return text.length > 0 ? text : [...picked]
 }
 
 const DENSE =

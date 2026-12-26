@@ -392,7 +392,11 @@ await write(`${FIXTURES}/parity.json`, {
       spoken: text.spoken,
       // With everything read that can be.
       all: pageTexts.pageText(blocks, ALL).spoken,
-      places: text.places.map(({ at, end }) => [at, end]),
+      places: text.places.map(({ at, end, isName }) => [
+        at,
+        end,
+        isName ? 1 : 0,
+      ]),
       copied: printed.copied(
         printed.printedOf(blocks, text).map((piece) => ({
           page: 0,

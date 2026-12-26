@@ -266,8 +266,10 @@ struct PdfReadingView: UIViewRepresentable {
             let page = Pages.page(of: next.sentence.start)
             guard let text = pdf.document.text(page) else { return }
             let base = Pages.base(of: page)
+            // The names of a table's columns, said before the cells under
+            // them, are neither lit up nor gone to.
             let within = text.places.filter {
-                $0.at >= next.sentence.start - base && $0.end <= next.sentence.end - base
+                !$0.isName && $0.at >= next.sentence.start - base && $0.end <= next.sentence.end - base
             }
             // The sentence as one stretch for each of its lines.
             var lines: [CGRect] = []
@@ -286,8 +288,9 @@ struct PdfReadingView: UIViewRepresentable {
                 overlay.sentence = settings.highlightSentence ? lines : []
                 overlay.word = settings.highlightWord ? word.map { rect($0.word) } : nil
             }
-            if model.following, settings.follow, let box = word.map({ rect($0.word) }) ?? lines.first {
-                bring(box, on: page)
+            let followed = next.word == nil ? lines.first : word.map { rect($0.word) }
+            if model.following, settings.follow, let followed {
+                bring(followed, on: page)
             }
         }
 
@@ -309,7 +312,9 @@ struct PdfReadingView: UIViewRepresentable {
             scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: target), animated: false)
         }
 
-        /// Holds the line being read a third of the way down the view.
+        /// Holds the line being read a third of the way down the view, or
+        /// above that while it is in sight, as the cells of a tall row are
+        /// by turns.
         private func bring(_ box: CGRect, on page: Int) {
             guard let view, let scroll, let shown = view.document?.page(at: page) else { return }
             let inFile = pdf.document.file.inFile(
@@ -319,6 +324,7 @@ struct PdfReadingView: UIViewRepresentable {
             // Only when the reading moves to another line.
             guard line == nil || abs(top - (line ?? 0)) > 2 else { return }
             line = top
+            guard !isHeld(top, in: scroll) else { return }
             let room = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
             let target = min(room, max(-scroll.adjustedContentInset.top, top - view.bounds.height / 3))
             if abs(target - scroll.contentOffset.y) > 1 {
