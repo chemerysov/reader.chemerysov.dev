@@ -424,7 +424,7 @@ async function others() {
   await page.goto(`${base}/app/`, { waitUntil: "load" })
   await page.locator('input[type="file"]').setInputFiles(pdf)
   await page.waitForFunction(
-    () => document.querySelectorAll(".pdf-words span[data-at]").length > 40
+    () => document.querySelectorAll(".pdf-words [data-at]").length > 40
   )
   await look("pdf")
   await button(/^Page 1 of/).click()

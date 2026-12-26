@@ -19,6 +19,7 @@ const KEYS: [string, Shortcut][] = [
   ["Previous or next sentence", both(shortcuts.previous, shortcuts.next)],
   ["Read the selection", shortcuts.readSelection],
   ["Follow the reading", shortcuts.follow],
+  ["Back from a link in a PDF", shortcuts.back],
   ["Slower or faster", shortcuts.speed],
   ["Smaller or larger", both(shortcuts.smaller, shortcuts.larger)],
   ["Edit the text", shortcuts.edit],

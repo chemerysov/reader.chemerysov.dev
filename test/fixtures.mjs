@@ -19,7 +19,7 @@ import { chromium } from "playwright"
 
 const KEPT = resolve("node_modules/.cache/reader-fixtures")
 // Raised when the fixtures change, so that old ones are made again.
-const VERSION = 9
+const VERSION = 10
 
 /** What the paper says, for the checks to look for. */
 export const PAPER = {
@@ -273,6 +273,24 @@ const report = `<!doctype html><html lang="en"><meta charset="utf-8">
 </body></html>`
 
 /** How many pages the book has, and where its chapters start. */
+/** Pages that lead to one another, as the slides of a deck do. */
+const linked = `<!doctype html><title>Pages that lead on</title>
+<style>section { break-after: page; font: 12pt/1.5 serif } .deep { margin-top: 5in }</style>
+${Array.from(
+  { length: 12 },
+  (_, at) => `<section id="s${at + 1}"><h1>Part ${at + 1}</h1>
+${
+  at === 0
+    ? `<p>The figures stand on <a href="#s7">a later page of this document</a>, and their
+sources <a href="#deep">far down another</a>. <a href="#s3"><svg width="60" height="40"><rect width="60" height="40" fill="navy"/></svg></a></p>
+<p>More is said <a href="https://example.com/more">on another site</a>, which is not this one.</p>`
+    : at === 6
+      ? `<p>This part leads <a href="#s10">to one after it</a>, and says no more than that.</p>`
+      : ""
+}
+<p>${fill(6, at)}</p>${at === 8 ? `<p id="deep" class="deep">Here the sources are named.</p>` : ""}</section>`
+).join("")}`
+
 export const BOOK = { pages: 320, chapterEvery: 16 }
 
 const book = () => {
@@ -430,6 +448,9 @@ async function make() {
       { waitUntil: "load" }
     )
     await page.pdf({ ...pdf, path: join(KEPT, "quarterly-notes.pdf") })
+
+    await page.setContent(linked, { waitUntil: "load" })
+    await page.pdf({ ...pdf, path: join(KEPT, "links.pdf") })
 
     await page.setContent(book(), { waitUntil: "load" })
     await page.pdf({

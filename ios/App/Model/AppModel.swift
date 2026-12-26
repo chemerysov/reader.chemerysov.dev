@@ -72,6 +72,11 @@ final class AppModel {
     var editing = true
     /// The page of a PDF in sight.
     var page = 0
+    /// The links of a PDF followed from one place to another, the last of
+    /// which Back undoes.
+    private(set) var leaps: [Leap] = []
+    /// Asks the screen that shows the PDF to go back to a place.
+    private(set) var returned: (times: Int, offset: Double) = (0, 0)
     /// The view keeps what is being read in sight until the reader scrolls
     /// by hand, and again from Follow reading or the next reading.
     var following = true
@@ -100,6 +105,14 @@ final class AppModel {
     @ObservationIgnored private var noted = (place: -1, finished: false)
     @ObservationIgnored private var documents: (text: String, said: Said, document: TextDocument)?
     @ObservationIgnored private var detectedFor: (sample: String, language: Language)?
+
+    /// A step by a link of a PDF: the page it was pressed on, how far the
+    /// view was scrolled, and the page it led to.
+    struct Leap {
+        var from: Int
+        var offset: Double
+        var to: Int
+    }
 
     struct VoicesRequest: Identifiable {
         let id = UUID()
@@ -757,6 +770,34 @@ final class AppModel {
         }
         showReading += 1
     }
+
+    /// Shows another page of a PDF.
+    func show(page to: Int) {
+        // The reading goes on where it is; the view no longer follows it.
+        if reading { following = false }
+        page = to
+    }
+
+    /// A link of the PDF led to another page of it.
+    func leapt(_ leap: Leap) {
+        if reading { following = false }
+        leaps.append(leap)
+    }
+
+    /// The page to go back to, while where a link led is in sight.
+    var origin: Int? {
+        guard pdf != nil, let last = leaps.last, abs(page - last.to) <= 2 else { return nil }
+        return last.from
+    }
+
+    func goBack() {
+        guard let last = leaps.popLast() else { return }
+        if reading { following = false }
+        returned = (returned.times + 1, last.offset)
+    }
+
+    /// Another PDF is shown.
+    func forgetLeaps() { leaps = [] }
 
     /// Shows another section of a book, from its top.
     func goTo(_ to: Int) {

@@ -41,7 +41,7 @@ async function pick(name) {
   await page.locator('input[type="file"]').setInputFiles(join(files, name))
   await page.locator('[data-page="0"] canvas').waitFor()
   await page.waitForFunction(
-    () => document.querySelectorAll(".pdf-words span[data-at]").length > 40
+    () => document.querySelectorAll(".pdf-words [data-at]").length > 40
   )
 }
 /** A place on the page: a share of the way across the nth such word. */

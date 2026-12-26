@@ -51,6 +51,8 @@ export const shortcuts = {
   /** The browser's own. */
   copy: { keys: [modifier.label, "C"], aria: `${modifier.aria}+C` },
   follow: { keys: ["F"], aria: "F" },
+  /** To where a link of a PDF was pressed. */
+  back: { keys: ["B"], aria: "B" },
   edit: { keys: ["E"], aria: "E" },
   done: { keys: ["Esc"], aria: "Escape" },
   newText: { keys: ["N"], aria: "N" },

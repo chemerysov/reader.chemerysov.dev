@@ -5,7 +5,7 @@
 import { keepPage, keptPage } from "@/lib/library"
 import type { Part, SpeechPlayer } from "@/speech/speech-player"
 
-import type { OutlineEntry, PageSize, Pdf, Written } from "./engine"
+import type { OutlineEntry, PageLink, PageSize, Pdf, Written } from "./engine"
 import { furnitureKey, layOut } from "./layout"
 import { byTags, type Marked } from "./tags"
 import { linesOf } from "./lines"
@@ -484,6 +484,10 @@ export class PdfDocument {
 
   outline(): Promise<OutlineEntry[]> {
     return this.pdf.outline()
+  }
+
+  links(page: number): Promise<PageLink[]> {
+    return this.pdf.links(page)
   }
 
   close() {

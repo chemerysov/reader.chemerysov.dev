@@ -49,11 +49,7 @@ const LONG = 600_000
 const wordsOf = (index) =>
   page.evaluate(
     (at) =>
-      [
-        ...document.querySelectorAll(
-          `[data-page="${at}"] .pdf-words span[data-at]`
-        ),
-      ]
+      [...document.querySelectorAll(`[data-page="${at}"] .pdf-words [data-at]`)]
         .map((span) => span.textContent)
         .join(" ")
         // A word cut by the end of its line, as it is read.
@@ -63,7 +59,7 @@ const wordsOf = (index) =>
 const hasWords = (index, count = 40) =>
   page.waitForFunction(
     ([at, least]) =>
-      document.querySelectorAll(`[data-page="${at}"] .pdf-words span[data-at]`)
+      document.querySelectorAll(`[data-page="${at}"] .pdf-words [data-at]`)
         .length >= least,
     [index, count],
     { timeout: LONG }
@@ -262,7 +258,7 @@ for (let i = 0; i < 2; i++) {
 // A selection is read alone.
 await page.evaluate(() => {
   const spans = [
-    ...document.querySelectorAll('[data-page="1"] .pdf-words span[data-at]'),
+    ...document.querySelectorAll('[data-page="1"] .pdf-words [data-at]'),
   ]
   const from = spans.findIndex((span) => span.textContent === "Whoever")
   const range = new Range()
@@ -309,7 +305,7 @@ await page.waitForFunction(
 const larger = await widthOf()
 const still = await page.evaluate(() => {
   const span = [
-    ...document.querySelectorAll('[data-page="0"] .pdf-words span[data-at]'),
+    ...document.querySelectorAll('[data-page="0"] .pdf-words [data-at]'),
   ].find((each) => each.textContent === "Listening")
   const box = span.getBoundingClientRect()
   const sheet = span.closest("[data-page]").getBoundingClientRect()
@@ -340,7 +336,7 @@ await page.keyboard.press("Escape")
 await view.waitFor()
 await page.waitForFunction(
   (footnote) =>
-    ![...document.querySelectorAll('[data-page="0"] .pdf-words span[data-at]')]
+    ![...document.querySelectorAll('[data-page="0"] .pdf-words [data-at]')]
       .map((span) => span.textContent)
       .join(" ")
       .includes(footnote),

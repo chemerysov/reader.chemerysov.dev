@@ -378,13 +378,13 @@ const sheet = page.getByLabel("Document", { exact: true })
 await sheet.waitFor({ timeout: LONG })
 await page.waitForFunction(
   () =>
-    document.querySelectorAll('[data-page="0"] .pdf-words span[data-at]')
-      .length > 40,
+    document.querySelectorAll('[data-page="0"] .pdf-words [data-at]').length >
+    40,
   null,
   { timeout: LONG }
 )
 const recognised = await page.evaluate(() =>
-  [...document.querySelectorAll('[data-page="0"] .pdf-words span[data-at]')]
+  [...document.querySelectorAll('[data-page="0"] .pdf-words [data-at]')]
     .map((span) => span.textContent)
     .join(" ")
 )

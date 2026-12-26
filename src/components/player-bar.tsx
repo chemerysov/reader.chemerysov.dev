@@ -2,11 +2,13 @@ import { cn } from "cn"
 import {
   LoaderCircle,
   LocateFixed,
+  type LucideIcon,
   Pause,
   Play,
   SkipBack,
   SkipForward,
   Square,
+  Undo2,
 } from "lucide-react"
 import type { ReactNode, RefObject } from "react"
 
@@ -32,6 +34,8 @@ type PlayerBarProps = {
   following: boolean
   /** A reading would go on from where the last one stopped. */
   resumes: boolean
+  /** The page a link was pressed on, counted from 0, and the way back to it. */
+  origin?: { page: number; onReturn: () => void } | null
   /** What sits above the bar, such as a note on the text's language. */
   notice: ReactNode
   /**
@@ -52,12 +56,42 @@ type PlayerBarProps = {
   onFollow: () => void
 }
 
+/** A button above the bar, for as long as there is a use for it. */
+function Floating({
+  label,
+  Icon,
+  shortcut,
+  onClick,
+}: {
+  label: string
+  Icon: LucideIcon
+  shortcut: Shortcut
+  onClick: () => void
+}) {
+  return (
+    <Button
+      variant="outline"
+      onClick={onClick}
+      aria-keyshortcuts={shortcut.aria}
+      size="lg"
+      className="pointer-events-auto animate-in gap-3 rounded-xl bg-popover/90 px-3 shadow-lg shadow-black/5 backdrop-blur-md duration-200 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none dark:bg-popover/90 dark:shadow-black/40 pointer-fine:pr-1.5"
+    >
+      <span className="flex items-center gap-1.5">
+        <Icon aria-hidden="true" />
+        {label}
+      </span>
+      <Keys shortcut={shortcut} className="pointer-coarse:hidden" />
+    </Button>
+  )
+}
+
 export function PlayerBar({
   ref,
   state,
   hasText,
   following,
   resumes,
+  origin,
   notice,
   page,
   waiting,
@@ -95,22 +129,25 @@ export function PlayerBar({
       className="pointer-events-none absolute inset-x-0 bottom-6 flex flex-col items-center gap-2 px-4"
     >
       {notice}
-      {/* Once the reader has scrolled away from the reading. */}
-      {reading && !following && (
-        <Button
-          variant="outline"
-          onClick={onFollow}
-          aria-keyshortcuts={shortcuts.follow.aria}
-          size="lg"
-          className="pointer-events-auto animate-in gap-3 rounded-xl bg-popover/90 px-3 shadow-lg shadow-black/5 backdrop-blur-md duration-200 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none dark:bg-popover/90 dark:shadow-black/40 pointer-fine:pr-1.5"
-        >
-          <span className="flex items-center gap-1.5">
-            <LocateFixed aria-hidden="true" />
-            Follow reading
-          </span>
-          <Keys shortcut={shortcuts.follow} className="pointer-coarse:hidden" />
-        </Button>
-      )}
+      <div className="flex flex-wrap justify-center gap-2 empty:hidden">
+        {origin != null && (
+          <Floating
+            label={`Back to page ${origin.page + 1}`}
+            Icon={Undo2}
+            shortcut={shortcuts.back}
+            onClick={origin.onReturn}
+          />
+        )}
+        {/* Once the reader has scrolled away from the reading. */}
+        {reading && !following && (
+          <Floating
+            label="Follow reading"
+            Icon={LocateFixed}
+            shortcut={shortcuts.follow}
+            onClick={onFollow}
+          />
+        )}
+      </div>
       {/* On a phone the status takes a line of its own, above the buttons, so
           that they stay where they are when it comes and goes. */}
       <div className="pointer-events-auto relative flex items-center gap-1 overflow-hidden rounded-xl border bg-popover/90 p-1.5 shadow-lg shadow-black/5 backdrop-blur-md max-sm:flex-wrap max-sm:justify-center dark:shadow-black/40">

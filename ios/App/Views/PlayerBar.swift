@@ -14,6 +14,14 @@ struct PlayerBar: View {
         var failed = false
     }
 
+    /// A button above the bar, for as long as there is a use for it.
+    private func floating(_ title: String, _ image: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: image, action: action)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .background(.regularMaterial, in: Capsule())
+    }
+
     var body: some View {
         let state = model.player.state
         let reading = model.reading
@@ -23,12 +31,15 @@ struct PlayerBar: View {
             if let language = model.language, model.dismissed != language, model.hasText {
                 LanguageHint(language: language)
             }
-            // Once the reader has scrolled away from the reading.
-            if reading, !model.following {
-                Button("Follow reading", systemImage: "scope") { model.follow() }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .background(.regularMaterial, in: Capsule())
+            HStack(spacing: 8) {
+                // The way back from where a link of a PDF led.
+                if let origin = model.origin {
+                    floating("Back to page \(origin + 1)", "arrow.uturn.backward") { model.goBack() }
+                }
+                // Once the reader has scrolled away from the reading.
+                if reading, !model.following {
+                    floating("Follow reading", "scope") { model.follow() }
+                }
             }
             VStack(spacing: 4) {
                 // The status takes a line of its own, above the buttons, so

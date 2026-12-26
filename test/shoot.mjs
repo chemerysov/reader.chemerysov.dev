@@ -154,7 +154,7 @@ for (const name of engines) {
     await page.locator('input[type="file"]').setInputFiles(paper)
     await page.locator('[data-page="0"] canvas').waitFor()
     await page.waitForFunction(
-      () => document.querySelectorAll(".pdf-words span[data-at]").length > 40
+      () => document.querySelectorAll(".pdf-words [data-at]").length > 40
     )
     await shot("pdf")
     await page.getByRole("button", { name: /^Page 1 of/ }).click()

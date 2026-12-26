@@ -18,8 +18,17 @@ import { type Selected, usePdfSelection } from "@/components/pdf-selection"
 import { type ReadingHandle, ReadingLayer } from "@/components/reading-layer"
 import { handheld } from "@/lib/device"
 import { partedText, type ReadText } from "@/lib/read-text"
+import {
+  hashOf,
+  isForHere,
+  leap,
+  pageAsked,
+  type Spot,
+  spotVisited,
+} from "@/lib/router"
 import { sorted } from "@/lib/sorted"
 import type { PdfDocument } from "@/pdf/document"
+import type { PageLink } from "@/pdf/engine"
 import { printedOf } from "@/pdf/printed"
 import type { PageText, Placed } from "@/pdf/text"
 import { baseOf, pageOf } from "@/pdf/types"
@@ -125,6 +134,38 @@ function wordAt(text: PageText, x: number, y: number): Placed | null {
     }
   }
   return nearest
+}
+
+/** The link of a page a word is in, if it is in one. */
+const linkOf = (
+  links: readonly PageLink[],
+  { x, y, w, h }: Placed["word"]
+): PageLink | null =>
+  links.find(({ boxes }) =>
+    boxes.some(
+      (box) =>
+        x + w / 2 >= box.x - 1 &&
+        x + w / 2 <= box.x + box.w + 1 &&
+        y + h / 2 >= box.y - 1 &&
+        y + h / 2 <= box.y + box.h + 1
+    )
+  ) ?? null
+
+/** An element of the page that a link is pressed on. */
+function anchorOf(link: PageLink): HTMLAnchorElement {
+  const anchor = document.createElement("a")
+  if (link.url === undefined) {
+    // Followed here by a plain click, and by the browser in a new tab.
+    anchor.href = hashOf(link.to.page)
+    anchor.dataset["to"] = `${link.to.page}:${link.to.top}`
+  } else {
+    anchor.href = link.url
+    anchor.target = "_blank"
+    anchor.rel = "noreferrer"
+  }
+  // Its words are selected by dragging, as the others are.
+  anchor.draggable = false
+  return anchor
 }
 
 /** Brings a page to the top of a view, or a share of the way down it. */
@@ -240,7 +281,7 @@ export function PdfView({
   useLayoutEffect(() => {
     if (width > 0 && opened.current !== doc) {
       opened.current = doc
-      const page = Math.min(pageOf(opensAt), doc.pages - 1)
+      const page = Math.min(pageAsked() ?? pageOf(opensAt), doc.pages - 1)
       top.current = { page, share: 0 }
       scrollToPage(ref.current, pages.current[page])
     }
@@ -329,6 +370,76 @@ export function PdfView({
       )
     },
   }))
+
+  /** What is at the top of the view, exactly. */
+  const spot = (): Spot => {
+    const { page } = top.current
+    const element = pages.current[page]
+    const { scrollTop = 0 } = ref.current ?? {}
+    return element == null
+      ? { page, share: 0 }
+      : {
+          page,
+          share:
+            (scrollTop - element.offsetTop + MARGIN / 2) / element.offsetHeight,
+        }
+  }
+
+  const visitSpot = ({ page, share }: Spot) => {
+    // The reading goes on where it is; the view no longer follows it.
+    if (layer.reading) {
+      layer.onScrollAway()
+    }
+    goTo(page, share)
+    // Not on a link that goes out of sight, which would take the keys.
+    ref.current?.focus({ preventScroll: true })
+  }
+
+  // A link to a place of the document goes there, and the browser's Back
+  // returns; a selection that ends on a link is no press of it.
+  const press = useEffectEvent((event: MouseEvent) => {
+    const link =
+      event.target instanceof Element
+        ? event.target.closest<HTMLAnchorElement>(".pdf-words > a")
+        : null
+    if (link === null) {
+      return
+    }
+    if (event.detail > 0 && window.getSelection()?.isCollapsed === false) {
+      event.preventDefault()
+      return
+    }
+    const { to } = link.dataset
+    if (to === undefined || !isForHere(event)) {
+      return
+    }
+    event.preventDefault()
+    const [page = 0, down = 0] = to.split(":").map(Number)
+    const height = sizes[page]?.height ?? 1
+    // A page that is seen whole is shown from its top.
+    const whole =
+      (pages.current[page]?.offsetHeight ?? 0) <=
+      (ref.current?.clientHeight ?? 0)
+    const target = { page, share: whole ? 0 : down / height }
+    const from = Number(
+      link.closest<HTMLElement>("[data-page]")?.dataset["page"]
+    )
+    leap({ ...spot(), link: from }, target)
+    visitSpot(target)
+  })
+  const returned = useEffectEvent(() => {
+    const visited = spotVisited()
+    if (shown && visited !== null) {
+      visitSpot(visited)
+    }
+  })
+  useEffect(() => {
+    const listening = new AbortController()
+    const { signal } = listening
+    ref.current?.addEventListener("click", press, { signal })
+    window.addEventListener("popstate", returned, { signal })
+    return () => listening.abort()
+  }, [ref])
 
   const text = useMemo<ReadText>(
     () => partedText(doc.end, (page) => doc.text(page)?.spoken),
@@ -445,6 +556,22 @@ const Page = memo(
     const words = useRef<HTMLDivElement>(null)
     const paint = useRef<HTMLDivElement>(null)
 
+    // Found once for each page, when it first comes near.
+    const [links, setLinks] = useState<readonly PageLink[]>([])
+    useEffect(() => {
+      let wanted = near
+      if (near) {
+        void doc.links(page).then((found) => {
+          if (wanted && found.length > 0) {
+            setLinks(found)
+          }
+        })
+      }
+      return () => {
+        wanted = false
+      }
+    }, [doc, page, near])
+
     // The page is drawn afresh at each size, and takes the place of the one
     // before only when it is done, so that nothing flickers.
     useEffect(() => {
@@ -496,15 +623,25 @@ const Page = memo(
       const pieces =
         text === null || blocks === undefined ? [] : printedOf(blocks, text)
       const order = new Map<Node, number>()
-      const spans: HTMLSpanElement[] = []
+      const spans: HTMLElement[] = []
+      // The links with a word on them, of which the Tab key stops at one.
+      const worded = new Set<PageLink>()
       const put = (
         content: string,
         x: number,
         y: number,
         w: number,
-        h: number
+        h: number,
+        link: PageLink | null
       ) => {
-        const span = document.createElement("span")
+        const span =
+          link === null ? document.createElement("span") : anchorOf(link)
+        if (link !== null) {
+          if (worded.has(link)) {
+            span.tabIndex = -1
+          }
+          worded.add(link)
+        }
         span.textContent = content
         const size = h * scale
         const natural = (widthOf(content) * size) / 100
@@ -517,7 +654,8 @@ const Page = memo(
       }
       const laidWords = pieces.map((piece, index) => {
         const { word, at, line, echo } = piece
-        const span = put(word.text, word.x, word.y, word.w, word.h)
+        const link = echo ? null : linkOf(links, word)
+        const span = put(word.text, word.x, word.y, word.w, word.h, link)
         order.set(span, index * 2)
         if (at !== null) {
           span.dataset["at"] = String(base + at)
@@ -537,7 +675,10 @@ const Page = memo(
             word.x + word.w,
             word.y,
             goesOn ? gap : 0,
-            word.h
+            word.h,
+            goesOn && link !== null && linkOf(links, next.word) === link
+              ? link
+              : null
           )
           order.set(space, index * 2 + 1)
           if (echo) {
@@ -546,7 +687,29 @@ const Page = memo(
         }
         return { piece, span }
       })
-      layer.replaceChildren(...spans)
+      // The boxes the links lie in, under the words.
+      const boxes = links.flatMap((link) =>
+        near
+          ? link.boxes.map((box, index) => {
+              const anchor = anchorOf(link)
+              anchor.style.left = `${box.x * scale}px`
+              anchor.style.top = `${box.y * scale}px`
+              anchor.style.width = `${box.w * scale}px`
+              anchor.style.height = `${box.h * scale}px`
+              if (worded.has(link) || index > 0) {
+                anchor.tabIndex = -1
+                anchor.setAttribute("aria-hidden", "true")
+              } else {
+                anchor.setAttribute(
+                  "aria-label",
+                  link.url ?? `Page ${link.to.page + 1}`
+                )
+              }
+              return anchor
+            })
+          : []
+      )
+      layer.replaceChildren(...boxes, ...spans)
       selected.lay(page, {
         scale,
         words: laidWords,
@@ -554,7 +717,7 @@ const Page = memo(
         paint: paint.current,
       })
       laid()
-    }, [text, scale, page, doc, selected])
+    }, [text, scale, page, doc, selected, links, near])
 
     return (
       <div

@@ -69,7 +69,14 @@ import {
 } from "@/lib/library"
 import { Pictures, type PictureSource } from "@/lib/pictures"
 import { partedText } from "@/lib/read-text"
-import { hrefOf, isForHere, navigate, type Route, useRoute } from "@/lib/router"
+import {
+  hrefOf,
+  isForHere,
+  navigate,
+  type Route,
+  useLeap,
+  useRoute,
+} from "@/lib/router"
 import type { Span } from "@/lib/segments"
 import { type Settings, useSettings } from "@/lib/settings"
 import { pageZooms, textSizes, zoomed } from "@/lib/text-size"
@@ -118,6 +125,7 @@ function openKept(id: number) {
 
 export function App() {
   const route = useRoute()
+  const leapt = useLeap()
   const chosen = useSettings()
   const { state, player } = useSpeechPlayer()
   const [text, setText] = useState("")
@@ -801,6 +809,15 @@ export function App() {
     setTextSize(size)
   }
 
+  // The way back from where a link of a PDF led, while that is in sight.
+  const origin =
+    pdf !== null &&
+    here &&
+    leapt?.from !== undefined &&
+    Math.abs(page - leapt.spot.page) <= 2
+      ? { page: leapt.from, onReturn: () => history.back() }
+      : null
+
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     // Keys pressed in a dialog or a menu are its own: Escape closes it, and a
     // letter in a menu moves to an item.
@@ -879,6 +896,11 @@ export function App() {
         return
       case "o":
         act(pickFiles)
+        return
+      case "b":
+        if (origin !== null) {
+          act(origin.onReturn)
+        }
         return
       case "g":
         if ((pdf !== null || book !== null) && here) {
@@ -1077,7 +1099,13 @@ export function App() {
                   page={page}
                   open={pagesOpen}
                   onOpenChange={setPagesOpen}
-                  onGo={(to) => pdfHandle.current?.goTo(to)}
+                  onGo={(to) => {
+                    // The reading goes on where it is, no longer followed.
+                    if (reading) {
+                      setFollowing(false)
+                    }
+                    pdfHandle.current?.goTo(to)
+                  }}
                   returnTo={pdfView}
                 />
               )
@@ -1291,6 +1319,7 @@ export function App() {
             issue={issue}
             following={following || !chosen.follow}
             resumes={position > 0}
+            origin={origin}
             notice={
               hasText &&
               language !== null &&

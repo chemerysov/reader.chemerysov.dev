@@ -29,11 +29,13 @@ struct PdfReadingView: UIViewRepresentable {
         tap.delegate = context.coordinator
         view.addGestureRecognizer(tap)
         context.coordinator.view = view
+        context.coordinator.returned = model.returned.times
         context.coordinator.start()
         // Opens on the page the last reading stopped at.
         DispatchQueue.main.async { [model] in
-            if let page = view.document?.page(at: model.page) { view.go(to: page) }
+            model.forgetLeaps()
             context.coordinator.zoom(to: settings.pageZoom)
+            if let page = view.document?.page(at: model.page) { context.coordinator.show(page) }
         }
         return view
     }
@@ -56,9 +58,13 @@ struct PdfReadingView: UIViewRepresentable {
             let page = view.document?.page(at: model.page)
         {
             // The page menu asked for another page.
-            view.go(to: page)
+            coordinator.show(page)
         }
         coordinator.going = model.page
+        if coordinator.returned != model.returned.times {
+            coordinator.returned = model.returned.times
+            coordinator.scroll?.setContentOffset(CGPoint(x: 0, y: model.returned.offset), animated: false)
+        }
     }
 
     static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) {
@@ -152,6 +158,10 @@ struct PdfReadingView: UIViewRepresentable {
         var asked = 0
         var going = -1
         var seen = -1
+        var returned = 0
+        /// How far the view was scrolled as a finger was put down, before a
+        /// link under it moves the view.
+        private var before = 0.0
         var zoomed = 0.0
         /// What is lit now: the sentence, and the word in it.
         var lit: (sentence: Span, word: Span?)?
@@ -281,6 +291,24 @@ struct PdfReadingView: UIViewRepresentable {
             }
         }
 
+        /// Brings a page to the top of what is seen of the view, or a place
+        /// on it, in the file's own units, where it is too long to be seen
+        /// whole.
+        func show(_ page: PDFPage, at place: Double? = nil) {
+            guard let view, let scroll else { return }
+            let box = page.bounds(for: view.displayBox)
+            let inView = view.convert(box, from: page)
+            let covered = scroll.adjustedContentInset
+            let seen = scroll.bounds.height - covered.top - covered.bottom
+            var top = inView.minY
+            if let place, inView.height > seen, (box.minY...box.maxY).contains(place) {
+                top = view.convert(CGPoint(x: box.minX, y: place), from: page).y
+            }
+            let end = scroll.contentSize.height - scroll.bounds.height + covered.bottom
+            let target = max(-covered.top, min(end, top + scroll.contentOffset.y - covered.top))
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: target), animated: false)
+        }
+
         /// Holds the line being read a third of the way down the view.
         private func bring(_ box: CGRect, on page: Int) {
             guard let view, let scroll, let shown = view.document?.page(at: page) else { return }
@@ -304,6 +332,38 @@ struct PdfReadingView: UIViewRepresentable {
             _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool { true }
 
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            before = Double(scroll?.contentOffset.y ?? 0)
+            return true
+        }
+
+        /// The link of a page at a point of it, or a little beside it, since
+        /// the print of a page on a phone is smaller than a finger.
+        private func link(at point: CGPoint, on page: PDFPage, room: Double) -> PDFAnnotation? {
+            func away(_ box: CGRect) -> Double {
+                let dx = max(box.minX - point.x, 0, point.x - box.maxX)
+                let dy = max(box.minY - point.y, 0, point.y - box.maxY)
+                return hypot(dx, dy)
+            }
+            return page.annotations.filter { $0.type == "Link" && away($0.bounds) <= room }
+                .min { away($0.bounds) < away($1.bounds) }
+        }
+
+        /// Follows a link. The view does so by itself, but only where it is
+        /// pressed exactly.
+        private func follow(_ link: PDFAnnotation, at point: CGPoint, from index: Int) {
+            guard let view else { return }
+            let exact = link.bounds.contains(point)
+            if let place = (link.action as? PDFActionGoTo)?.destination ?? link.destination, let page = place.page {
+                model.leapt(.init(from: index, offset: before, to: view.document?.index(for: page) ?? index))
+                // After the view's own step, which ends under the bar at
+                // the top of the screen.
+                DispatchQueue.main.async { self.show(page, at: place.point.y) }
+            } else if !exact, let url = (link.action as? PDFActionURL)?.url ?? link.url {
+                UIApplication.shared.open(url)
+            }
+        }
+
         @objc func tapped(_ tap: UITapGestureRecognizer) {
             guard let view, tap.state == .ended else { return }
             // A tap that only clears a selection reads nothing.
@@ -313,9 +373,15 @@ struct PdfReadingView: UIViewRepresentable {
             }
             let point = tap.location(in: view)
             guard let page = view.page(for: point, nearest: false),
-                let index = view.document?.index(for: page), let text = pdf.document.text(index)
+                let index = view.document?.index(for: page)
             else { return }
-            let at = pdf.document.file.shown(view.convert(point, to: page), on: index)
+            let inPage = view.convert(point, to: page)
+            if let link = link(at: inPage, on: page, room: 6 / max(view.scaleFactor, 0.1)) {
+                follow(link, at: inPage, from: index)
+                return
+            }
+            guard let text = pdf.document.text(index) else { return }
+            let at = pdf.document.file.shown(inPage, on: index)
             // The word under the finger, with a little room around it.
             guard
                 let placed = text.places.first(where: {
@@ -392,7 +458,7 @@ struct PageMenu: View {
     }
 
     private func show(_ page: Int) {
-        model.page = page
+        model.show(page: page)
         dismiss()
     }
 }

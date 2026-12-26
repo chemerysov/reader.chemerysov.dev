@@ -112,6 +112,9 @@ struct ReaderScreen: View {
             Button("Previous sentence") { model.player.step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
             Button("Next sentence") { model.player.step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
             Button("Follow reading") { model.follow() }.keyboardShortcut("f", modifiers: [])
+            if model.origin != nil {
+                Button("Back") { model.goBack() }.keyboardShortcut("b", modifiers: [])
+            }
             Button("Slower") { model.setSpeed(Speeds.next(model.player.state.speed, -1)) }
                 .keyboardShortcut(",", modifiers: [])
             Button("Faster") { model.setSpeed(Speeds.next(model.player.state.speed, 1)) }

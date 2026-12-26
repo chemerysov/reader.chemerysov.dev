@@ -28,6 +28,16 @@ export type OutlineEntry = {
   page: () => Promise<number | null>
 }
 
+/** A place a document's own link leads to: a page, and how far down it. */
+export type Target = { page: number; top: number }
+
+type Box = { x: number; y: number; w: number; h: number }
+
+/** A link of a page: where it lies, and the address or place it leads to. */
+export type PageLink = { boxes: Box[] } & (
+  { url: string; to?: never } | { to: Target; url?: never }
+)
+
 export type Rendering = { done: Promise<void>; cancel: () => void }
 
 export type Written = {
@@ -56,6 +66,7 @@ export type Pdf = {
   /** A picture of a page, its longer side `side` pixels, for the models. */
   picture: (page: number, side: number) => Promise<ImageBitmap>
   outline: () => Promise<OutlineEntry[]>
+  links: (page: number) => Promise<PageLink[]>
   close: () => void
 }
 
@@ -112,6 +123,44 @@ function multiply(first: number[], second: number[]): number[] {
     b * k + d * l + f,
   ]
 }
+
+/** What is used of what PDF.js says of a link. */
+type Annotation = {
+  subtype?: string
+  rect: number[]
+  /** The corners of each of its lines, eight numbers to a line. */
+  quadPoints?: ArrayLike<number>
+  url?: string
+  dest?: unknown
+  /** One of the named steps, such as to the next page. */
+  action?: string
+}
+
+/** The boxes a link lies in, a line each, as the file measures them. */
+function boxesOf({
+  rect,
+  quadPoints,
+}: Annotation): [number, number, number, number][] {
+  const points = Array.from(quadPoints ?? [])
+  if (points.length < 8) {
+    const [left = 0, bottom = 0, right = 0, top = 0] = rect
+    return [[left, bottom, right, top]]
+  }
+  return Array.from({ length: Math.floor(points.length / 8) }, (_, line) => {
+    const corners = points.slice(line * 8, line * 8 + 8)
+    const across = corners.filter((_each, i) => i % 2 === 0)
+    const up = corners.filter((_each, i) => i % 2 === 1)
+    return [
+      Math.min(...across),
+      Math.min(...up),
+      Math.max(...across),
+      Math.max(...up),
+    ]
+  })
+}
+
+const numbersOf = (values: unknown[]): number[] =>
+  values.filter((value) => typeof value === "number")
 
 const isMatrix = (value: unknown): value is number[] =>
   Array.isArray(value) && value.length === 6
@@ -256,6 +305,94 @@ export async function openPdf(file: Blob): Promise<Pdf> {
     // A file without a title is named after itself.
   }
 
+  // The place a destination names, by itself or by its name in the file.
+  async function targetOf(dest: unknown): Promise<Target | null> {
+    try {
+      const named: unknown =
+        typeof dest === "string" ? await doc.getDestination(dest) : dest
+      if (!Array.isArray(named)) {
+        return null
+      }
+      const [first, kind, ...rest] = named as unknown[]
+      const index =
+        typeof first === "number"
+          ? first
+          : isReference(first)
+            ? await doc.getPageIndex(first)
+            : -1
+      if (index < 0 || index >= doc.numPages) {
+        return null
+      }
+      const name =
+        typeof kind === "object" && kind !== null && "name" in kind
+          ? kind.name
+          : null
+      // How far down, where the kind of destination says.
+      const height =
+        name === "XYZ"
+          ? rest[1]
+          : name === "FitH" || name === "FitBH"
+            ? rest[0]
+            : name === "FitR"
+              ? rest[3]
+              : null
+      if (typeof height !== "number") {
+        return { page: index, top: 0 }
+      }
+      const viewport = (await page(index)).getViewport({ scale: 1 })
+      const [, y = 0] = numbersOf(viewport.convertToViewportPoint(0, height))
+      return { page: index, top: Math.min(Math.max(y, 0), viewport.height) }
+    } catch {
+      // A link to nowhere.
+      return null
+    }
+  }
+
+  async function linksOf(index: number): Promise<PageLink[]> {
+    const proxy = await page(index)
+    const viewport = proxy.getViewport({ scale: 1 })
+    const around: Record<string, number> = {
+      FirstPage: 0,
+      PrevPage: index - 1,
+      NextPage: index + 1,
+      LastPage: doc.numPages - 1,
+    }
+    const links: PageLink[] = []
+    const annotations: Annotation[] = await proxy.getAnnotations()
+    for (const link of annotations) {
+      if (link.subtype !== "Link") {
+        continue
+      }
+      const boxes = boxesOf(link).map(([left, bottom, right, top]) => {
+        const [x1 = 0, y1 = 0] = numbersOf(
+          viewport.convertToViewportPoint(left, bottom)
+        )
+        const [x2 = 0, y2 = 0] = numbersOf(
+          viewport.convertToViewportPoint(right, top)
+        )
+        return {
+          x: Math.min(x1, x2),
+          y: Math.min(y1, y2),
+          w: Math.abs(x2 - x1),
+          h: Math.abs(y2 - y1),
+        }
+      })
+      // PDF.js gives an address only where it is one that is safe to open.
+      if (typeof link.url === "string") {
+        links.push({ boxes, url: link.url })
+        continue
+      }
+      const to = await targetOf(
+        link.dest ?? [around[link.action ?? ""] ?? null]
+      )
+      if (to !== null) {
+        links.push({ boxes, to })
+      }
+    }
+    return links
+  }
+  const links = new Map<number, Promise<PageLink[]>>()
+
   function render(
     index: number,
     canvas: HTMLCanvasElement,
@@ -361,21 +498,7 @@ export async function openPdf(file: Blob): Promise<Pdf> {
           entries.push({
             title: node.title.trim(),
             depth,
-            async page() {
-              try {
-                const target: unknown =
-                  typeof dest === "string"
-                    ? await doc.getDestination(dest)
-                    : dest
-                const first: unknown = Array.isArray(target) ? target[0] : null
-                if (typeof first === "number") {
-                  return first
-                }
-                return isReference(first) ? await doc.getPageIndex(first) : null
-              } catch {
-                return null
-              }
-            },
+            page: async () => (await targetOf(dest))?.page ?? null,
           })
           walk(node.items, depth + 1)
         }
@@ -386,6 +509,14 @@ export async function openPdf(file: Blob): Promise<Pdf> {
         // A broken table of contents is no table of contents.
       }
       return entries.filter((entry) => entry.title !== "")
+    },
+    links(index) {
+      const found =
+        links.get(index) ??
+        // A page whose links are broken has none.
+        linksOf(index).catch(() => [])
+      links.set(index, found)
+      return found
     },
     close() {
       closed = Promise.allSettled([closed, doc.loadingTask.destroy()])

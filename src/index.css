@@ -248,7 +248,7 @@
 /* The words laid over a page of a PDF (src/components/pdf-view.tsx): unseen,
    where they are printed, so that a selection and the highlights fall on the
    print. A page is white paper in either theme, so its colours are fixed. */
-.pdf-words > span {
+.pdf-words > * {
   position: absolute;
   transform-origin: 0 0;
   white-space: pre;
@@ -256,6 +256,21 @@
   font-family: sans-serif;
   color: transparent;
   cursor: text;
+}
+
+/* A link of the page: its words, and the box it lies in, which is all there
+   is of the link of a picture. */
+.pdf-words > a {
+  cursor: pointer;
+  /* Said outright, Chrome lets a selection start on a link. */
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: none;
+}
+
+.pdf-words > a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 /* The name of a table's column, said again for a later row: it lies over the
@@ -268,7 +283,7 @@
 
 /* A selection is painted line by line (src/components/pdf-selection.ts): the
    browser would paint each word apart, one over the edge of another. */
-.pdf-words > span::selection {
+.pdf-words > *::selection {
   background-color: transparent;
   color: transparent;
 }
@@ -290,17 +305,17 @@
   background-color: oklch(0.87 0.06 277);
 }
 
-.pdf-words > span::highlight(reader-hover) {
+.pdf-words > *::highlight(reader-hover) {
   background-color: oklch(0.2 0.004 286 / 7%);
   color: transparent;
 }
 
-.pdf-words > span::highlight(reader-sentence) {
+.pdf-words > *::highlight(reader-sentence) {
   background-color: oklch(0.55 0.16 277 / 12%);
   color: transparent;
 }
 
-.pdf-words > span::highlight(reader-word) {
+.pdf-words > *::highlight(reader-word) {
   background-color: oklch(0.55 0.16 277 / 30%);
   color: transparent;
 }
