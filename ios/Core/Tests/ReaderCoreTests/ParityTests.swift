@@ -166,6 +166,7 @@ struct Parity: Decodable {
         let tables: [Table]
         let spoken: String
         let places: [[Int]]
+        let copied: String
     }
     struct Given: Decodable {
         let given: String
@@ -254,6 +255,8 @@ private func short(_ text: String) -> String {
             let text = PageText(blocks: blocks, reads: reads)
             #expect(text.spoken == each.spoken, "what is read of \(each.name)")
             #expect(text.places.map { [$0.at, $0.end] } == each.places)
+            #expect(
+                Printed.copied([Printed.words(of: blocks, text: text)]) == each.copied, "what is copied of \(each.name)")
         }
     }
 

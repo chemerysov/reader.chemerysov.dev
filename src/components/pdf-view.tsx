@@ -15,11 +15,13 @@ import {
   useSyncExternalStore,
 } from "react"
 
+import { type Selected, usePdfSelection } from "@/components/pdf-selection"
 import { type ReadingHandle, ReadingLayer } from "@/components/reading-layer"
 import { handheld } from "@/lib/device"
 import { partedText, type ReadText } from "@/lib/read-text"
 import { sorted } from "@/lib/sorted"
 import type { PdfDocument } from "@/pdf/document"
+import { printedOf } from "@/pdf/printed"
 import type { PageText, Placed } from "@/pdf/text"
 import { baseOf, pageOf } from "@/pdf/types"
 
@@ -154,6 +156,8 @@ export function PdfView({
   const pages = useRef<(HTMLDivElement | null)[]>([])
   const reading = useRef<ReadingHandle>(null)
   const { player, shown } = layer
+
+  const { selected, reach } = usePdfSelection(ref, shown, widthOf)
 
   // How wide the view is.
   useLayoutEffect(() => {
@@ -377,7 +381,13 @@ export function PdfView({
               height={(pageWidth * size.height) / size.width}
               scale={pageWidth / size.width}
               near={near.has(page)}
-              text={near.has(page) ? doc.text(page) : null}
+              text={
+                near.has(page) ||
+                (reach !== null && page >= reach.from && page <= reach.to)
+                  ? doc.text(page)
+                  : null
+              }
+              selected={selected}
               onLaid={() => setLaid((times) => times + 1)}
               register={(element) => {
                 pages.current[page] = element
@@ -406,6 +416,7 @@ type PageProps = {
   scale: number
   near: boolean
   text: PageText | null
+  selected: Selected
   onLaid: () => void
   register: (element: HTMLDivElement | null) => void
 }
@@ -419,11 +430,13 @@ const Page = memo(
     scale,
     near,
     text,
+    selected,
     onLaid,
     register,
   }: PageProps) {
     const picture = useRef<HTMLDivElement>(null)
     const words = useRef<HTMLDivElement>(null)
+    const paint = useRef<HTMLDivElement>(null)
 
     // The page is drawn afresh at each size, and takes the place of the one
     // before only when it is done, so that nothing flickers.
@@ -468,11 +481,14 @@ const Page = memo(
     const laid = useEffectEvent(onLaid)
     useLayoutEffect(() => {
       const layer = words.current
-      if (layer === null) {
+      if (layer === null || paint.current === null) {
         return
       }
       const base = baseOf(page)
-      const places = text?.places ?? []
+      const blocks = doc.analysed(page)?.blocks
+      const pieces =
+        text === null || blocks === undefined ? [] : printedOf(blocks, text)
+      const order = new Map<Node, number>()
       const spans: HTMLSpanElement[] = []
       const put = (
         content: string,
@@ -492,27 +508,46 @@ const Page = memo(
         spans.push(span)
         return span
       }
-      places.forEach(({ at, word, block }, index) => {
-        put(word.text, word.x, word.y, word.w, word.h).dataset["at"] = String(
-          base + at
-        )
-        // The space up to the next word of its line, so that a sentence is
-        // lit up, and selected, as one stretch.
-        const next = places[index + 1]
-        const gap = next === undefined ? 0 : next.word.x - (word.x + word.w)
-        if (
-          next !== undefined &&
-          next.block === block &&
-          Math.abs(next.word.y - word.y) < word.h / 2 &&
-          gap > 0.2 &&
-          gap < word.h * 6
-        ) {
-          put(" ", word.x + word.w, word.y, gap, word.h)
+      const laidWords = pieces.map((piece, index) => {
+        const { word, at, line, echo } = piece
+        const span = put(word.text, word.x, word.y, word.w, word.h)
+        order.set(span, index * 2)
+        if (at !== null) {
+          span.dataset["at"] = String(base + at)
         }
+        if (echo) {
+          span.dataset["echo"] = ""
+        }
+        // The space up to the next word of its line, so that a sentence is
+        // lit up, and selected, as one stretch; and one of no width where the
+        // line ends, so that its last word is not one with the next.
+        const next = pieces[index + 1]
+        const gap = next === undefined ? 0 : next.word.x - (word.x + word.w)
+        const goesOn = next?.line === line && next.echo === echo
+        if (!goesOn || (gap > 0.2 && gap < word.h * 6)) {
+          const space = put(
+            " ",
+            word.x + word.w,
+            word.y,
+            goesOn ? gap : 0,
+            word.h
+          )
+          order.set(space, index * 2 + 1)
+          if (echo) {
+            space.dataset["echo"] = ""
+          }
+        }
+        return { piece, span }
       })
       layer.replaceChildren(...spans)
+      selected.lay(page, {
+        scale,
+        words: laidWords,
+        order,
+        paint: paint.current,
+      })
       laid()
-    }, [text, scale, page])
+    }, [text, scale, page, doc, selected])
 
     return (
       <div
@@ -525,6 +560,11 @@ const Page = memo(
         style={{ width: `${width}px`, height: `${height}px` }}
       >
         <div ref={picture} className="absolute inset-0" aria-hidden="true" />
+        <div
+          ref={paint}
+          className="pdf-selection absolute inset-0"
+          aria-hidden="true"
+        />
         <div ref={words} className="pdf-words absolute inset-0" />
       </div>
     )

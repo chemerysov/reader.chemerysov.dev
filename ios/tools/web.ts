@@ -17,6 +17,7 @@ export * as library from "../../src/lib/library"
 export * as skips from "../../src/speech/skips"
 export * as layout from "../../src/pdf/layout"
 export * as pageTexts from "../../src/pdf/text"
+export * as printed from "../../src/pdf/printed"
 export * as pages from "../../src/pdf/layout.cases"
 export * as pdfTitles from "../../src/pdf/title"
 

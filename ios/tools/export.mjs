@@ -33,6 +33,7 @@ const {
     skips,
     layout,
     pageTexts,
+    printed,
     pages,
     pdfTitles,
   },
@@ -377,6 +378,14 @@ await write(`${FIXTURES}/parity.json`, {
       ),
       spoken: text.spoken,
       places: text.places.map(({ at, end }) => [at, end]),
+      copied: printed.copied(
+        printed.printedOf(blocks, text).map((piece) => ({
+          page: 0,
+          piece,
+          from: 0,
+          to: piece.word.text.length,
+        }))
+      ),
     }
   }),
   markdown: MARKDOWN.map((text) => {

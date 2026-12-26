@@ -245,9 +245,41 @@
   cursor: pointer;
 }
 
+/* A word that is not read is there to be selected. */
+.pdf-words > span:not([data-at]) {
+  cursor: text;
+}
+
+/* The name of a table's column, said again for a later row: it lies over the
+   name itself, which is the one selected. */
+.pdf-words > span[data-echo] {
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* A selection is painted line by line (src/components/pdf-selection.ts): the
+   browser would paint each word apart, one over the edge of another. */
 .pdf-words > span::selection {
-  background-color: oklch(0.55 0.16 277 / 28%);
+  background-color: transparent;
   color: transparent;
+}
+
+.pdf-selection {
+  mix-blend-mode: multiply;
+}
+
+/* Safari on iOS paints a selection by itself, whatever the page says. */
+@supports (-webkit-touch-callout: none) {
+  .pdf-selection {
+    display: none;
+  }
+}
+
+.pdf-selection > div {
+  position: absolute;
+  border-radius: 2px;
+  background-color: oklch(0.87 0.06 277);
 }
 
 .pdf-words > span::highlight(reader-hover) {

@@ -33,14 +33,14 @@ public struct PageText: Equatable, Sendable {
 
     // Kinds whose blocks can be two halves of one paragraph, cut by the end
     // of a column.
-    private static let prose: Set<PageKind> = [.text, .abstract, .referenceContent]
+    static let prose: Set<PageKind> = [.text, .abstract, .referenceContent]
     // A word that ends its sentence, or at least its clause.
-    private static let closed = Pattern(#"[.!?:;…。！？]["”’»)\]]*$"#)
+    static let closed = Pattern(#"[.!?:;…。！？]["”’»)\]]*$"#)
     // A word cut in two by the end of its line.
-    private static let hyphenated = Pattern(#"\p{L}{2,}[-\u00AD\u2010]$"#)
+    static let hyphenated = Pattern(#"\p{L}{2,}[-\u00AD\u2010]$"#)
     // Dots that lead the eye across a table of contents, and rules.
     private static let leader = Pattern(#"^[.·•_\-–—=]{3,}$"#)
-    private static let small = Pattern(#"^\p{Ll}"#)
+    static let small = Pattern(#"^\p{Ll}"#)
 
     private typealias Read = (word: PageWord, startsLine: Bool)
 

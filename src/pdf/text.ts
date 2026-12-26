@@ -41,11 +41,11 @@ export function isRead(kind: Kind, reads: Reads): boolean {
 
 // Kinds whose blocks can be two halves of one paragraph, cut by the end of a
 // column.
-const PROSE = new Set<Kind>(["text", "abstract", "reference_content"])
+export const PROSE = new Set<Kind>(["text", "abstract", "reference_content"])
 // A word that ends its sentence, or at least its clause.
-const CLOSED = /[.!?:;…。！？]["”’»)\]]*$/
+export const CLOSED = /[.!?:;…。！？]["”’»)\]]*$/
 // A word cut in two by the end of its line.
-const HYPHENATED = /\p{L}{2,}[-\u00AD\u2010]$/u
+export const HYPHENATED = /\p{L}{2,}[-\u00AD\u2010]$/u
 // Dots that lead the eye across a table of contents, and rules.
 const LEADER = /^[.·•_\-–—=]{3,}$/
 

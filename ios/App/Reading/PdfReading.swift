@@ -14,7 +14,8 @@ struct PdfReadingView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model: model, pdf: pdf) }
 
     func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
+        let view = CopyingView()
+        view.pdf = pdf
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.displaysPageBreaks = true
@@ -60,6 +61,50 @@ struct PdfReadingView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) {
         coordinator.stop()
+    }
+
+    /// The system copies a page as its lines, each apart, a word cut in two
+    /// left so and a table's cells one after another; this copies its text.
+    final class CopyingView: PDFView {
+        var pdf: OpenPdf?
+
+        override func copy(_ sender: Any?) {
+            if let text = copied, !text.isEmpty {
+                UIPasteboard.general.string = text
+            } else {
+                super.copy(sender)
+            }
+        }
+
+        // The words of each page whose middle is selected, or nil where a
+        // page selected was not made into text yet, or less than a word is.
+        private var copied: String? {
+            guard let pdf, let selection = currentSelection, let document else { return nil }
+            var pages: [[Printed]] = []
+            for page in selection.pages {
+                let index = document.index(for: page)
+                guard let analysis = pdf.document.analysed(index), let text = pdf.document.text(index) else {
+                    return nil
+                }
+                let lines = selection.selectionsByLine().filter { $0.pages.first == page }
+                    .map { line in
+                        let box = line.bounds(for: page)
+                        let file = pdf.document.file
+                        let from = file.shown(CGPoint(x: box.minX, y: box.minY), on: index)
+                        let to = file.shown(CGPoint(x: box.maxX, y: box.maxY), on: index)
+                        return CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)
+                            .standardized
+                    }
+                pages.append(
+                    Printed.words(of: analysis.blocks, text: text).filter { printed in
+                        let word = printed.word
+                        return lines.contains {
+                            $0.contains(CGPoint(x: word.x + word.w / 2, y: word.y + word.h / 2))
+                        }
+                    })
+            }
+            return Printed.copied(pages)
+        }
     }
 
     /// What is lit on a page: the sentence, line by line, and the word.
