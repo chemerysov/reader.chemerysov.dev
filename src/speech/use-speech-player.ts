@@ -11,12 +11,17 @@ const preferencesOf = ({
   voices,
   language,
   readMarks,
+  readParentheses,
   readBrackets,
 }: Settings): Preferences => ({
   voice,
   byLanguage: voices,
   language,
-  skips: { marks: !readMarks, brackets: !readBrackets },
+  skips: {
+    marks: !readMarks,
+    parentheses: !readParentheses,
+    brackets: !readBrackets,
+  },
 })
 
 let player: SpeechPlayer | null = null
@@ -42,6 +47,7 @@ export function sharedPlayer(): SpeechPlayer {
         next.voices !== known.voices ||
         next.language !== known.language ||
         next.readMarks !== known.readMarks ||
+        next.readParentheses !== known.readParentheses ||
         next.readBrackets !== known.readBrackets
       ) {
         created.setPreferences(preferencesOf(next))

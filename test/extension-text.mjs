@@ -336,7 +336,7 @@ same(
   0,
   "everything is read as the settings start out"
 )
-for (const name of ["Notes that open", "Buttons"]) {
+for (const name of ["Notes and sections that open", "Buttons"]) {
   await choices.getByRole("switch", { name }).click()
 }
 await shot(choices, "choices")
@@ -350,7 +350,7 @@ await reads(notes, "The verdict")
 check(true, "notes and buttons switched off are left out")
 await notes.keyboard.press("Escape")
 await notes.close()
-for (const name of ["Notes that open", "Buttons"]) {
+for (const name of ["Notes and sections that open", "Buttons"]) {
   await choices.getByRole("switch", { name }).click()
 }
 await choices.close()

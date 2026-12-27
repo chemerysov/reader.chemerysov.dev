@@ -77,16 +77,17 @@ struct SettingsView: View {
                 Toggle("Follow the reading", isOn: $store.settings.follow)
             }
             Section("What is read") {
-                Toggle("Reference numbers", isOn: $store.settings.readMarks)
-                Toggle("Text in brackets", isOn: $store.settings.readBrackets)
+                Toggle("Reference numbers, [1] or ¹", isOn: $store.settings.readMarks)
+                Toggle("Text in ( )", isOn: $store.settings.readParentheses)
+                Toggle("Text in [ ]", isOn: $store.settings.readBrackets)
                 Toggle("Footnotes", isOn: $store.settings.readFootnotes)
                 Toggle("Lists of sources", isOn: $store.settings.readReferences)
                 Toggle("Tables", isOn: $store.settings.readTables)
                 Toggle("Charts", isOn: $store.settings.readCharts)
                 Toggle("Formulas", isOn: $store.settings.readFormulas)
-                Toggle("Captions", isOn: $store.settings.readCaptions)
+                Toggle("Captions of figures and tables", isOn: $store.settings.readCaptions)
                 Toggle("Descriptions of pictures", isOn: $store.settings.readPictures)
-                Toggle("Page headers and footers", isOn: $store.settings.readRunning)
+                Toggle("Page headers, footers and numbers", isOn: $store.settings.readRunning)
             }
             Section("Storage") {
                 Toggle("Keep texts", isOn: $store.settings.keepTexts)

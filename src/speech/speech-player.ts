@@ -554,6 +554,7 @@ export class SpeechPlayer {
         was.model === now.model &&
         was.voice === now.voice &&
         preferences.skips.marks === before.skips.marks &&
+        preferences.skips.parentheses === before.skips.parentheses &&
         preferences.skips.brackets === before.skips.brackets
       ) {
         return

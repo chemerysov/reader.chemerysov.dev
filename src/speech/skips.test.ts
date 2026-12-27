@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { chunksOf } from "./chunks"
 import { NO_SKIPS, silenced } from "./skips"
 
-const MARKS = { marks: true, brackets: false }
-const BRACKETS = { marks: false, brackets: true }
+const MARKS = { marks: true, parentheses: false, brackets: false }
+const BRACKETS = { marks: false, parentheses: true, brackets: true }
 /** What is left to say, its blanks closed up. */
 const left = (text: string, skips = MARKS) =>
   silenced(text, skips).replace(/ +/g, " ")
@@ -81,10 +81,24 @@ describe("what is shown but not said", () => {
     )
   })
 
+  it("leaves out one kind of bracket and reads the other", () => {
+    const text = "A kit (of 300 bricks) costs £60 [see below]."
+    expect(left(text, { ...BRACKETS, brackets: false })).toBe(
+      "A kit costs £60 [see below]."
+    )
+    expect(left(text, { ...BRACKETS, parentheses: false })).toBe(
+      "A kit (of 300 bricks) costs £60 ."
+    )
+  })
+
   it("blanks the pieces spoken, where they stand, and drops an empty one", () => {
     const text = "Growth held [7]. (See the appendix.) It ended.²"
     expect(
-      chunksOf(text, "en", 0, text.length, { marks: true, brackets: true })
+      chunksOf(text, "en", 0, text.length, {
+        marks: true,
+        parentheses: true,
+        brackets: true,
+      })
     ).toEqual([
       { text: "Growth held    .", start: 0, language: "en" },
       { text: "It ended. ", start: 37, language: "en" },

@@ -719,19 +719,19 @@ async function readWith(setting) {
   await page.getByText("1 / 2").waitFor({ timeout: 60_000 })
   return heard()
 }
-const unmarked = await readWith("Reference numbers")
+const unmarked = await readWith("Reference numbers, [1] or ¹")
 check(
   !unmarked.words.some((word) => word.includes("7")) &&
     unmarked.words.includes("sixth") &&
     (await view.innerText()).includes("[7]"),
   `the settings have such a number shown and not read (${unmarked.words.join(" ")})`
 )
-const bare = await readWith("Text in brackets")
+const bare = await readWith("Text in ( )")
 check(
   !bare.words.some((word) => word.includes("7")) &&
     !bare.words.includes("sixth") &&
     bare.words.includes("Revenue"),
-  `and leave out what stands in brackets (${bare.words.join(" ")})`
+  `and leave out what stands in ( ) (${bare.words.join(" ")})`
 )
 
 if (errors.length > 0) fail(`errors: ${errors.join(" | ")}`)

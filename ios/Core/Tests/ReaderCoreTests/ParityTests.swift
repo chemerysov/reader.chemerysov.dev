@@ -165,6 +165,7 @@ struct Parity: Decodable {
     struct Skipped: Decodable {
         let text: String
         let marks: Bool
+        let parentheses: Bool
         let brackets: Bool
         let said: String
         let chunks: [ChunkCase]
@@ -249,7 +250,7 @@ private func short(_ text: String) -> String {
 
     @Test func skips() {
         for each in parity.skips {
-            let skips = Skips(marks: each.marks, brackets: each.brackets)
+            let skips = Skips(marks: each.marks, parentheses: each.parentheses, brackets: each.brackets)
             #expect(skips.silenced(each.text) == each.said, "what is left to say of \(short(each.text))")
             let chunks = Chunks.chunks(of: each.text, language: .english, skips: skips)
             #expect(chunks.map(\.text) == each.chunks.map(\.text), "chunks of \(short(each.text))")

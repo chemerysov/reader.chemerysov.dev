@@ -7,15 +7,18 @@ import Foundation
 public struct Skips: Sendable, Equatable {
     /// The numbers that point to a note or a source: [1], a raised 1.
     public var marks: Bool
-    /// What stands in round or square brackets.
+    /// What stands in round brackets, ( ).
+    public var parentheses: Bool
+    /// What stands in square brackets, [ ].
     public var brackets: Bool
 
-    public init(marks: Bool, brackets: Bool) {
+    public init(marks: Bool, parentheses: Bool, brackets: Bool) {
         self.marks = marks
+        self.parentheses = parentheses
         self.brackets = brackets
     }
 
-    public static let none = Skips(marks: false, brackets: false)
+    public static let none = Skips(marks: false, parentheses: false, brackets: false)
 
     // Each finds a mark as its second group, after what it stands against.
     private static let markPatterns = [
@@ -37,10 +40,8 @@ public struct Skips: Sendable, Equatable {
         #"(?:^|[^\p{L}])(?:no|nos|fig|figs|eq|vol|pp?|ch|sec|art|para|cl|app|tab|nr)\.$"#,
         [.caseInsensitive])
     // What stands in brackets, with one pair inside it at most, on one line.
-    private static let bracketPatterns = [
-        Pattern(#"\((?:[^()\n]|\([^()\n]*\)){0,400}\)"#),
-        Pattern(#"\[(?:[^\[\]\n]|\[[^\[\]\n]*\]){0,400}\]"#),
-    ]
+    private static let inParentheses = Pattern(#"\((?:[^()\n]|\([^()\n]*\)){0,400}\)"#)
+    private static let inBrackets = Pattern(#"\[(?:[^\[\]\n]|\[[^\[\]\n]*\]){0,400}\]"#)
     private static let letterOrFigure = Pattern(#"[\p{L}\p{N}]"#)
 
     private static let ends = Pattern(#"^[\n\p{Pe}.,;:!?]?$"#)
@@ -80,13 +81,11 @@ public struct Skips: Sendable, Equatable {
                 found.append((from, match.range.location + match.range.length))
             }
         }
-        if brackets {
-            for pattern in Self.bracketPatterns {
-                for match in pattern.matches(in: text) {
-                    let at = match.range.location
-                    if at == 0 || !Self.letterOrFigure.test(text.slice(at - 1, at)) {
-                        blank.append((at, at + match.range.length))
-                    }
+        for pattern in (parentheses ? [Self.inParentheses] : []) + (brackets ? [Self.inBrackets] : []) {
+            for match in pattern.matches(in: text) {
+                let at = match.range.location
+                if at == 0 || !Self.letterOrFigure.test(text.slice(at - 1, at)) {
+                    blank.append((at, at + match.range.length))
                 }
             }
         }

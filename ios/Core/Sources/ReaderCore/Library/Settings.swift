@@ -50,8 +50,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var readTables: Bool
     public var readReferences: Bool
     /// What of any text is read: the numbers that point to a note or a
-    /// source, and what stands in brackets.
+    /// source, what stands in ( ) and what stands in [ ].
     public var readMarks: Bool
+    public var readParentheses: Bool
     public var readBrackets: Bool
     /// Formulas on lines of their own.
     public var readFormulas: Bool
@@ -68,14 +69,16 @@ public struct Settings: Codable, Equatable, Sendable {
         voice: VoiceRef(model: .kittenNano, voice: "eleanor"), voices: [:], language: nil,
         theme: .system, typeface: .sans, highlightWord: true, highlightSentence: true, follow: true,
         keepTexts: true, askRemove: true, pageLayout: .auto, readCaptions: true, readFootnotes: true,
-        readTables: true, readReferences: true, readMarks: true, readBrackets: true,
+        readTables: true, readReferences: true, readMarks: true, readParentheses: true,
+        readBrackets: true,
         readFormulas: true, readCharts: true, readRunning: true, readPictures: true)
 
     public init(
         voice: VoiceRef, voices: [Language: VoiceRef], language: Language?, theme: Theme,
         typeface: Typeface, highlightWord: Bool, highlightSentence: Bool, follow: Bool,
         keepTexts: Bool, askRemove: Bool, pageLayout: PageLayout, readCaptions: Bool, readFootnotes: Bool,
-        readTables: Bool, readReferences: Bool, readMarks: Bool, readBrackets: Bool,
+        readTables: Bool, readReferences: Bool, readMarks: Bool, readParentheses: Bool,
+        readBrackets: Bool,
         readFormulas: Bool, readCharts: Bool, readRunning: Bool, readPictures: Bool
     ) {
         self.voice = voice
@@ -94,6 +97,7 @@ public struct Settings: Codable, Equatable, Sendable {
         self.readTables = readTables
         self.readReferences = readReferences
         self.readMarks = readMarks
+        self.readParentheses = readParentheses
         self.readBrackets = readBrackets
         self.readFormulas = readFormulas
         self.readCharts = readCharts
@@ -143,6 +147,8 @@ public struct Settings: Codable, Equatable, Sendable {
         readReferences = told(.readReferences, defaults.readReferences)
         readMarks = told(.readMarks, defaults.readMarks)
         readBrackets = value(.readBrackets, defaults.readBrackets)
+        // One switch was for both kinds of bracket until 27 December 2026.
+        readParentheses = value(.readParentheses, readBrackets)
         readFormulas = value(.readFormulas, defaults.readFormulas)
         readCharts = value(.readCharts, defaults.readCharts)
         readRunning = value(.readRunning, defaults.readRunning)
@@ -158,7 +164,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var preferences: Preferences {
         Preferences(
             choice: VoiceChoice(voice: voice, byLanguage: voices), language: language,
-            skips: Skips(marks: !readMarks, brackets: !readBrackets))
+            skips: Skips(marks: !readMarks, parentheses: !readParentheses, brackets: !readBrackets))
     }
 }
 

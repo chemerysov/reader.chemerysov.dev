@@ -49,8 +49,9 @@ export type Settings = {
   readTables: boolean
   readReferences: boolean
   /** What of any text is read: the numbers that point to a note or a
-   * source, and what stands in brackets. */
+   * source, what stands in ( ) and what stands in [ ]. */
   readMarks: boolean
+  readParentheses: boolean
   readBrackets: boolean
   readFormulas: boolean
   /** Charts, by their labels and figures. */
@@ -86,6 +87,7 @@ export const DEFAULTS: Settings = {
   readTables: true,
   readReferences: true,
   readMarks: true,
+  readParentheses: true,
   readBrackets: true,
   readFormulas: true,
   readCharts: true,
@@ -132,6 +134,7 @@ type Flag =
   | "readTables"
   | "readReferences"
   | "readMarks"
+  | "readParentheses"
   | "readBrackets"
   | "readFormulas"
   | "readCharts"
@@ -192,6 +195,10 @@ function parse(stored: string | null): Settings {
     readTables: "readMarks" in value ? flag("readTables") : DEFAULTS.readTables,
     readReferences: told("readReferences"),
     readMarks: told("readMarks"),
+    // One switch was for both kinds of bracket until 27 December 2026.
+    readParentheses: flag(
+      "readParentheses" in value ? "readParentheses" : "readBrackets"
+    ),
     readBrackets: flag("readBrackets"),
     readFormulas: flag("readFormulas"),
     readCharts: flag("readCharts"),

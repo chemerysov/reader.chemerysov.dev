@@ -188,61 +188,27 @@ export function ReadingToggles() {
 }
 
 // What is read of a text beside its running text, each a switch that starts
-// on. Those of a web page alone are the extension's.
+// on. Those of a web page alone are the extension's. Each says in its name
+// what it is for.
 const READS: [
   key: Extract<keyof Settings, `read${string}`>,
   label: string,
-  info: string | null,
   only: "app" | "page" | null,
 ][] = [
-  [
-    "readAround",
-    "Menus and footers",
-    "What stands around a page's text: its header, menus, sidebars and footer.",
-    "page",
-  ],
-  ["readButtons", "Buttons", null, "page"],
-  [
-    "readHidden",
-    "Notes that open",
-    "What a page shows under the mouse or on a press, and its closed sections. Each opens while it is read.",
-    "page",
-  ],
-  [
-    "readMarks",
-    "Reference numbers",
-    "The numbers that point to a note or a source, such as [1] or a raised 1.",
-    null,
-  ],
-  ["readBrackets", "Text in brackets", "What stands in ( ) or [ ].", null],
-  ["readFootnotes", "Footnotes", null, null],
-  [
-    "readReferences",
-    "Lists of sources",
-    "The sources at the end of a PDF or a web page.",
-    null,
-  ],
-  ["readTables", "Tables", null, null],
-  [
-    "readCharts",
-    "Charts",
-    "The labels of a chart with their figures, in a PDF or a web page.",
-    null,
-  ],
-  ["readFormulas", "Formulas", "In a PDF or a web page.", null],
-  [
-    "readCaptions",
-    "Captions",
-    "What stands under a figure or a table of a PDF or a web page.",
-    null,
-  ],
-  ["readPictures", "Descriptions of pictures", null, null],
-  [
-    "readRunning",
-    "Page headers and footers",
-    "What stands at the top and the bottom of every page of a PDF, and the page numbers.",
-    "app",
-  ],
+  ["readAround", "Menus, sidebars and footers", "page"],
+  ["readButtons", "Buttons", "page"],
+  ["readHidden", "Notes and sections that open", "page"],
+  ["readMarks", "Reference numbers, [1] or ¹", null],
+  ["readParentheses", "Text in ( )", null],
+  ["readBrackets", "Text in [ ]", null],
+  ["readFootnotes", "Footnotes", null],
+  ["readReferences", "Lists of sources", null],
+  ["readTables", "Tables", null],
+  ["readCharts", "Charts", null],
+  ["readFormulas", "Formulas", null],
+  ["readCaptions", "Captions of figures and tables", null],
+  ["readPictures", "Descriptions of pictures", null],
+  ["readRunning", "Page headers, footers and numbers", "app"],
 ]
 
 /** What of a text is read, or of a web page. */
@@ -251,12 +217,11 @@ export function ReadsSection({ page = false }: { page?: boolean }) {
   return (
     <Section title="What is read">
       {READS.filter(
-        ([, , , only]) => only === null || only === (page ? "page" : "app")
-      ).map(([key, label, info]) => (
+        ([, , only]) => only === null || only === (page ? "page" : "app")
+      ).map(([key, label]) => (
         <Toggle
           key={key}
           label={label}
-          {...(info !== null && { info })}
           checked={chosen[key]}
           onChange={(read) => set({ [key]: read })}
         />

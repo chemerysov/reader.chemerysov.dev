@@ -385,10 +385,11 @@ await write(`${FIXTURES}/parity.json`, {
   })),
   skips: MARKED.flatMap((text) =>
     [
-      { marks: false, brackets: false },
-      { marks: true, brackets: false },
-      { marks: false, brackets: true },
-      { marks: true, brackets: true },
+      { marks: false, parentheses: false, brackets: false },
+      { marks: true, parentheses: false, brackets: false },
+      { marks: false, parentheses: true, brackets: false },
+      { marks: false, parentheses: false, brackets: true },
+      { marks: true, parentheses: true, brackets: true },
     ].map((each) => ({
       text,
       ...each,

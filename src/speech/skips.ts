@@ -6,11 +6,17 @@
 export type Skips = {
   /** The numbers that point to a note or a source: [1], a raised 1. */
   marks: boolean
-  /** What stands in round or square brackets. */
+  /** What stands in round brackets, ( ). */
+  parentheses: boolean
+  /** What stands in square brackets, [ ]. */
   brackets: boolean
 }
 
-export const NO_SKIPS: Skips = { marks: false, brackets: false }
+export const NO_SKIPS: Skips = {
+  marks: false,
+  parentheses: false,
+  brackets: false,
+}
 
 // Each finds a mark as its second group, after what it stands against.
 const MARKS = [
@@ -29,10 +35,8 @@ const MARKS = [
 const NUMBERED =
   /(?:^|[^\p{L}])(?:no|nos|fig|figs|eq|vol|pp?|ch|sec|art|para|cl|app|tab|nr)\.$/iu
 // What stands in brackets, with one pair inside it at most, on one line.
-const BRACKETS = [
-  /\((?:[^()\n]|\([^()\n]*\)){0,400}\)/g,
-  /\[(?:[^[\]\n]|\[[^[\]\n]*\]){0,400}\]/g,
-]
+const PARENTHESES = /\((?:[^()\n]|\([^()\n]*\)){0,400}\)/g
+const BRACKETS = /\[(?:[^[\]\n]|\[[^[\]\n]*\]){0,400}\]/g
 
 /**
  * Sets a mark apart from the words around it, in as many letters: "city[1]
@@ -67,12 +71,13 @@ export function silenced(text: string, skips: Skips): string {
       marks.push([from, match.index + match[0].length])
     }
   }
-  if (skips.brackets) {
-    for (const pattern of BRACKETS) {
-      for (const match of text.matchAll(pattern)) {
-        if (!/[\p{L}\p{N}]/u.test(text[match.index - 1] ?? "")) {
-          blank.push([match.index, match.index + match[0].length])
-        }
+  for (const pattern of [
+    ...(skips.parentheses ? [PARENTHESES] : []),
+    ...(skips.brackets ? [BRACKETS] : []),
+  ]) {
+    for (const match of text.matchAll(pattern)) {
+      if (!/[\p{L}\p{N}]/u.test(text[match.index - 1] ?? "")) {
+        blank.push([match.index, match.index + match[0].length])
       }
     }
   }
