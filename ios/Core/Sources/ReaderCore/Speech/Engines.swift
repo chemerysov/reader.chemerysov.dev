@@ -259,7 +259,7 @@ struct Supertonic: Engine {
     private static let ended = Pattern(#"[.!?;:,'"')\]\}…。」』】〉》›»]$"#)
 
     static func clean(_ text: String) -> String {
-        var result = Apostrophes.straightened(text).decomposedStringWithCompatibilityMapping
+        var result = Dots.without(Apostrophes.straightened(text)).decomposedStringWithCompatibilityMapping
         for (from, to) in replaced {
             result = from.replace(result, with: to)
         }

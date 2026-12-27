@@ -300,6 +300,143 @@ const LAWS: Word[] = [
   ),
 ]
 
+/** An entry of a CV: a heading and its items, a date and a place at the right. */
+const CV_ENTRIES: [
+  title: string,
+  date: string,
+  place: string,
+  items: string[],
+][] = [
+  [
+    "Harbour Trust, Records Officer",
+    "2021 to now",
+    "Leeds, UK",
+    [
+      "Kept the registers of 4,000 boats from their first survey to the day each was sold",
+      "Wrote the yearly report on moorings with two colleagues and presented it to the board, with",
+      "Moved the paper files into a database",
+    ],
+  ],
+  [
+    "Northern Tide Tables, Editor",
+    "2018 to 2021",
+    "Remote",
+    ["Checked the tide tables of eleven ports against the gauges"],
+  ],
+  [
+    "Museum of Rope, Assistant",
+    "2016 to 2018",
+    "Hull, UK",
+    ["Led tours of the ropewalk for schools, in groups of up to thirty"],
+  ],
+  [
+    "Lamp Room, Volunteer",
+    "2015",
+    "Whitby, UK",
+    ["Cleaned and lit the lamps on open days", "Trained two others"],
+  ],
+]
+
+/** A CV in one column, with its dates and places at the right margin. */
+const CV: Word[] = []
+{
+  let y = 60
+  const row = (words: Word[], step = 13) => {
+    CV.push(...words)
+    y += step
+  }
+  row(line("Mara Lindqvist", 260, y, 20), 26)
+  row(line("York, UK | mara@example.com | example.com/mara", 180, y), 20)
+  row(line("EXPERIENCE", 40, y), 18)
+  for (const [title, date, place, items] of CV_ENTRIES) {
+    row([...line(title, 40, y), ...lineTo(date, 560, y)])
+    items.forEach((item, index) => {
+      row([
+        ...line("●", 45, y),
+        ...line(item, 62, y),
+        ...(index === 0 ? lineTo(place, 560, y) : []),
+      ])
+      if (item.endsWith("with")) {
+        row(line("the harbour master and the heads of both yards", 62, y))
+      }
+    })
+    y += 4
+  }
+}
+
+/** What the layout model may make of it: half of it a table, out of order. */
+const CV_REGIONS: Region[] = [
+  { kind: "text", x: 498, y: 122, w: 64, h: 14 },
+  { kind: "doc_title", x: 255, y: 58, w: 160, h: 26 },
+  { kind: "text", x: 175, y: 84, w: 260, h: 14 },
+  { kind: "paragraph_title", x: 38, y: 122, w: 170, h: 14 },
+  { kind: "paragraph_title", x: 38, y: 104, w: 60, h: 14 },
+  { kind: "text", x: 40, y: 161, w: 500, h: 13 },
+  { kind: "text", x: 40, y: 148, w: 500, h: 13 },
+  { kind: "text", x: 40, y: 135, w: 530, h: 13 },
+  { kind: "table", x: 38, y: 118, w: 530, h: 150 },
+]
+
+/** Dates in a margin of their own, before the text they belong to. */
+const MARGIN: Word[] = [
+  ...line("EXPERIENCE", 40, 62),
+  ...line("2021 to now", 40, 80),
+  ...line("2018 to 2021", 40, 106),
+  ...line("2016 to 2018", 40, 132),
+  ...line("2015", 40, 145),
+  ...paragraph(
+    [
+      "Harbour Trust, Leeds. Kept the registers of all the boats in the harbour, from",
+      "their first survey to the day each was sold or broken up.",
+      "Northern Tide Tables, at home. Checked the tide tables of eleven ports against",
+      "the gauges, and answered letters from readers.",
+      "Museum of Rope, Hull. Led tours of the ropewalk for schools.",
+      "Lamp Room, Whitby. Cleaned and lit the lamps on open days.",
+    ],
+    130,
+    80
+  ),
+]
+
+/** A narrow column of its own beside a wide one, which it says nothing of. */
+const SIDEBAR: Word[] = [
+  ...[
+    "CONTACT",
+    "York",
+    "mara@example.com",
+    "SKILLS",
+    "Maps",
+    "Old hands",
+    "Rope",
+  ].flatMap((text, index) => line(text, 40, 60 + index * 14)),
+  ...paragraph(
+    [
+      "Records officer with ten years in harbours and museums, who likes a tidy",
+      "register and a clear report, and writes both. She has kept the boats of one",
+      "harbour, the tides of eleven and the knots of a museum, and would like to",
+      "keep something larger next, by the sea if it can be, where the work is as",
+      "much out of doors as in, and the paper is dry.",
+    ],
+    200,
+    60,
+    10.77
+  ),
+]
+
+/** A page whose lines are numbered in the margin. */
+const NUMBERED: Word[] = [
+  "Can a harbour be read from its tide tables alone? We ask this of eleven",
+  "ports whose gauges were kept for a century, and find that the shape of the",
+  "bay can be told from the tables, and the storms that changed it, but not",
+  "the names of those who wrote them down every day of the year, which are",
+  "in the parish books, or the prices that were paid for it.",
+  "The tables are open to all.",
+].flatMap((text, index) =>
+  lineTo(String(index + 1), 40, 100 + index * 13, 7).concat(
+    line(text, 60, 100 + index * 13)
+  )
+)
+
 export const CASES: Case[] = [
   {
     name: "a slide by the structure its file carries",
@@ -449,6 +586,31 @@ export const CASES: Case[] = [
     ].flatMap(([mark, text], row) =>
       line(mark!, 60, 120 + row * 24).concat(line(text!, 78, 120 + row * 24))
     ),
+    regions: null,
+  },
+  {
+    name: "a CV with its dates and places at the right",
+    words: CV,
+    regions: null,
+  },
+  {
+    name: "a CV whose regions are out of order, one of them a table that is none",
+    words: CV,
+    regions: CV_REGIONS,
+  },
+  {
+    name: "dates in a margin before their text",
+    words: MARGIN,
+    regions: null,
+  },
+  {
+    name: "a narrow column beside a wide one",
+    words: SIDEBAR,
+    regions: null,
+  },
+  {
+    name: "lines numbered in the margin",
+    words: NUMBERED,
     regions: null,
   },
 ]

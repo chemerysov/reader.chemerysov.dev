@@ -19,7 +19,7 @@ import { chromium } from "playwright"
 
 const KEPT = resolve("node_modules/.cache/reader-fixtures")
 // Raised when the fixtures change, so that old ones are made again.
-const VERSION = 13
+const VERSION = 14
 
 /** What the paper says, for the checks to look for. */
 export const PAPER = {
@@ -403,6 +403,82 @@ ${points}
   })
 }
 
+/** A made-up CV: each entry's date and place stand at the right of its lines. */
+const ENTRIES = [
+  {
+    title: "Harbour Trust, Records Officer",
+    date: "2021 – now",
+    place: "Leeds, UK",
+    items: [
+      "Kept the harbour's registers of 4,000 boats, from their first survey to the day each was sold",
+      "Wrote the yearly report on moorings with two colleagues and presented it to the board in spring, together with the harbour master and the heads of both yards",
+      "Moved the paper files into a database",
+    ],
+  },
+  {
+    title: "Northern Tide Tables, Editor",
+    date: "2018 – 2021",
+    place: "Remote",
+    items: [
+      "Checked the tide tables of eleven ports against the gauges",
+      "Answered letters from readers",
+    ],
+  },
+  {
+    title: "Museum of Rope, Assistant",
+    date: "2016 – 2018",
+    place: "Hull, UK",
+    items: [
+      "Led tours of the ropewalk for schools, in groups of up to thirty",
+      "Catalogued 600 knots",
+    ],
+  },
+  {
+    title: "Lamp Room, Volunteer",
+    date: "2015",
+    place: "Whitby, UK",
+    items: ["Cleaned and lit the lamps on open days"],
+  },
+]
+
+/** Everything the CV says, in the order it is read. */
+export const CV = [
+  "Mara Lindqvist",
+  "York, UK | mara@example.com | example.com/mara",
+  "EXPERIENCE",
+  ...ENTRIES.flatMap(({ title, date, place, items: [first, ...rest] }) => [
+    title,
+    date,
+    `● ${first}`,
+    place,
+    ...rest.map((item) => `● ${item}`),
+  ]),
+  "OTHER",
+  "● Languages: English, Swedish",
+  "● Interests: rowing, bell ringing",
+].join(" ")
+
+const item = (text, place = "") =>
+  `<div class="row"><span class="dot">●</span><span class="text">${text}</span><span>${place}</span></div>`
+const cv = `<!doctype html><title>CV</title><style>
+  @page { size: 8.5in 11in; margin: 0.5in }
+  body { margin: 0; font: 9pt/1.2 Arial, sans-serif }
+  h1 { margin: 0; font-size: 16pt; text-align: center }
+  h1 + p { margin: 0; text-align: center }
+  h2 { margin: 6pt 0 2pt; font-size: 10pt; border-bottom: 1px solid }
+  .row { display: flex; justify-content: space-between }
+  .row > :last-child { white-space: nowrap }
+  .dot { width: 18pt; padding-left: 5pt }
+  .text { flex: 1; padding-right: 14pt }
+  </style><h1>Mara Lindqvist</h1><p>York, UK | mara@example.com | example.com/mara</p>
+  <h2>EXPERIENCE</h2>${ENTRIES.map(
+    ({ title, date, place, items }) =>
+      `<div class="row"><b>${title}</b><span>${date}</span></div>${items
+        .map((text, index) => item(text, index === 0 ? place : ""))
+        .join("")}`
+  ).join("")}
+  <h2>OTHER</h2>${item("Languages: English, Swedish")}${item("Interests: rowing, bell ringing")}`
+
 async function make() {
   await mkdir(KEPT, { recursive: true })
   const browser = await chromium.launch()
@@ -472,6 +548,10 @@ async function make() {
 
     await page.setContent(linked, { waitUntil: "load" })
     await page.pdf({ ...pdf, path: join(KEPT, "links.pdf") })
+
+    // Without the structure of its page, as macOS writes a PDF.
+    await page.setContent(cv, { waitUntil: "load" })
+    await page.pdf({ ...pdf, path: join(KEPT, "cv.pdf"), tagged: false })
 
     await page.setContent(towns, { waitUntil: "load" })
     await page.pdf({ ...pdf, path: join(KEPT, "towns.pdf"), tagged: true })

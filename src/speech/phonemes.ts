@@ -5,6 +5,7 @@
 // words as kokoro-js does (Apache-2.0, github.com/hexgrad/kokoro).
 
 import { straightened } from "./apostrophes"
+import { withoutDot } from "./dots"
 import { toPhonemes } from "./espeak/espeak"
 import { detectLanguage } from "./detect"
 import { type Language, LANGUAGES } from "./languages"
@@ -373,7 +374,7 @@ export async function phonemize(
   language: Language,
   british = false
 ): Promise<string> {
-  const written = straightened(text)
+  const written = withoutDot(straightened(text))
   const clean = normalize(
     language === "en" ? normalizeEnglish(written) : written
   )

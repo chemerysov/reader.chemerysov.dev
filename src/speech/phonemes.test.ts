@@ -118,6 +118,15 @@ describe("phonemize", () => {
     )
   })
 
+  it("says nothing of the dot of an item", async () => {
+    const plain = await phonemize("Kept the boats.", "en")
+    for (const dot of ["•", "●", "▪", "■", "▫", "▶", "✔", "○", "◦"]) {
+      // oxlint-disable-next-line no-await-in-loop -- eSpeak NG says one thing at a time.
+      const said = await phonemize(`${dot} Kept the boats.`, "en")
+      expect(said.trim(), dot).toBe(plain)
+    }
+  })
+
   it("knows an apostrophe however it is written", async () => {
     const said = await phonemize(possessives("'"), "en")
     expect(said).toBe("ðə kənsˈuməɹz ʧˈYs, ðə kˈʌmpəniz plˈæn: dˈOnt.")

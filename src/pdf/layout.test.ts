@@ -471,3 +471,79 @@ describe("the spoken text of a page", () => {
     )
   })
 })
+
+/** What is said of one of the made-up pages. */
+const readCase = (name: string) => {
+  const { words, regions } = structuredClone(
+    CASES.find((each) => each.name === name)!
+  )
+  return said(layOut(words, PAGE, regions), { ...READS, running: true })
+}
+
+describe("what stands at the edge of a line", () => {
+  const CV_READ = [
+    "Mara Lindqvist",
+    "York, UK | mara@example.com | example.com/mara",
+    "EXPERIENCE",
+    "Harbour Trust, Records Officer",
+    "2021 to now",
+    "● Kept the registers of 4,000 boats from their first survey to the day each was sold",
+    "Leeds, UK",
+    "● Wrote the yearly report on moorings with two colleagues and presented it to the board, with the harbour master and the heads of both yards",
+    "● Moved the paper files into a database",
+    "Northern Tide Tables, Editor",
+    "2018 to 2021",
+    "● Checked the tide tables of eleven ports against the gauges",
+    "Remote",
+    "Museum of Rope, Assistant",
+    "2016 to 2018",
+    "● Led tours of the ropewalk for schools, in groups of up to thirty",
+    "Hull, UK",
+    "Lamp Room, Volunteer",
+    "2015",
+    "● Cleaned and lit the lamps on open days",
+    "Whitby, UK",
+    "● Trained two others",
+  ]
+
+  it("reads the date and the place of an entry with its line", () => {
+    expect(
+      readCase("a CV with its dates and places at the right").split("\n\n")
+    ).toEqual(CV_READ)
+  })
+
+  it("reads it down the page also where the model is mistaken", () => {
+    expect(
+      readCase(
+        "a CV whose regions are out of order, one of them a table that is none"
+      ).split("\n\n")
+    ).toEqual(CV_READ)
+  })
+
+  it("reads a date in the margin before the text beside it", () => {
+    const spoken = readCase("dates in a margin before their text")
+    expect(spoken.split("\n\n").map((each) => each.slice(0, 16))).toEqual([
+      "EXPERIENCE",
+      "2021 to now",
+      "Harbour Trust, L",
+      "2018 to 2021",
+      "Northern Tide Ta",
+      "2016 to 2018",
+      "Museum of Rope, ",
+      "2015",
+      "Lamp Room, Whitb",
+    ])
+  })
+
+  it("keeps a narrow column of its own apart", () => {
+    const spoken = readCase("a narrow column beside a wide one")
+    expect(spoken).toContain("CONTACT York mara@example.com SKILLS Maps")
+    expect(spoken).toContain("likes a tidy register and a clear report")
+  })
+
+  it("keeps the numbers of lines out of the text", () => {
+    expect(readCase("lines numbered in the margin")).toContain(
+      "alone? We ask this of eleven ports whose gauges"
+    )
+  })
+})

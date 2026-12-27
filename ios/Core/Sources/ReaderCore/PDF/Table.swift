@@ -20,9 +20,6 @@ extension Layout {
     static let gutter = 0.55
     // A cell of more lines than this is a column of running text.
     private static let longestCell = 12
-    // The mark that opens an item of a list.
-    private static let item = Pattern(
-        #"^(?:\(?(?:\d{1,3}|[a-z]|[ivxlc]{1,5})[.)]|[•◦▪■●○‣·*–—-])$"#, [.caseInsensitive])
     // The number of a section: 2.1, 3.4.2.
     private static let numbered = Pattern(#"^\d+(?:\.\d+)+\.?(?:\s\d+(?:\.\d+)+\.?)*$"#)
     // The same kinds of column over again, a figure and a text among them.

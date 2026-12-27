@@ -12,6 +12,7 @@ import {
   UNIT,
 } from "@/lib/tables"
 
+import { ITEM } from "./entries"
 import {
   boxOf,
   freeOf,
@@ -28,8 +29,6 @@ import type { Line, Table, Word } from "./types"
 export const GUTTER = 0.55
 // A cell of more lines than this is a column of running text.
 const LONGEST_CELL = 12
-// The mark that opens an item of a list.
-const ITEM = /^(?:\(?(?:\d{1,3}|[a-z]|[ivxlc]{1,5})[.)]|[•◦▪■●○‣·*–—-])$/i
 // The number of a section: 2.1, 3.4.2.
 const NUMBERED = /^\d+(?:\.\d+)+\.?(?:\s\d+(?:\.\d+)+\.?)*$/
 

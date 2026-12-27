@@ -351,7 +351,7 @@ public struct Phonemizer: Sendable {
     /// The phonemes of a piece of text in a language, with its punctuation
     /// kept for the model to pause at.
     public func phonemize(_ text: String, language: Language, british: Bool = false) throws -> String {
-        let written = Apostrophes.straightened(text)
+        let written = Dots.without(Apostrophes.straightened(text))
         let clean = Self.normalize(language == .english ? Self.normalizeEnglish(written) : written)
         var parts: [String] = []
         var from = 0

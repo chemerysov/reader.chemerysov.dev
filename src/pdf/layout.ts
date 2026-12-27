@@ -3,6 +3,7 @@
 // columns from the white space that runs down between them.
 
 import { chartOf, chartsIn } from "./charts"
+import { divides, entriesOf, ITEM, opensItem, withEntries } from "./entries"
 import {
   boxOf,
   freeOf,
@@ -146,6 +147,9 @@ function flow(words: readonly Word[], em: number, depth = 0): Leaf[] {
         break
       }
     }
+    gutters = gutters.filter((gutter) =>
+      divides(rows.slice(i, end + 1), gutter)
+    )
     if (gutters.length === 0 || end === i || depth > 6) {
       plain.push(rows[i]!)
       i++
@@ -203,6 +207,7 @@ const NUMBER =
   /^[-–—\s|]*(?:page\s*)?(?:\d{1,4}|[ivxlc]{1,7})(?:\s*(?:of|\/)\s*\d{1,4})?[-–—\s|]*$/i
 // How the caption of a figure or a table opens.
 const CAPTION = /^(?:fig(?:ure)?|table|chart|exhibit|plate)\.?\s+\d+[.:\s]/i
+const CLOSED = /[.!?:;…。！？]["”’»)\]]*$/
 const FOOTNOTE_START = /^(?:\d{1,3}|[*†‡§¶])\S*/
 
 export type Page = {
@@ -254,13 +259,17 @@ export function kindOf(lines: readonly Line[], page: Page, body: number): Kind {
 const opensNote = (row: Line | undefined) =>
   row?.words[0]?.raised === true && row.words.length > 1
 
+/** A paragraph, and whether white sets it apart from those around it. */
+type Paragraph = { lines: Line[]; apart: boolean }
+
 /** The paragraphs of a stretch of rows: cut where they stand apart, where the
- * size of the letters changes, and between one note and the next. */
-function paragraphsOf(rows: readonly Line[]): Line[][] {
+ * size of the letters changes, and between one note or item and the next. */
+function paragraphsOf(rows: readonly Line[]): Paragraph[] {
   const usual = leading(rows)
   const common = median(rows.map(sizeOf))
-  const paragraphs: Line[][] = []
+  const paragraphs: Paragraph[] = []
   let current: Line[] = []
+  let apart = true
   rows.forEach((row, i) => {
     const before = rows[i - 1]
     if (before !== undefined) {
@@ -279,16 +288,41 @@ function paragraphsOf(rows: readonly Line[]): Line[][] {
         (opensNote(row) && opensNote(current[0])) ||
         Math.abs(size - sizeBefore) > Math.max(size, sizeBefore) * 0.12
       ) {
-        paragraphs.push(current)
+        paragraphs.push({ lines: current, apart })
         current = []
+        apart = true
+      } else if (opensItem(row, before)) {
+        paragraphs.push({ lines: current, apart: false })
+        current = []
+        apart = false
       }
     }
     current.push(row)
   })
   if (current.length > 0) {
-    paragraphs.push(current)
+    paragraphs.push({ lines: current, apart })
   }
   return paragraphs
+}
+
+/** An entry as a block of its own. */
+const entryBlock = (words: Word[]): Block => {
+  const lines = linesOf(words)
+  return { ...boxOf(lines), kind: "text", lines }
+}
+
+/** The entries among words that are in no table, chart or the like. */
+function entriesAmong(words: readonly Word[], body: number) {
+  const rows = linesOf(words)
+  const apart = Math.max(body * 2, leading(rows) * 2.2)
+  const tabled = new Set(
+    tablesIn(rows, apart).flatMap(({ from, to }) =>
+      Array.from({ length: to - from }, (_, index) => from + index)
+    )
+  )
+  const entries = entriesOf(rows, body, tabled)
+  const held = new Set(entries.flatMap((entry) => entry.words))
+  return { entries, rest: words.filter((word) => !held.has(word)) }
 }
 
 export function byGeometry(all: readonly Word[], page: Page): Block[] {
@@ -312,8 +346,11 @@ export function byGeometry(all: readonly Word[], page: Page): Block[] {
       }
     }
   }
-  const words = all.filter((word) => !charted.has(word))
-  for (const leaf of flow(words, body)) {
+  const { entries, rest } = entriesAmong(
+    all.filter((word) => !charted.has(word)),
+    body
+  )
+  for (const leaf of flow(rest, body)) {
     if (leaf.table !== null) {
       blocks.push({
         ...boxOf(leaf.rows),
@@ -323,8 +360,14 @@ export function byGeometry(all: readonly Word[], page: Page): Block[] {
       })
       continue
     }
-    for (const lines of paragraphsOf(leaf.rows)) {
-      blocks.push({ ...boxOf(lines), kind: kindOf(lines, page, body), lines })
+    for (const { lines, apart } of paragraphsOf(leaf.rows)) {
+      const kind = kindOf(lines, page, body)
+      blocks.push({
+        ...boxOf(lines),
+        // An item at the foot of the page is one of its list.
+        kind: apart || !RUNNING.has(kind) ? kind : "text",
+        lines,
+      })
     }
   }
   // What follows a footnote down the page, as small, is more of it.
@@ -341,7 +384,7 @@ export function byGeometry(all: readonly Word[], page: Page): Block[] {
       block.kind = "footnote"
     }
   }
-  return blocks
+  return withEntries(blocks, entries, entryBlock)
 }
 
 // Regions that sit inside a line of text, not around a block of the page.
@@ -351,6 +394,15 @@ const SLACK = 2
 // A word this near to one of a region's, in shares of its size, is on the
 // same line as it.
 const BESIDE = 0.8
+const RUNNING = new Set<Kind>(["footer", "header", "number"])
+// The parts of running text, which is read down the page.
+const FLOWING = new Set<Kind>([
+  "abstract",
+  "content",
+  "doc_title",
+  "paragraph_title",
+  "text",
+])
 // How a note opens that the model took for the foot of the page.
 const NOTE_MARK = /^(?:\d{1,2}|[*†‡§¶]{1,3})$/
 const MARGINS = new Set<Kind>(["footer", "number"])
@@ -421,12 +473,136 @@ function takeIn(left: Word[], inside: Word[][]): Word[] {
   return rest
 }
 
+/** Whether one box lies in another, or nearly. */
+const isIn = (inner: Region, outer: Region) => {
+  const x = inner.x + inner.w / 2
+  const y = inner.y + inner.h / 2
+  return (
+    inner.w * inner.h < outer.w * outer.h &&
+    x > outer.x &&
+    x < outer.x + outer.w &&
+    y > outer.y &&
+    y < outer.y + outer.h
+  )
+}
+
+/** A table that paragraphs and headings lie in is none: the model is unsure. */
+const isMistaken = (region: Region, regions: readonly Region[]) =>
+  region.kind === "table" &&
+  regions.filter((other) => FLOWING.has(other.kind) && isIn(other, region))
+    .length >= 3
+
+/**
+ * The blocks in the order given, but for running text, of which no part is
+ * read before one that stands above it in the same column, and for the foot
+ * of the page, which comes last.
+ */
+function downwards(all: readonly Block[], page: Page): Block[] {
+  const isFoot = ({ kind, y }: Block) =>
+    MARGINS.has(kind) && y > page.height / 2
+  const blocks = all.filter((block) => !isFoot(block))
+  const boxes = blocks.map((block) =>
+    FLOWING.has(block.kind) && block.lines.length > 0
+      ? boxOf(block.lines)
+      : null
+  )
+  const isAbove = (first: number, second: number) => {
+    const [a, b] = [boxes[first], boxes[second]]
+    if (a == null || b == null) {
+      return false
+    }
+    const shared = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+    return (
+      shared > Math.min(a.w, b.w) * 0.7 &&
+      a.y + a.h / 2 < b.y &&
+      a.y + a.h < b.y + b.h / 2
+    )
+  }
+  const left = blocks.map((_, index) => index)
+  const out: Block[] = []
+  while (left.length > 0) {
+    const next = left.findIndex(
+      (index) => !left.some((other) => other !== index && isAbove(other, index))
+    )
+    const [index = 0] = left.splice(Math.max(0, next), 1)
+    out.push(blocks[index]!)
+  }
+  return [...out, ...all.filter(isFoot)]
+}
+
+/** Where the text of a line begins, after the dot of an item. */
+const opening = (line: Line) =>
+  line.words.find((word, index) => index > 0 || !ITEM.test(word.text))?.x ??
+  line.x
+
+/** Paragraphs made whole that the model took for several, line by line. */
+function joined(blocks: readonly Block[]): Block[] {
+  const out: Block[] = []
+  for (const block of blocks) {
+    const above = out.at(-1)
+    const last = above?.lines.at(-1)
+    const [first] = block.lines
+    if (
+      above !== undefined &&
+      last !== undefined &&
+      first !== undefined &&
+      above.kind === "text" &&
+      block.kind === "text" &&
+      above.table === undefined &&
+      block.table === undefined
+    ) {
+      const size = sizeOf(first)
+      const lines = [...above.lines, ...block.lines]
+      const extent = boxOf(lines)
+      const gap = first.y - (last.y + last.h)
+      const column = Math.max(
+        ...blocks.flatMap(({ kind, x, w }) =>
+          kind === "text" && Math.abs(x - extent.x) < size * 2 ? [w] : []
+        )
+      )
+      if (
+        !CLOSED.test(last.words.at(-1)!.text) &&
+        !opensItem(first, last) &&
+        Math.abs(sizeOf(last) - size) < size * 0.05 &&
+        gap > -size * 0.5 &&
+        gap < size * 0.5 &&
+        Math.abs(opening(last) - opening(first)) < size * 0.5 &&
+        // A full line of running text, not one of a list.
+        last.words.length >= 5 &&
+        last.x + last.w > extent.x + column * 0.85
+      ) {
+        out[out.length - 1] = { ...above, ...extent, lines }
+        continue
+      }
+    }
+    out.push(block)
+  }
+  return out
+}
+
 function byRegions(
-  words: readonly Word[],
+  all: readonly Word[],
   regions: readonly Region[],
   page: Page
 ): Block[] {
-  const held = regions.filter((region) => !INLINE.has(region.kind))
+  const held = regions.filter(
+    (region) => !INLINE.has(region.kind) && !isMistaken(region, regions)
+  )
+  // Entries stand in running text, not in what the model tells from it.
+  const apart = held.filter((region) => !FLOWING.has(region.kind))
+  const running = all.filter(
+    (word) =>
+      !apart.some(
+        (region) =>
+          word.x + word.w / 2 > region.x - SLACK &&
+          word.x + word.w / 2 < region.x + region.w + SLACK &&
+          word.y + word.h / 2 > region.y - SLACK &&
+          word.y + word.h / 2 < region.y + region.h + SLACK
+      )
+  )
+  const { entries } = entriesAmong(running, bodySize(all))
+  const set = new Set(entries.flatMap((entry) => entry.words))
+  const words = all.filter((word) => !set.has(word))
   const inside: Word[][] = held.map(() => [])
   const left: Word[] = []
   for (const word of words) {
@@ -495,7 +671,13 @@ function byRegions(
     })
   })
   // Nothing of a page is lost: what the model missed is told by geometry.
-  return placed(blocks, byGeometry(missed, page), page)
+  const every = placed(
+    // A region may hold nothing but an entry.
+    blocks.filter(({ kind, lines }) => !FLOWING.has(kind) || lines.length > 0),
+    byGeometry(missed, page),
+    page
+  )
+  return withEntries(joined(downwards(every, page)), entries, entryBlock)
 }
 
 /**

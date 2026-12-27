@@ -29,7 +29,7 @@ export type Vision = {
 
 // Raised whenever a page would be made into text differently, so that what
 // was kept of it before is made again.
-const VERSION = 3
+const VERSION = 4
 // A page with fewer letters than this written in its file is a picture of a
 // page, and is recognised.
 const WRITTEN = 12
