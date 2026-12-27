@@ -94,6 +94,7 @@ const spoken = await page.evaluate(
         requestId: 1,
         part: 0,
         text: read,
+        counted: 0,
         from: 0,
         to: read.length,
         preferences: {

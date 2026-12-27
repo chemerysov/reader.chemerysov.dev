@@ -237,7 +237,7 @@ async function handle(message: ToWorker) {
       return
     }
     case "read": {
-      const { requestId, part, text, from, to, preferences } = message
+      const { requestId, part, text, counted, from, to, preferences } = message
       if (part > 0) {
         // In its turn, after the part before it.
         enqueue(() => {
@@ -269,7 +269,11 @@ async function handle(message: ToWorker) {
           type: "chunks",
           requestId,
           part,
-          chunks: chunksOf(text, language, from, to, skips),
+          // Cut where the reading begins, which may be within a sentence.
+          chunks: [
+            ...chunksOf(text, language, counted, from, skips),
+            ...chunksOf(text, language, from, to, skips),
+          ],
           language,
           native,
         })

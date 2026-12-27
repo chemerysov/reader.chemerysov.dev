@@ -7,6 +7,7 @@ import { forgetModels, keptModels, type Setup } from "./files"
 import type { Language } from "./languages"
 import type { FromWorker, Preferences, ToWorker } from "./messages"
 import { pauseAcross, pauseBetween } from "./pauses"
+import { Remaining, type Times } from "./remaining"
 import type { Speaker, StartSpeaker } from "./speaker"
 import { speeds } from "./speed"
 import { stretch } from "./stretch"
@@ -34,9 +35,17 @@ export type PlayerState = {
   loadProgress: number | null
   /** A reading is waiting for the voice to load. */
   pending: boolean
-  /** Index of the chunk being spoken. */
+  /**
+   * Index of the chunk being spoken, among all of the text's; a stretch of the
+   * text read by itself is counted by itself.
+   */
   chunkIndex: number
   chunkCount: number
+  /**
+   * What was read and what is left, in seconds at a speed of 1, once known;
+   * never of a reading that goes on beyond its text.
+   */
+  times: Times | null
   /** Playing, but the next chunk is not generated yet. */
   buffering: boolean
   error: string | null
@@ -149,6 +158,8 @@ type Piece = Chunk & { part: number }
 type Reading = {
   /** The texts read so far, the first being the one the reading began in. */
   parts: Part[]
+  /** Where its chunks begin in the first part, which may be before it. */
+  counted: number
   /** Where the reading starts in the whole. */
   start: number
   /** Where the last part known ends in the whole. */
@@ -189,6 +200,7 @@ export class SpeechPlayer {
     pending: false,
     chunkIndex: 0,
     chunkCount: 0,
+    times: null,
     buffering: false,
     error: null,
     speed: speeds.saved(),
@@ -215,6 +227,7 @@ export class SpeechPlayer {
   /** The chunk the worker is generating. */
   #generating: number | null = null
   #nextStartTime = 0
+  #remaining = new Remaining()
   #playback = new AbortController()
   #latency = 0
   #detections = new Map<number, (language: Language) => void>()
@@ -288,8 +301,9 @@ export class SpeechPlayer {
   }
 
   /**
-   * `anew` generates the speech again, as a change of voice needs. `whole`
-   * takes in what stands before the span too, to be stepped back to.
+   * `anew` generates the speech again, as a change of voice needs. The
+   * sentences are counted from `since` on: from the start of the text when
+   * it is read to its end, else from the start of what is read.
    */
   #begin(
     text: string,
@@ -297,11 +311,12 @@ export class SpeechPlayer {
     sample: boolean,
     anew = false,
     within?: Within,
-    whole = false
+    since?: number
   ) {
     const base = within?.base ?? 0
     const from = span?.start ?? 0
     const to = span?.end ?? text.length
+    const counted = since ?? (to === text.length ? 0 : from)
     const next = within?.next ?? null
     // A sentence of the reading under way is gone to, not started over.
     const reading = this.#reading
@@ -332,6 +347,7 @@ export class SpeechPlayer {
     }
     this.#reading = {
       parts: [{ text, base }],
+      counted,
       start: base + from,
       end: base + to,
       next,
@@ -350,6 +366,7 @@ export class SpeechPlayer {
       buffering: true,
       chunkIndex: 0,
       chunkCount: 0,
+      times: null,
       error: null,
       sample,
       finished: false,
@@ -359,7 +376,8 @@ export class SpeechPlayer {
       requestId: this.#session,
       part: 0,
       text,
-      from: whole ? 0 : from,
+      counted,
+      from,
       to,
       preferences: this.#preferences,
     })
@@ -410,6 +428,7 @@ export class SpeechPlayer {
         pending: false,
         chunkIndex: 0,
         chunkCount: 0,
+        times: null,
         buffering: false,
       })
     } else if (this.#state.pending) {
@@ -490,18 +509,11 @@ export class SpeechPlayer {
   #beginAt(part: Part, start: number, end: number, next: Next | null) {
     const paused = this.#state.status === "paused"
     const before = this.#reading?.before ?? null
-    this.#begin(
-      part.text,
-      { start, end },
-      false,
-      true,
-      {
-        base: part.base,
-        ...(next !== null && { next }),
-        ...(before !== null && { before }),
-      },
-      true
-    )
+    this.#begin(part.text, { start, end }, false, true, {
+      base: part.base,
+      ...(next !== null && { next }),
+      ...(before !== null && { before }),
+    })
     if (paused) {
       this.pause()
     }
@@ -597,7 +609,8 @@ export class SpeechPlayer {
         base: part.base,
         ...(reading.next !== null && { next: reading.next }),
         ...(reading.before !== null && { before: reading.before }),
-      }
+      },
+      part === reading.parts[0] ? reading.counted : 0
     )
   }
 
@@ -765,15 +778,19 @@ export class SpeechPlayer {
           this.#fill()
           return
         }
-        if (pieces.length === 0 && !reading.open) {
+        // What stands before the reading may be among them.
+        const first = pieces.findIndex(({ start }) => start >= reading.start)
+        if (first === -1 && !reading.open) {
           this.stop()
           return
         }
         this.#chunks = pieces
-        // What stands before the reading may be among them.
-        this.#played = Math.max(
-          0,
-          pieces.findLastIndex(({ start }) => start <= reading.start)
+        this.#played = first === -1 ? pieces.length : first
+        this.#remaining.begin(
+          pieces.map(({ text }, index) => ({
+            text,
+            pause: this.#pauseBefore(index),
+          }))
         )
         this.#update({
           // It may have been paused while it waited.
@@ -782,6 +799,7 @@ export class SpeechPlayer {
           buffering: true,
           chunkIndex: this.#played,
           chunkCount: pieces.length,
+          times: this.#times(),
           language: message.language,
           native: message.native,
         })
@@ -797,6 +815,12 @@ export class SpeechPlayer {
           samples: message.samples,
           sampleRate: message.sampleRate,
         })
+        this.#remaining.hear(
+          this.#voice(),
+          this.#chunks[message.index]?.text ?? "",
+          message.samples.length / message.sampleRate
+        )
+        this.#update({ times: this.#times() })
         this.#pump()
         this.#fill()
         return
@@ -832,6 +856,20 @@ export class SpeechPlayer {
       case "error":
         this.#fail(message.message ?? "The voice could not be loaded.")
     }
+  }
+
+  /** The voice speaking, by a name of its own. */
+  #voice(): string {
+    const { setup } = this.#state
+    return `${setup?.model}/${setup?.voice}`
+  }
+
+  /** What was read and what is left, for a reading whose end is known. */
+  #times(): Times | null {
+    const reading = this.#reading
+    return reading === null || reading.next !== null || this.#state.sample
+      ? null
+      : this.#remaining.at(this.#played, this.#voice())
   }
 
   /** The seconds of listening already generated beyond the chunk heard. */
@@ -910,6 +948,7 @@ export class SpeechPlayer {
           requestId: session,
           part: reading.parts.length - 1,
           text: part.text,
+          counted: 0,
           from: 0,
           to: part.text.length,
           preferences: this.#preferences,
@@ -1066,7 +1105,7 @@ export class SpeechPlayer {
       this.#fill()
       return
     }
-    this.#update({ chunkIndex: this.#played })
+    this.#update({ chunkIndex: this.#played, times: this.#times() })
     this.#pump()
     this.#fill()
   }
@@ -1076,7 +1115,7 @@ export class SpeechPlayer {
     this.#unschedule()
     this.#ended = null
     this.#played = index
-    this.#update({ chunkIndex: index })
+    this.#update({ chunkIndex: index, times: this.#times() })
     this.#pump()
     this.#fill()
     // Near the end of what is known, without waiting for its speech.
@@ -1097,6 +1136,7 @@ export class SpeechPlayer {
       loadProgress: null,
       chunkIndex: 0,
       chunkCount: 0,
+      times: null,
       buffering: false,
     })
   }

@@ -127,7 +127,10 @@ export const startRecording: StartSpeaker = (hear) => {
           return
         }
         status("ready")
-        parts = partsOf(message.from, message.to)
+        parts = [
+          ...partsOf(message.counted, message.from),
+          ...partsOf(message.from, message.to),
+        ]
         hear({
           type: "chunks",
           requestId: message.requestId,

@@ -24,9 +24,13 @@ public struct PlayerState: Sendable, Equatable {
     public var loadProgress: Double?
     /// A reading is waiting for the voice to load.
     public var pending = false
-    /// Index of the chunk being spoken.
+    /// Index of the chunk being spoken, among all of the text's; a stretch of
+    /// the text read by itself is counted by itself.
     public var chunkIndex = 0
     public var chunkCount = 0
+    /// What was read and what is left, once known; never of a reading that
+    /// goes on beyond its text.
+    public var times: Times?
     /// Playing, but the next chunk is not generated yet.
     public var buffering = false
     public var error: String?
@@ -164,6 +168,8 @@ public final class SpeechPlayer {
         /// The texts read so far, the first being the one the reading began
         /// in.
         var parts: [Part]
+        /// Where its chunks begin in the first part, which may be before it.
+        let counted: Int
         /// Where the reading starts in the whole.
         var start: Int
         /// Where the last part known ends in the whole.
@@ -204,6 +210,7 @@ public final class SpeechPlayer {
     /// The chunk the speaker is generating.
     @ObservationIgnored private var generating: Int?
     @ObservationIgnored private var nextStartTime = 0.0
+    @ObservationIgnored private var remaining = Remaining()
     @ObservationIgnored private var sources = 0
     @ObservationIgnored private var watch: Task<Void, Never>?
 
@@ -239,14 +246,16 @@ public final class SpeechPlayer {
         begin(text, nil, sample: true, anew: false, nil)
     }
 
-    /// `anew` generates the speech again, as a change of voice needs. `whole`
-    /// takes in what stands before the span too, to be stepped back to.
+    /// `anew` generates the speech again, as a change of voice needs. The
+    /// sentences are counted from `since` on: from the start of the text when
+    /// it is read to its end, else from the start of what is read.
     private func begin(
-        _ text: String, _ span: Span?, sample: Bool, anew: Bool, _ within: Within?, whole: Bool = false
+        _ text: String, _ span: Span?, sample: Bool, anew: Bool, _ within: Within?, since: Int? = nil
     ) {
         let base = within?.base ?? 0
         let from = span?.start ?? 0
         let to = span?.end ?? text.units
+        let counted = since ?? (to == text.units ? 0 : from)
         let next = within?.next
         // A sentence of the reading under way is gone to, not started over.
         if !anew, let reading, span != nil, !sample,
@@ -267,7 +276,7 @@ public final class SpeechPlayer {
         if speaker == nil { start() }
         readings += 1
         reading = Reading(
-            parts: [Part(text: text, base: base)], start: base + from, end: base + to, next: next,
+            parts: [Part(text: text, base: base)], counted: counted, start: base + from, end: base + to, next: next,
             before: within?.before, open: next != nil, id: readings)
         stale = false
         session += 1
@@ -278,11 +287,13 @@ public final class SpeechPlayer {
         state.buffering = true
         state.chunkIndex = 0
         state.chunkCount = 0
+        state.times = nil
         state.error = nil
         state.sample = sample
         state.finished = false
         speaker?.read(
-            requestId: session, part: 0, text: text, from: whole ? 0 : from, to: to, preferences: preferences)
+            requestId: session, part: 0, text: text, counted: counted, from: from, to: to,
+            preferences: preferences)
     }
 
     public func pause() {
@@ -323,6 +334,7 @@ public final class SpeechPlayer {
             state.pending = false
             state.chunkIndex = 0
             state.chunkCount = 0
+            state.times = nil
             state.buffering = false
         } else if state.pending {
             state.pending = false
@@ -391,7 +403,7 @@ public final class SpeechPlayer {
         let paused = state.status == .paused
         begin(
             part.text, Span(start: start, end: end), sample: false, anew: true,
-            Within(base: part.base, next: next, before: reading?.before), whole: true)
+            Within(base: part.base, next: next, before: reading?.before))
         if paused { pause() }
     }
 
@@ -447,7 +459,8 @@ public final class SpeechPlayer {
         begin(
             part.text,
             Span(start: start, end: reading.next == nil ? reading.end - part.base : part.text.units),
-            sample: state.sample, anew: true, Within(base: part.base, next: reading.next, before: reading.before))
+            sample: state.sample, anew: true, Within(base: part.base, next: reading.next, before: reading.before),
+            since: part == reading.parts[0] ? reading.counted : 0)
     }
 
     /// Lets go of the speaker, as before a model's files are removed from
@@ -536,19 +549,22 @@ public final class SpeechPlayer {
                 fill()
                 return
             }
-            if pieces.isEmpty, !reading.open {
+            // What stands before the reading may be among them.
+            let first = pieces.firstIndex { $0.chunk.start >= reading.start }
+            if first == nil, !reading.open {
                 stop()
                 return
             }
             self.chunks = pieces
-            // What stands before the reading may be among them.
-            played = max(0, pieces.lastIndex { $0.chunk.start <= reading.start } ?? 0)
+            played = first ?? pieces.count
+            remaining.begin(pieces.indices.map { (pieces[$0].chunk.text, pauseBefore($0)) })
             // It may have been paused while it waited.
             if state.status != .paused { state.status = .playing }
             state.pending = false
             state.buffering = true
             state.chunkIndex = played
             state.chunkCount = pieces.count
+            state.times = times()
             state.language = language
             state.native = native
             fill()
@@ -557,6 +573,10 @@ public final class SpeechPlayer {
             if generating == index { generating = nil }
             self.words[index] = words
             audio[index] = Generated(samples: samples, sampleRate: sampleRate)
+            if let voice, index < chunks.count {
+                remaining.hear(voice, chunks[index].chunk.text, seconds: Double(samples.count) / sampleRate)
+                state.times = times()
+            }
             pump()
             fill()
         case let .failed(requestId, _, message):
@@ -590,6 +610,17 @@ public final class SpeechPlayer {
         case .error:
             fail(message ?? "The voice could not be loaded.")
         }
+    }
+
+    /// The voice speaking.
+    private var voice: VoiceRef? {
+        state.setup.map { VoiceRef(model: $0.model, voice: $0.voice) }
+    }
+
+    /// What was read and what is left, for a reading whose end is known.
+    private func times() -> Times? {
+        guard let reading, reading.next == nil, !state.sample, let voice else { return nil }
+        return remaining.at(played, voice)
     }
 
     /// The seconds of listening already generated beyond the chunk heard.
@@ -644,7 +675,7 @@ public final class SpeechPlayer {
                 reading.end = part.base + part.text.units
                 self.reading = reading
                 speaker?.read(
-                    requestId: session, part: reading.parts.count - 1, text: part.text, from: 0,
+                    requestId: session, part: reading.parts.count - 1, text: part.text, counted: 0, from: 0,
                     to: part.text.units, preferences: preferences)
             } catch {
                 guard let self, current() else { return }
@@ -769,6 +800,7 @@ public final class SpeechPlayer {
             return
         }
         state.chunkIndex = played
+        state.times = times()
         pump()
         fill()
     }
@@ -779,6 +811,7 @@ public final class SpeechPlayer {
         ended = nil
         played = index
         state.chunkIndex = index
+        state.times = times()
         pump()
         fill()
         // Near the end of what is known, without waiting for its speech.
@@ -796,6 +829,7 @@ public final class SpeechPlayer {
         state.loadProgress = nil
         state.chunkIndex = 0
         state.chunkCount = 0
+        state.times = nil
         state.buffering = false
     }
 }

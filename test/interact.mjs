@@ -208,7 +208,7 @@ check((await button("Pause").count()) === 0, "and a click there reads nothing")
 
 // Clicking a sentence reads from it to the end.
 await page.mouse.click(secondPoint.x, secondPoint.y)
-await page.getByText("Sentence 1 of 2").waitFor({ timeout: 600_000 })
+await page.getByText("Sentence 2 of 3").waitFor({ timeout: 600_000 })
 await page.waitForFunction(
   () => CSS.highlights.get("reader-word")?.size > 0,
   null,
@@ -216,13 +216,13 @@ await page.waitForFunction(
 )
 check(
   (await highlighted("reader-sentence")) === "The second one follows it.",
-  "clicking a sentence reads from it, in two parts"
+  "clicking a sentence reads from it, counted from the start of the text"
 )
 
 // Clicking another sentence while reading goes there, in the same reading.
 const thirdPoint = await pointOf(third + 4, third + 9)
 await page.mouse.click(thirdPoint.x, thirdPoint.y)
-await page.getByText("Sentence 2 of 2").waitFor({ timeout: 60_000 })
+await page.getByText("Sentence 3 of 3").waitFor({ timeout: 60_000 })
 // The highlight follows a frame or two later.
 for (
   let tries = 0;
@@ -420,7 +420,7 @@ check(
 
 const item = await pointAtWord("second item")
 await page.mouse.click(item.x, item.y)
-await page.getByText("Sentence 1 of 3").waitFor({ timeout: 60_000 })
+await page.getByText(/Sentence [2-9] of/).waitFor({ timeout: 60_000 })
 await page.waitForFunction(
   () => CSS.highlights.get("reader-word")?.size > 0,
   null,

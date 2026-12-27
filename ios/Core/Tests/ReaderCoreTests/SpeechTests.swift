@@ -106,7 +106,7 @@ private func loudness(_ samples: [Float]) -> Double {
         defer { worker.end() }
         let preferences = Preferences(choice: VoiceChoice(voice: voice))
         let text = "The quick brown fox jumps over the lazy dog. It cost $12.50 in 1998."
-        worker.read(requestId: 1, part: 0, text: text, from: 0, to: text.units, preferences: preferences)
+        worker.read(requestId: 1, part: 0, text: text, counted: 0, from: 0, to: text.units, preferences: preferences)
         let chunks = try await heard.wait { message -> [Chunk]? in
             if case let .chunks(1, 0, chunks, language, native) = message {
                 #expect(language == .english)
@@ -143,7 +143,7 @@ private func loudness(_ samples: [Float]) -> Double {
         let preferences = Preferences(
             choice: VoiceChoice(voice: VoiceRef(model: .kittenNano, voice: "eleanor")))
         let text = Catalog.shared.samples[Language("uk")]!
-        worker.read(requestId: 7, part: 0, text: text, from: 0, to: text.units, preferences: preferences)
+        worker.read(requestId: 7, part: 0, text: text, counted: 0, from: 0, to: text.units, preferences: preferences)
         let (language, native) = try await heard.wait { message -> (Language, Bool)? in
             if case let .chunks(7, 0, _, language, native) = message { return (language, native) }
             return nil
@@ -283,5 +283,44 @@ private func loudness(_ samples: [Float]) -> Double {
         player.step(1)
         try await wait(starts(1, "Two opens"))
         #expect(player.state.status == .playing)
+    }
+
+    /// A reading begun within a text is counted from the text's start, one of
+    /// a stretch of it by itself, and the times go by what stands on either
+    /// side.
+    @MainActor @Test func countsFromTheStart() async throws {
+        let output = FakeOutput()
+        let player = SpeechPlayer(
+            preferences: Preferences(choice: VoiceChoice(voice: VoiceRef(model: .kittenNano, voice: "eleanor"))),
+            speed: 1, output: output
+        ) { hear in SpeechWorker(store: models, espeak: espeak, hear: hear) }
+        let text = "One opens here. Two goes on. Three goes on. Four goes on. Five ends."
+        func begin(_ words: String, to end: Int) async throws {
+            player.read(text, span: Span(start: text.offset(of: words, from: 0)!, end: end))
+            for _ in 0..<1500 where player.state.buffering {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        try await begin("Three", to: text.units)
+        #expect(player.state.chunkIndex == 2 && player.state.chunkCount == 5)
+        let times = try #require(player.state.times)
+        #expect(times.read > 1 && times.left > times.read)
+        player.step(-1)
+        #expect(player.state.chunkIndex == 1)
+        #expect(try #require(player.state.times).read < times.read)
+        // From within a sentence, only the rest of it is read.
+        try await begin("goes on. Four", to: text.units)
+        #expect(player.place() == text.offset(of: "goes on. Four", from: 0))
+        player.stop()
+        #expect(player.state.times == nil)
+        try await begin("Three", to: text.offset(of: " Five", from: 0)!)
+        #expect(player.state.chunkIndex == 0 && player.state.chunkCount == 2)
+        player.stop()
+    }
+
+    @Test func tellsATimeToTheMinute() {
+        #expect([0, 29, 31, 3569, 3571, 5160, 7500].map(Times.format) == [
+            "<1m", "<1m", "1m", "59m", "1h00m", "1h26m", "2h05m",
+        ])
     }
 }

@@ -50,6 +50,7 @@ function stateFor(port: Port): PlayerState {
         buffering: false,
         chunkIndex: 0,
         chunkCount: 0,
+        times: null,
         sample: false,
         finished: false,
       }

@@ -27,7 +27,8 @@ export type ToWorker =
   | { type: "detect"; id: number; text: string }
   /**
    * Starts a reading of the text from `from` to `to`: makes the voice for
-   * its language ready, downloading it if need be, and cuts it into chunks.
+   * its language ready, downloading it if need be, and cuts it into chunks,
+   * those before the reading included, so that they are counted.
    * A part after the first, as the next page of a document is, is cut into
    * chunks for the voice already speaking.
    */
@@ -36,6 +37,8 @@ export type ToWorker =
       requestId: number
       part: number
       text: string
+      /** Where its chunks begin, which may be before the reading does. */
+      counted: number
       from: number
       to: number
       preferences: Preferences

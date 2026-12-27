@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/tooltip"
 import { type Shortcut, shortcuts } from "@/lib/keyboard"
 import { megabytes } from "@/lib/megabytes"
+import { formatTime } from "@/speech/remaining"
 import type { PlayerState } from "@/speech/speech-player"
 
 type PlayerBarProps = {
@@ -323,15 +324,24 @@ function describe(
     if (state.buffering || (state.chunkCount === 0 && page === undefined)) {
       return said("Preparing speech", "", true)
     }
-    return page === undefined
-      ? said(
-          `Sentence ${state.chunkIndex + 1} of ${state.chunkCount}`,
-          `${state.chunkIndex + 1} / ${state.chunkCount}`
-        )
-      : said(
-          `${page.part === true ? "Part" : "Page"} ${page.page + 1} of ${page.of}`,
-          `${page.page + 1} / ${page.of}`
-        )
+    if (page !== undefined) {
+      return said(
+        `${page.part === true ? "Part" : "Page"} ${page.page + 1} of ${page.of}`,
+        `${page.page + 1} / ${page.of}`
+      )
+    }
+    const at = state.chunkIndex + 1
+    const times =
+      state.times === null
+        ? []
+        : [
+            `${formatTime(state.times.read / state.speed)} read`,
+            `${formatTime(state.times.left / state.speed)} left`,
+          ]
+    return said(
+      [`Sentence ${at} of ${state.chunkCount}`, ...times].join(", "),
+      [`${at} / ${state.chunkCount}`, ...times].join(" · ")
+    )
   }
   if (waiting !== null && state.status !== "error" && !state.pending) {
     return waiting.share === null

@@ -64,7 +64,17 @@ same(
   "every word is lit up in its turn"
 )
 const counted = await bar(page).locator("output").innerText()
-check(counted.includes("of 26"), `the bar counts the sentences (${counted})`)
+check(counted.includes("of 27"), `the bar counts the sentences (${counted})`)
+// Where the reading is among all of the page's sentences, and the times.
+const count = async () => {
+  const said = await bar(page).locator("output").innerText()
+  const [, at, of] = /Sentence (\d+) of (\d+)/.exec(said) ?? []
+  return { at: Number(at), of: Number(of), said }
+}
+check(
+  /\d+ \/ 27 · <?\d+m read · <?\d+m left/.test(counted),
+  "and says how long was read and how long is left"
+)
 const fonts = await page.evaluate(() => {
   const button = document
     .querySelector("reader-extension")
@@ -171,6 +181,17 @@ await page
   .click({ position: { x: 30, y: 8 } })
 await reads(page, "On the third night the wind turned.")
 check(true, "a click reads from the sentence clicked")
+await page.waitForFunction(() =>
+  document
+    .querySelector("reader-extension")
+    ?.shadowRoot.querySelector("output")
+    ?.textContent.includes("Sentence")
+)
+const clicked = await count()
+check(
+  clicked.at > 5 && clicked.of === 27,
+  `which keeps its place in the page's count (${clicked.said})`
+)
 await page.waitForFunction(() => {
   const range = CSS.highlights.get("reader-word")?.values().next().value
   return range !== undefined && range.cloneContents().textContent !== ""
@@ -277,6 +298,24 @@ await page.evaluate(() =>
 await press(page)
 await reads(page, "Far below the fold there is one more paragraph.")
 check(true, "a page scrolled is read from what is in sight")
+await bar(page)
+  .getByText(/Sentence \d+ of/)
+  .waitFor({ state: "attached" })
+const scrolled = await count()
+check(
+  scrolled.at > 20 && scrolled.of === 27,
+  `and counted from the top of the page (${scrolled.said})`
+)
+await page.keyboard.press("ArrowLeft")
+await page.waitForFunction(
+  (was) =>
+    document
+      .querySelector("reader-extension")
+      ?.shadowRoot.querySelector("output")
+      ?.textContent.includes(`Sentence ${was - 1} of 27`),
+  scrolled.at
+)
+check(true, "a step back from there goes on counting down")
 await press(page)
 await frame(page).waitFor({ state: "detached" })
 check(true, "the button pressed again ends the reading")

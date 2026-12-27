@@ -394,7 +394,7 @@ function Picture() {
           </span>
           <span className="w-12 text-center tabular-nums">2×</span>
           <span className="border-l py-1 pr-2 pl-3 font-normal text-muted-foreground tabular-nums max-sm:hidden">
-            2 / 3
+            2 / 3 · &lt;1m read · &lt;1m left
           </span>
           <span className="absolute bottom-0 left-0 h-0.5 w-2/3 bg-primary/70" />
         </div>

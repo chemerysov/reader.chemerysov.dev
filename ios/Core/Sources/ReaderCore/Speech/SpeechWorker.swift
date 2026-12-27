@@ -40,9 +40,10 @@ public protocol Speaker: AnyObject, Sendable {
     func use(_ preferences: Preferences, download: Bool)
     /// Starts a reading of the text from `from` to `to`: makes the voice for
     /// its language ready, downloading it if need be, and cuts it into
-    /// chunks. A part after the first, as the next page of a document is, is
+    /// chunks, from `counted` on, which may be before the reading. A part after the first, as the next page of a document is, is
     /// cut into chunks for the voice already speaking.
-    func read(requestId: Int, part: Int, text: String, from: Int, to: Int, preferences: Preferences)
+    func read(
+        requestId: Int, part: Int, text: String, counted: Int, from: Int, to: Int, preferences: Preferences)
     func generate(requestId: Int, index: Int, text: String, language: Language)
     /// Lets go of what it holds; nothing is heard from it afterwards.
     func end()
@@ -212,7 +213,7 @@ public final class SpeechWorker: Speaker, @unchecked Sendable {
     }
 
     public func read(
-        requestId: Int, part: Int, text: String, from: Int, to: Int, preferences: Preferences
+        requestId: Int, part: Int, text: String, counted: Int, from: Int, to: Int, preferences: Preferences
     ) {
         if part > 0 {
             // In its turn, after the part before it.
@@ -238,8 +239,12 @@ public final class SpeechWorker: Speaker, @unchecked Sendable {
             post(
                 .chunks(
                     requestId: requestId, part: part,
+                    // Cut where the reading begins, which may be within a
+                    // sentence.
                     chunks: Chunks.chunks(
-                        of: text, language: language, from: from, to: to, skips: preferences.skips),
+                        of: text, language: language, from: counted, to: from, skips: preferences.skips)
+                        + Chunks.chunks(
+                            of: text, language: language, from: from, to: to, skips: preferences.skips),
                     language: language, native: native))
         }
     }

@@ -147,9 +147,17 @@ struct PlayerBar: View {
             if state.buffering || state.chunkCount == 0 {
                 return Status(label: "Preparing speech", text: "", busy: true)
             }
+            let times = state.times.map {
+                [
+                    "\(Times.format($0.read / state.speed)) read",
+                    "\(Times.format($0.left / state.speed)) left",
+                ]
+            }
             return Status(
-                label: "Sentence \(state.chunkIndex + 1) of \(state.chunkCount)",
-                text: "\(state.chunkIndex + 1) / \(state.chunkCount)")
+                label: (["Sentence \(state.chunkIndex + 1) of \(state.chunkCount)"] + (times ?? []))
+                    .joined(separator: ", "),
+                text: (["\(state.chunkIndex + 1) / \(state.chunkCount)"] + (times ?? []))
+                    .joined(separator: " · "))
         }
         if model.starting, state.status != .error, !state.pending {
             return Status(label: "Preparing the page", text: "", busy: true)

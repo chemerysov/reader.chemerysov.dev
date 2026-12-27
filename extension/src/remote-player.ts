@@ -23,6 +23,7 @@ const STARTING: PlayerState = {
   pending: false,
   chunkIndex: 0,
   chunkCount: 0,
+  times: null,
   buffering: false,
   error: null,
   speed: 1,
