@@ -73,11 +73,24 @@ export const shortcuts = {
   help: { keys: ["?"], aria: "Shift+/" },
 } satisfies Record<string, Shortcut>
 
+// Inputs that are pressed, set or picked, not typed in.
+const NOT_TYPED = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+])
+
 /** Whether a key pressed there types. */
 export function isEditable(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLInputElement ||
+    (target instanceof HTMLInputElement && !NOT_TYPED.has(target.type)) ||
     (target instanceof HTMLElement && target.isContentEditable)
   )
 }
@@ -90,14 +103,40 @@ export function inPopup(target: EventTarget | null): boolean {
   )
 }
 
+const SLIDER = "input[type='range'], [role='slider']"
+const CONTROL = `button, a, input, select, summary, audio, video, [role='button'], [role='checkbox'], [role='combobox'], [role='switch'], ${SLIDER}`
+
+const isWithin = (target: EventTarget | null, selector: string) =>
+  target instanceof Element && target.closest(selector) !== null
+
 /** Whether what has the focus is pressed by Space or Enter. */
-export function isControl(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    target.closest("button, a, select, [role='combobox'], [role='switch']") !==
-      null
+export const isControl = (target: EventTarget | null): boolean =>
+  isWithin(target, CONTROL)
+
+// Whether the focus was last moved with the Tab key. What was pressed with the
+// mouse keeps the focus too, and there the keys are meant for the reading.
+let tabbed = false
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Tab") {
+        tabbed = true
+      }
+    },
+    true
+  )
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      tabbed = false
+    },
+    true
   )
 }
+
+/** Whether what has the focus was reached with the Tab key. */
+export const isTabbed = () => tabbed
 
 type Reading = {
   /** A reading plays or is paused. */
@@ -123,15 +162,16 @@ export function pressReadingKey(
     action()
     return true
   }
+  // Where the key was pressed, also inside the extension's own frame.
+  const [target = null] = event.composedPath()
   switch (event.key) {
     case " ":
-      return onToggle !== null && !isControl(event.target)
+      return onToggle !== null && !(tabbed && isControl(target))
         ? act(onToggle)
         : false
     case "ArrowLeft":
     case "ArrowRight":
-      // Also with the focus on a button, as after pressing one of the bar's.
-      return reading
+      return reading && !(tabbed && isWithin(target, SLIDER))
         ? act(() => onStep(event.key === "ArrowLeft" ? -1 : 1))
         : false
   }

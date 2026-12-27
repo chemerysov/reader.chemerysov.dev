@@ -19,7 +19,7 @@ import {
   type ReadingHandle,
   ReadingLayer,
 } from "@/components/reading-layer"
-import { inPopup, isControl, isEditable, pressReadingKey } from "@/lib/keyboard"
+import { inPopup, isEditable, isTabbed, pressReadingKey } from "@/lib/keyboard"
 import { plainText } from "@/lib/read-text"
 import type { Span } from "@/lib/segments"
 
@@ -65,6 +65,24 @@ function RoomBelow() {
   )
 }
 
+/** Takes the focus back from a frame that plays music or a video. */
+function leavePlayer() {
+  let focused = document.activeElement
+  while (focused?.shadowRoot?.activeElement) {
+    focused = focused.shadowRoot.activeElement
+  }
+  // Frames that may play by themselves, or are named players. Others, such as
+  // a form for comments, may be typed in.
+  if (
+    focused instanceof HTMLIFrameElement &&
+    (/autoplay|encrypted-media/.test(focused.allow) ||
+      /player/i.test(focused.src))
+  ) {
+    focused.blur()
+    window.focus()
+  }
+}
+
 const SETTINGS: ToBackground = { type: "settings" }
 
 type PageReadingProps = {
@@ -105,8 +123,8 @@ export function PageReading({
     }
   }, [page, folds])
   const bar = useRef<HTMLDivElement>(null)
-  // The focus was last moved with the Tab key, not by a press.
-  const tabbed = useRef(false)
+  // Keys that acted on the reading and are still down.
+  const taken = useRef(new Set<string>())
   const layer = useRef<ReadingHandle>(null)
   const reading = state.status === "playing" || state.status === "paused"
   const failed = state.status === "error" || state.error !== null
@@ -177,15 +195,6 @@ export function PageReading({
       setTold(true)
       return
     }
-    if (event.key === "Tab") {
-      tabbed.current = true
-    }
-    // A button that Tab brought the focus to is pressed by Space itself. One
-    // that was pressed with the mouse keeps the focus too, and there Space
-    // is meant for the reading.
-    if (event.key === " " && isControl(target) && tabbed.current) {
-      return
-    }
     const pressed = pressReadingKey(event, {
       reading,
       speed: state.speed,
@@ -197,19 +206,40 @@ export function PageReading({
     if (pressed) {
       // The page's own keys do not act on it as well.
       event.stopImmediatePropagation()
+      taken.current.add(event.code)
     }
   })
   useEffect(() => {
-    const pressed = () => {
-      tabbed.current = false
+    const keys = taken.current
+    // Some pages act on a key as it comes up.
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (keys.delete(event.code)) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }
     }
     // Before the page's own listeners.
     window.addEventListener("keydown", onKeyDown, true)
-    window.addEventListener("pointerdown", pressed, true)
+    window.addEventListener("keyup", onKeyUp, true)
     return () => {
       window.removeEventListener("keydown", onKeyDown, true)
-      window.removeEventListener("pointerdown", pressed, true)
+      window.removeEventListener("keyup", onKeyUp, true)
     }
+  }, [])
+
+  // A player embedded in the page, once pressed, would get every key.
+  useEffect(() => {
+    leavePlayer()
+    const onBlur = () => {
+      // The frame has the focus only once the window has lost it.
+      setTimeout(() => {
+        if (!isTabbed()) {
+          leavePlayer()
+        }
+      })
+    }
+    window.addEventListener("blur", onBlur)
+    return () => window.removeEventListener("blur", onBlur)
   }, [])
 
   return (

@@ -571,6 +571,20 @@ await button("Resume").waitFor()
 await page.keyboard.press("Space")
 await button("Pause").waitFor()
 check(true, "Space pauses and resumes")
+// A button pressed with the mouse keeps the focus, and Space is still the
+// reading's.
+await page.getByRole("button", { name: "Next sentence" }).click()
+await page.keyboard.press("Space")
+await page.getByRole("button", { name: "Resume" }).waitFor()
+const stopped = await page.locator("output").first().innerText()
+await page.waitForTimeout(300)
+check(
+  (await page.locator("output").first().innerText()) === stopped &&
+    (await page.getByRole("button", { name: "Resume" }).isVisible()),
+  "Space pauses after a button was pressed with the mouse"
+)
+await page.keyboard.press("Space")
+await page.getByRole("button", { name: "Pause" }).waitFor()
 const at = await sentence()
 await page.keyboard.press("ArrowRight")
 await page.waitForFunction(
