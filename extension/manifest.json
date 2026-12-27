@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Reader",
+  "name": "Reader: web pages read aloud",
+  "short_name": "Reader",
   "description": "Reads the page aloud with an AI voice that runs on your device.",
   "homepage_url": "https://reader.chemerysov.dev",
   "minimum_chrome_version": "122",

@@ -45,12 +45,18 @@ await writeFile(
   await render(svg.replace(' rx="6"', ""), 180)
 )
 
-// The browser extension's icons, at the sizes Chrome asks for.
+// The browser extension's icons, at the sizes Chrome asks for. The Web Store
+// shows the largest, and wants 16 px of nothing around it.
 await mkdir("extension/icons", { recursive: true })
 for (const size of [16, 32, 48, 128]) {
+  const margin = size === 128 ? 16 : 0
   await writeFile(
     `extension/icons/${size}.png`,
-    await render(svg, size, { omitBackground: true })
+    await render(
+      `<style>svg{box-sizing:border-box;padding:${margin}px}</style>${svg}`,
+      size,
+      { omitBackground: true }
+    )
   )
 }
 

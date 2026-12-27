@@ -19,6 +19,7 @@
     "dev": "vite",
     "build": "tsc --build && vite build",
     "build:extension": "tsc --build && vite build -c ./extension/vite.config.ts && vite build -c ./extension/vite.config.ts --mode content",
+    "pack:extension": "pnpm build:extension && node ./extension/tools/pack.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --build",
     "lint": "oxlint",

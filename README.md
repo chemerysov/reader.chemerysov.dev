@@ -46,6 +46,8 @@ Then open `ios/Reader.xcodeproj`, or run the tests of everything that is not a s
 
 Then, at `chrome://extensions`, switch on Developer mode and load `extension/dist/` with Load unpacked. `node test/extension.mjs` checks the build.
 
+`pnpm pack:extension` builds it into a zip file for the Chrome Web Store, from a commit that is pushed. `extension/store/` holds the store's texts and pictures, which `node extension/tools/pictures.mjs` makes.
+
 The speech is made and played in one page of the extension that is out of sight, for every tab. The script put into a page finds the text of its article, leaves out what `src/import/` leaves out of a saved page, and draws the bar in a frame of its own.
 
 ## Use of AI

@@ -16,7 +16,7 @@ const PAGE_MODELS = [
 import { Site, TextLink } from "./layout"
 import { SOURCE } from "./links"
 
-const UPDATED = "26 December 2026"
+const UPDATED = "27 December 2026"
 
 export function Legal() {
   return (
@@ -84,6 +84,34 @@ export function Legal() {
           <p>
             Reader sets no cookies, has no accounts and runs no analytics or
             advertising.
+          </p>
+        </Part>
+
+        <Part id="extension" title="The browser extension">
+          <p>
+            Reader&rsquo;s extension reads web pages aloud. It looks at a page
+            only when you ask it to, with its button, its key or Read selection
+            aloud in the page&rsquo;s menu, and it looks at that page alone. The
+            page&rsquo;s text is turned into speech on your device. Neither the
+            text nor the address of the page is sent to Reader, to Hugging Face
+            or to anyone else, and neither is saved.
+          </p>
+          <p>
+            Your settings and the voices you have downloaded are kept by your
+            browser in the extension&rsquo;s own storage. You can remove them in
+            its settings, and they go when you remove the extension. A voice is
+            downloaded from Hugging Face the first time you use it, as described
+            above. The extension sends no other request of its own.
+          </p>
+          <p>
+            What the extension reads from a page is used to read that page to
+            you and for nothing else: it is not sold, passed on, or used for
+            advertising or to judge anyone&rsquo;s credit. The extension follows
+            the{" "}
+            <TextLink href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">
+              Chrome Web Store User Data Policy
+            </TextLink>
+            , including its Limited Use requirements.
           </p>
         </Part>
 
@@ -185,9 +213,20 @@ export function Legal() {
   )
 }
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
+function Part({
+  id,
+  title,
+  children,
+}: {
+  id?: string
+  title: string
+  children: ReactNode
+}) {
   return (
-    <section className="mt-10 flex flex-col gap-3 text-base/relaxed text-foreground/75">
+    <section
+      id={id}
+      className="mt-10 flex scroll-mt-20 flex-col gap-3 text-base/relaxed text-foreground/75"
+    >
       <h2 className="text-lg font-medium text-foreground">{title}</h2>
       {children}
     </section>

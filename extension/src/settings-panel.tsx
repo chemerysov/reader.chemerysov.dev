@@ -83,7 +83,7 @@ export function SettingsPanel({
           className={cn(
             // Low enough for the line being read, a third of the way down
             // the window, to stay in sight above it.
-            "h-[min(32rem,52dvh)] border-b text-sm transition-opacity duration-200 outline-none motion-reduce:transition-none starting:opacity-0",
+            "h-[clamp(10rem,66dvh_-_8rem,32rem)] border-b text-sm transition-opacity duration-200 outline-none motion-reduce:transition-none starting:opacity-0",
             !open && "opacity-0"
           )}
         >

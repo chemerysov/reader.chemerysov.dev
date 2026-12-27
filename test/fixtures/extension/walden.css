@@ -1,0 +1,71 @@
+:root {
+  --ground: #faf9f5;
+  --ink: #23221f;
+  --quiet: #6b675e;
+  --rule: #dedacf;
+}
+:root:has(#night:target) {
+  --ground: #16171b;
+  --ink: #e6e4de;
+  --quiet: #a09d95;
+  --rule: #34353b;
+}
+body {
+  margin: 0;
+  font:
+    19px/1.65 "Iowan Old Style",
+    Charter,
+    Georgia,
+    serif;
+  color: var(--ink);
+  background: var(--ground);
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  padding: 18px 40px;
+  font-size: 16px;
+  border-bottom: 1px solid var(--rule);
+}
+header a {
+  margin-left: 24px;
+  color: var(--quiet);
+  text-decoration: none;
+}
+main {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 36px 24px 320px;
+}
+.over {
+  margin: 0;
+  font-size: 16px;
+  color: var(--quiet);
+}
+h1 {
+  margin: 4px 0 20px;
+  font-size: 46px;
+  font-weight: 500;
+  line-height: 1.1;
+}
+h2 {
+  margin: 36px 0 8px;
+  font-size: 25px;
+  font-weight: 500;
+}
+table {
+  width: 100%;
+  margin: 20px 0;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 7px 12px 7px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--rule);
+}
+th {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--quiet);
+}

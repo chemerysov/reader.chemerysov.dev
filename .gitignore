@@ -8,6 +8,9 @@ dist/
 
 docs/internal/
 
+# The browser extension, packed for the Chrome Web Store.
+extension/*.zip
+
 # Agent instructions, kept elsewhere and linked here.
 CLAUDE.md
 AGENTS.md

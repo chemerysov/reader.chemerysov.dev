@@ -61,6 +61,27 @@ check(
 )
 await shot(page, "panel")
 
+// In a window that is not high, too.
+await page.setViewportSize({ width: 1200, height: 560 })
+await page.waitForTimeout(1200)
+const low = {
+  line: await page.evaluate(
+    () =>
+      CSS.highlights
+        .get("reader-word")
+        ?.values()
+        .next()
+        .value?.getBoundingClientRect().bottom ?? Infinity
+  ),
+  panel: (await panel.boundingBox()).y,
+}
+check(
+  low.line <= low.panel,
+  `and in a low window (${Math.round(low.line)}, ${Math.round(low.panel)})`
+)
+await page.setViewportSize({ width: 1200, height: 800 })
+await page.waitForTimeout(400)
+
 // What is under them stays.
 const top = await page.evaluate(() => scrollY)
 await page.mouse.move(box.x + 100, box.y + 200)
