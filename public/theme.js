@@ -26,8 +26,10 @@ addEventListener("reader-settings", applyTheme)
 // The page is held back until its typeface is here, so that it opens in its
 // final shape; the styles show it by themselves after a while.
 document.documentElement.dataset.fonts = "awaited"
+function showPage() {
+  delete document.documentElement.dataset.fonts
+}
 // The first frame comes once the stylesheet has named the typeface.
 requestAnimationFrame(() => {
-  const shown = () => delete document.documentElement.dataset.fonts
-  document.fonts.load('1em "Inter Variable"').then(shown, shown)
+  document.fonts.load('1em "Inter Variable"').then(showPage, showPage)
 })
