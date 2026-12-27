@@ -331,7 +331,7 @@ await page.getByRole("heading", { name: "Settings" }).waitFor()
 const LEFT_OUT = [
   "Footnotes",
   "Captions of figures and tables",
-  "Page headers, footers and numbers",
+  "Headers, footers, page numbers",
 ]
 for (const name of LEFT_OUT) {
   await page.getByRole("switch", { name }).click()

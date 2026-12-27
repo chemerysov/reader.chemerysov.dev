@@ -87,7 +87,7 @@ struct SettingsView: View {
                 Toggle("Formulas", isOn: $store.settings.readFormulas)
                 Toggle("Captions of figures and tables", isOn: $store.settings.readCaptions)
                 Toggle("Descriptions of pictures", isOn: $store.settings.readPictures)
-                Toggle("Page headers, footers and numbers", isOn: $store.settings.readRunning)
+                Toggle("Headers, footers, page numbers", isOn: $store.settings.readRunning)
             }
             Section("Storage") {
                 Toggle("Keep texts", isOn: $store.settings.keepTexts)

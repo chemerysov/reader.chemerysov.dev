@@ -6,6 +6,13 @@ const sentenceBreaks = new Intl.Segmenter(undefined, {
 })
 const words = new Intl.Segmenter(undefined, { granularity: "word" })
 
+/**
+ * Whether a piece the segmenter cut is a word. Safari says that a figure,
+ * "1930" or "12.50", is none.
+ */
+export const isWord = ({ segment, isWordLike }: Intl.SegmentData): boolean =>
+  isWordLike === true || /\p{Nd}/u.test(segment)
+
 export type Span = { start: number; end: number }
 
 // The segmenter ends a sentence at every full stop that a capital follows.
@@ -105,7 +112,7 @@ export function wholeWords(
     if (segment.index >= to) {
       break
     }
-    if (segment.isWordLike) {
+    if (isWord(segment)) {
       if (start === -1) {
         start = segment.index
       }

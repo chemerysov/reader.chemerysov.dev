@@ -208,7 +208,7 @@ const READS: [
   ["readFormulas", "Formulas", null],
   ["readCaptions", "Captions of figures and tables", null],
   ["readPictures", "Descriptions of pictures", null],
-  ["readRunning", "Page headers, footers and numbers", "app"],
+  ["readRunning", "Headers, footers, page numbers", "app"],
 ]
 
 /** What of a text is read, or of a web page. */

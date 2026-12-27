@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { sentenceAt, sentencesOfLine, wholeWords } from "./segments"
+import { isWord, sentenceAt, sentencesOfLine, wholeWords } from "./segments"
 
 const text = "First one here.  Second, with a pause.\n\nThird line"
 
@@ -69,5 +69,16 @@ describe("sentencesOfLine", () => {
       "Як справи?",
       "Це т. зв. приклад.",
     ])
+  })
+})
+
+describe("isWord", () => {
+  // As Safari 26.5 cuts "in 1930, $12.50".
+  it("counts a figure as a word where the browser does not", () => {
+    const words = ["in", " ", "1930", ",", " ", "$", "12.50"].filter(
+      (segment) =>
+        isWord({ segment, index: 0, input: "", isWordLike: segment === "in" })
+    )
+    expect(words).toEqual(["in", "1930", "12.50"])
   })
 })

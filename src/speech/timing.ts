@@ -1,6 +1,8 @@
 // When each word of a chunk is spoken, from the duration Kokoro gives each
 // token of the chunk's phonemes, so that the page can follow along.
 
+import { isWord } from "@/lib/segments"
+
 export type WordTiming = {
   /** Where the word is in the chunk's text. */
   start: number
@@ -72,13 +74,11 @@ type WrittenWord = { start: number; end: number; letters: number }
 const segmenter = new Intl.Segmenter("en", { granularity: "word" })
 
 function writtenWords(text: string): WrittenWord[] {
-  return [...segmenter.segment(text)]
-    .filter((segment) => segment.isWordLike)
-    .map((segment) => ({
-      start: segment.index,
-      end: segment.index + segment.segment.length,
-      letters: segment.segment.length,
-    }))
+  return [...segmenter.segment(text)].filter(isWord).map((segment) => ({
+    start: segment.index,
+    end: segment.index + segment.segment.length,
+    letters: segment.segment.length,
+  }))
 }
 
 /**
