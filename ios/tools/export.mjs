@@ -239,6 +239,43 @@ const spokenCases = [
   { ids: [0, 43, 44, 45], durations: [2, 3], rate: 80 },
 ]
 
+// Texts whose words are not all said one for one, as eSpeak NG says them, each
+// sound taken to last as long as the last figure of its number.
+const pieceCases = []
+for (const text of [
+  "In 1998 it cost $12.50 at 3:05, for 1,250 people.",
+  "The stretched-out legs of a curve-armed chair, in 1930 and later.",
+  "[24 Mar 1930] Crito 49b, pp. 3-7: see https://example.com/a.b?c=d now.",
+  "Dr. Okafor met J. R. R. Tolkien — * — at 3 p.m. in the U.S.",
+  "He said Слава Україні 3 times.",
+]) {
+  // oxlint-disable-next-line no-await-in-loop -- eSpeak NG speaks one at a time.
+  const ids = tokens.encode(await phonemes.phonemize(text, "en"), "kokoro")
+  const durations = ids.map((id) => 1 + (id % 10))
+  const pieces = []
+  for (const piece of timing.piecesOf(text)) {
+    pieces.push({
+      ...piece,
+      sounds: tokens
+        .encode(
+          // oxlint-disable-next-line no-await-in-loop -- As above.
+          await phonemes.phonemize(text.slice(piece.start, piece.end), "en"),
+          "kokoro"
+        )
+        .filter(tokens.isSound),
+    })
+  }
+  const spoken = timing.spokenWords(ids, durations, 40)
+  pieceCases.push({
+    text,
+    ids,
+    durations,
+    needed: timing.needsPieces(text, spoken),
+    pieces,
+    words: timing.alignPieces(text, spoken, timing.soundsOfWords(ids), pieces),
+  })
+}
+
 const setups = catalog.MODELS.flatMap((model) =>
   model.voices.flatMap((voice) =>
     voice.languages.map((language) => ({
@@ -492,6 +529,7 @@ await write(`${FIXTURES}/parity.json`, {
         }))
       })
   ),
+  pieces: pieceCases,
   stretch: {
     input: [...signal],
     cases: [

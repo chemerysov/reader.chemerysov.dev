@@ -128,6 +128,19 @@ struct StyleTts: Engine {
         return (tokens, try waveform.floats(), try outputs["durations"]?.numbers())
     }
 
+    /// Each piece of a text with the sounds it has when it is said alone.
+    private func saidAlone(_ text: String, _ language: Language) throws -> [Timing.Piece] {
+        try Timing.pieces(of: text).map { piece in
+            var piece = piece
+            piece.sounds = Tokens.encode(
+                try phonemizer.phonemize(
+                    text.slice(piece.start, piece.end), language: language, british: british),
+                kitten ? .kitten : .kokoro
+            ).filter(Tokens.isSound)
+            return piece
+        }
+    }
+
     func speak(_ text: String, language: Language) throws -> Synthesis {
         let ids = Tokens.encode(
             try phonemizer.phonemize(text, language: language, british: british),
@@ -156,7 +169,12 @@ struct StyleTts: Engine {
         let spoken = Timing.spokenWords(
             ids: tokens, durations: lengths,
             durationsPerSecond: total / (Double(samples.count) / Self.sampleRate))
-        let words = Timing.alignWords(text, spoken).map {
+        let timed =
+            Timing.needsPieces(text, spoken)
+            ? Timing.alignPieces(
+                text, spoken, sounds: Timing.soundsOfWords(tokens), pieces: try saidAlone(text, language))
+            : Timing.alignWords(text, spoken)
+        let words = timed.map {
             WordTiming(
                 start: $0.start, end: $0.end, from: max(0, $0.from - offset), to: max(0, $0.to - offset))
         }

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 
-import { alignWords, spokenWords } from "./timing"
+import {
+  alignPieces,
+  alignWords,
+  needsPieces,
+  piecesOf,
+  soundsOfWords,
+  spokenWords,
+} from "./timing"
 
 // Token ids: 0 pads, 16 a space, 4 a full stop, 3 a comma; anything above 16
 // is a sound.
@@ -69,5 +76,91 @@ describe("alignWords", () => {
   it("gives nothing when there is nothing to pair", () => {
     expect(alignWords("…", spoken)).toEqual([])
     expect(alignWords("Words.", [])).toEqual([])
+  })
+})
+
+// Sounds as made-up numbers, a word's by its letters, each lasting 0.1 s.
+const sounds = (word: string) =>
+  Array.from(word, (letter) => 20 + letter.charCodeAt(0))
+const said = (text: string) => {
+  const words = text.split(" ")
+  let at = 0
+  return {
+    words: words.map(sounds),
+    spoken: words.map((word) => {
+      const from = at
+      at += word.length
+      return { from, to: at, letters: word.length }
+    }),
+  }
+}
+const starts = (text: string, spoken: string, alone: Record<string, string>) =>
+  alignPieces(
+    text,
+    said(spoken).spoken,
+    said(spoken).words,
+    piecesOf(text).map(({ start, end }) => {
+      const written = text.slice(start, end)
+      const spelled = (alone[written] ?? written).replaceAll(" ", "")
+      return { start, end, sounds: sounds(spelled) }
+    })
+  ).map(({ start, end, from }) => [text.slice(start, end), from])
+
+describe("alignPieces", () => {
+  it("keeps a figure said as several words to itself", () => {
+    expect(
+      starts("born in 1930 at home", "born in nineteen thirty at home", {
+        "1930": "nineteen thirty",
+      })
+    ).toEqual([
+      ["born", 0],
+      ["in", 4],
+      ["1930", 6],
+      ["at", 20],
+      ["home", 22],
+    ])
+  })
+
+  it("keeps two words said as one to themselves", () => {
+    expect(
+      starts("a curve-armed chair by it", "a curvearmed chair by it", {
+        "curve-armed": "curvearmed",
+      })
+    ).toEqual([
+      ["a", 0],
+      ["curve", 1],
+      ["armed", 6],
+      ["chair", 11],
+      ["by", 16],
+      ["it", 18],
+    ])
+  })
+
+  it("gives words run together their share, and passes over a silent one", () => {
+    expect(
+      starts("say that it * is so", "say thatit is so", { "*": "" })
+    ).toEqual([
+      ["say", 0],
+      ["that", 3],
+      ["it", 7],
+      ["is", 9],
+      ["so", 11],
+    ])
+  })
+
+  it("is asked for where the words may not pair in order", () => {
+    const three = said("one two three").spoken
+    expect(needsPieces("one two three", three)).toBe(false)
+    expect(needsPieces("one two", three)).toBe(true)
+    // As many words, but not the same ones.
+    expect(needsPieces("in 1930 stretched-out", three)).toBe(true)
+  })
+
+  it("finds the sounds of each word", () => {
+    expect(soundsOfWords([0, A, B, 16, A, 3, 16, B, 0])).toEqual([
+      [A, B],
+      [A],
+      [B],
+    ])
   })
 })

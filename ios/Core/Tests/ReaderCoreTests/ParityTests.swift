@@ -90,6 +90,19 @@ struct Parity: Decodable {
         let from: Double
         let to: Double
     }
+    struct Pieces: Decodable {
+        struct Piece: Decodable {
+            let start: Int
+            let end: Int
+            let sounds: [Int]
+        }
+        let text: String
+        let ids: [Int]
+        let durations: [Double]
+        let needed: Bool
+        let pieces: [Piece]
+        let words: [Timed]
+    }
     struct Aligned: Decodable {
         let text: String
         let spoken: [Spoken]
@@ -188,6 +201,7 @@ struct Parity: Decodable {
     let phonemes: [Phonemes]
     let spokenWords: [SpokenWords]
     let align: [Aligned]
+    let pieces: [Pieces]
     let stretch: Stretched
     let voiceFor: [VoiceFor]
     let files: [Files]
@@ -376,6 +390,26 @@ private func short(_ text: String) -> String {
                         WordTiming(start: $0.start, end: $0.end, from: $0.from, to: $0.to)
                     },
                 "words of \(short(each.text))")
+        }
+    }
+
+    @Test func piecesOfWords() {
+        for each in parity.pieces {
+            let pieces = each.pieces.map { Timing.Piece(start: $0.start, end: $0.end, sounds: $0.sounds) }
+            #expect(
+                Timing.pieces(of: each.text)
+                    == pieces.map { Timing.Piece(start: $0.start, end: $0.end) })
+            let spoken = Timing.spokenWords(
+                ids: each.ids, durations: each.durations, durationsPerSecond: 40)
+            #expect(Timing.needsPieces(each.text, spoken) == each.needed)
+            let words = Timing.alignPieces(
+                each.text, spoken, sounds: Timing.soundsOfWords(each.ids), pieces: pieces)
+            #expect(
+                words
+                    == each.words.map {
+                        WordTiming(start: $0.start, end: $0.end, from: $0.from, to: $0.to)
+                    },
+                "pieces of \(short(each.text))")
         }
     }
 

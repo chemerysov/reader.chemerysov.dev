@@ -8,8 +8,17 @@ import type { Setup } from "../files"
 import type { Language } from "../languages"
 import { readNpz } from "../npz"
 import { phonemize } from "../phonemes"
-import { alignWords, spokenWords, type WordTiming } from "../timing"
-import { encode, MAX_TOKENS, PAD, type Vocabulary } from "../tokens"
+import {
+  alignPieces,
+  alignWords,
+  needsPieces,
+  type Piece,
+  piecesOf,
+  soundsOfWords,
+  spokenWords,
+  type WordTiming,
+} from "../timing"
+import { encode, isSound, MAX_TOKENS, PAD, type Vocabulary } from "../tokens"
 import {
   type Engine,
   fade,
@@ -71,6 +80,20 @@ export function createStyleTts(
     return { tokens, samples, lengths }
   }
 
+  /** Each piece of a text with the sounds it has when it is said alone. */
+  async function saidAlone(text: string, language: Language): Promise<Piece[]> {
+    const pieces: Piece[] = []
+    for (const { start, end } of piecesOf(text)) {
+      const sounds = encode(
+        // oxlint-disable-next-line no-await-in-loop -- eSpeak NG speaks one at a time.
+        await phonemize(text.slice(start, end), language, british),
+        vocabulary
+      ).filter(isSound)
+      pieces.push({ start, end, sounds })
+    }
+    return pieces
+  }
+
   async function speak(text: string, language: Language): Promise<Synthesis> {
     const ids = encode(await phonemize(text, language, british), vocabulary)
     if (ids.length === 0) {
@@ -101,10 +124,20 @@ export function createStyleTts(
         : samples.slice()
     fade(kept, SAMPLE_RATE)
     const offset = lead / SAMPLE_RATE
-    const words = alignWords(
-      text,
-      spokenWords(tokens, lengths, total / (samples.length / SAMPLE_RATE))
-    ).map(({ start, end, from, to }) => ({
+    const spoken = spokenWords(
+      tokens,
+      lengths,
+      total / (samples.length / SAMPLE_RATE)
+    )
+    const timed = needsPieces(text, spoken)
+      ? alignPieces(
+          text,
+          spoken,
+          soundsOfWords(tokens),
+          await saidAlone(text, language)
+        )
+      : alignWords(text, spoken)
+    const words = timed.map(({ start, end, from, to }) => ({
       start,
       end,
       from: Math.max(0, from - offset),
