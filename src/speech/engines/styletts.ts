@@ -89,9 +89,11 @@ export function createStyleTts(
       return { samples: samples.slice(), sampleRate: SAMPLE_RATE, words: [] }
     }
     // The silence the model puts before the first sound and after the last
-    // is cut, so that the player sets every pause between pieces itself.
+    // is cut, so that the player sets every pause between pieces itself. A
+    // soft first sound begins up to a step and a half early, by the model's
+    // own count.
     const perUnit = samples.length / total
-    const lead = Math.round(Math.max(0, lengths[0]! - 1) * perUnit)
+    const lead = Math.round(Math.max(0, lengths[0]! - 2) * perUnit)
     const trail = Math.round(Math.max(0, lengths.at(-1)! - 1) * perUnit)
     const kept =
       lead + trail < samples.length

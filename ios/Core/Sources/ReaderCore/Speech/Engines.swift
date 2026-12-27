@@ -145,9 +145,10 @@ struct StyleTts: Engine {
         }
         // The silence the model puts before the first sound and after the
         // last is cut, so that the player sets every pause between pieces
-        // itself.
+        // itself. A soft first sound begins up to a step and a half early, by
+        // the model's own count.
         let perUnit = Double(samples.count) / total
-        let lead = Int((max(0, lengths[0] - 1) * perUnit).rounded())
+        let lead = Int((max(0, lengths[0] - 2) * perUnit).rounded())
         let trail = Int((max(0, lengths[lengths.count - 1] - 1) * perUnit).rounded())
         var kept = lead + trail < samples.count ? Array(samples[lead..<(samples.count - trail)]) : samples
         Audio.fade(&kept, sampleRate: Self.sampleRate)

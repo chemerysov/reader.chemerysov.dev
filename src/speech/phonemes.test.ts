@@ -77,7 +77,7 @@ describe("phonemize", () => {
       "ðæt ɪt wʌz, ænd ɪn wˌɪʧ ɪt wʊd hˈæv"
     )
     expect(await inEnglish("It has been read to me")).toBe(
-      "ɪt hæz bˌɪn ɹˈɛd tə mˌi"
+      "ˌɪt hæz bˌɪn ɹˈɛd tə mˌi"
     )
     for (const text of [
       "It does not matter for a moment at a time of the day.",
@@ -91,10 +91,27 @@ describe("phonemize", () => {
     }
   })
 
+  // Without its stress the voices pass over "I". misaki gives these stresses.
+  it("gives small words the stress the models learnt", async () => {
+    expect(await inEnglish("I know that I am, and I’m sure I’ve been.")).toBe(
+      "ˌI nˈO ðæt ˌI ˈæm, ænd ˌIm ʃˈʊɹ ˌIv bˌɪn."
+    )
+    expect(await inEnglish("And I ask what it is, “When?” It was so.")).toBe(
+      "ˌænd ˌI ˈæsk wˌʌt ɪt ˈɪz, “wˌɛn?” ˌɪt wʌz sˈO."
+    )
+    expect(await inEnglish("The end. A man. In time. To go.")).toBe(
+      "ði ˈɛnd. ə mˈæn. ɪn tˈIm. tə ɡˈO."
+    )
+    expect(await inEnglish("my eye")).toBe("mI ˈI")
+    expect(await phonemize("And what I do", "en", true)).toMatch(
+      /^ˌand wˌɒt ˌI /
+    )
+  })
+
   it("tells the article from the letter", async () => {
     expect(await phonemize("with a … work", "en")).toBe("wɪð ə… wˈɜɹk")
     expect(await phonemize('It is a "fair" deal, a (small) part', "en")).toBe(
-      'ɪt ɪz ə "fˈɛɹ" dˈil, ə (smˈɔl) pˈɑɹt'
+      'ˌɪt ɪz ə "fˈɛɹ" dˈil, ə (smˈɔl) pˈɑɹt'
     )
     expect(await phonemize("Choose option a, or (a) below.", "en")).toContain(
       "ˈɑpʃən ˈA, ɔɹ (ˈA)"

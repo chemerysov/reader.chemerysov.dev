@@ -209,6 +209,10 @@ function english(said: string, british: boolean): string {
       .replace(/(?<=^| )fəɹ(?= |$)/g, british ? "fəɹ" : "fɔɹ")
       .replace(/(?<=^| )([ˈˌ]?ɪnt)ʊ(?= |$)/g, "$1u")
       .replace(/(^| )ðɪ(?= |$)/g, "$1ði")
+      // "I", also in "I'm", "what" and "when" always carry a light stress;
+      // without it the models pass over "I".
+      .replace(/(?<=^| )I(?=[mvld]?(?: |$))/g, "ˌI")
+      .replace(/(?<=^| )w(?=(?:[ʌɒ]ts?|ɛn)(?: |$))/g, "wˌ")
       .replace(/ᵻ/g, british ? "ɪ" : "ə")
   )
 }
@@ -322,6 +326,14 @@ export function runsOf(text: string, language: Language): Run[] {
 const ARTICLE = /(?:^|\s)a\s*$/
 const OPENS = /^(?:\s*(?:…|\.{3})|\s+["“([])/
 
+// A small word that opens a sentence, "And" or "It", has a light stress where
+// the models learnt it, but for these.
+const CAPITAL = /^\s*\p{Lu}/u
+const WEAK = /^\s*(?:the|an?|to|in)\b/i
+// The first word, when it has no stress yet, up to its first vowel.
+const UNSTRESSED =
+  /^(?=[^\sˈˌ]+(?:\s|$))([^\sAIOQWYaiuæɑɒɔəɛɜɪʊʌ]*)(?=[AIOQWYaiuæɑɒɔəɛɜɪʊʌ])/
+
 /** `goesOn` says that what is said goes on after the run without a stop. */
 async function sounds(
   run: Run,
@@ -340,9 +352,16 @@ async function sounds(
     inEnglish ? english(said, british) : other(said, run.language),
     FOLD
   )
-  return inEnglish && goesOn && ARTICLE.test(run.text)
-    ? written.replace(/[ˈˌ]?A$/, "ə")
-    : written
+  if (!inEnglish) {
+    return written
+  }
+  const opened =
+    CAPITAL.test(run.text) && !WEAK.test(run.text)
+      ? written.replace(UNSTRESSED, "$1ˌ")
+      : written
+  return goesOn && ARTICLE.test(run.text)
+    ? opened.replace(/[ˈˌ]?A$/, "ə")
+    : opened
 }
 
 /**

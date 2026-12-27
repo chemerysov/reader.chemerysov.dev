@@ -185,6 +185,8 @@ public struct Phonemizer: Sendable {
     private static let weakFor = Pattern("(?<=^| )fəɹ(?= |$)")
     private static let weakInto = Pattern("(?<=^| )([ˈˌ]?ɪnt)ʊ(?= |$)")
     private static let the = Pattern("(^| )ðɪ(?= |$)")
+    private static let weakI = Pattern("(?<=^| )I(?=[mvld]?(?: |$))")
+    private static let weakWhat = Pattern("(?<=^| )w(?=(?:[ʌɒ]ts?|ɛn)(?: |$))")
 
     private static func english(_ said: String, british: Bool) -> String {
         // kokoro-js's correction of how Americans say "ninety".
@@ -210,6 +212,10 @@ public struct Phonemizer: Sendable {
         result = weakFor.replace(result, with: british ? "fəɹ" : "fɔɹ")
         result = weakInto.replace(result, with: "$1u")
         result = the.replace(result, with: "$1ði")
+        // "I", also in "I'm", "what" and "when" always carry a light stress;
+        // without it the models pass over "I".
+        result = weakI.replace(result, with: "ˌI")
+        result = weakWhat.replace(result, with: "wˌ")
         return result.replacingAll("ᵻ", british ? "ɪ" : "ə")
     }
 
@@ -314,6 +320,14 @@ public struct Phonemizer: Sendable {
     private static let opens = Pattern(#"^(?:\s*(?:…|\.{3})|\s+["“(\[])"#)
     private static let asLetter = Pattern("[ˈˌ]?A$")
 
+    // A small word that opens a sentence, "And" or "It", has a light stress
+    // where the models learnt it, but for these.
+    private static let capital = Pattern(#"^\s*\p{Lu}"#)
+    private static let weak = Pattern(#"^\s*(?:the|an?|to|in)\b"#, .caseInsensitive)
+    // The first word, when it has no stress yet, up to its first vowel.
+    private static let unstressed = Pattern(
+        #"^(?=[^\sˈˌ]+(?:\s|$))([^\sAIOQWYaiuæɑɒɔəɛɜɪʊʌ]*)(?=[AIOQWYaiuæɑɒɔəɛɜɪʊʌ])"#)
+
     /// `goesOn` says that what is said goes on after the run without a stop.
     private func sounds(_ run: Run, british: Bool, goesOn: Bool) throws -> String {
         guard Chunks.sayable.test(run.text) else { return "" }
@@ -323,8 +337,12 @@ public struct Phonemizer: Sendable {
         let written = Self.apply(
             inEnglish ? Self.english(said, british: british) : Self.other(said, run.language),
             Self.fold)
-        return inEnglish && goesOn && Self.article.test(run.text)
-            ? Self.asLetter.replace(written, with: "ə") : written
+        guard inEnglish else { return written }
+        let opened =
+            Self.capital.test(run.text) && !Self.weak.test(run.text)
+            ? Self.unstressed.replace(written, with: "$1ˌ") : written
+        return goesOn && Self.article.test(run.text)
+            ? Self.asLetter.replace(opened, with: "ə") : opened
     }
 
     private static let spaces = Pattern(#"\s+"#)
