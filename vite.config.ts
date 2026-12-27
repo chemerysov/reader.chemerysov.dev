@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
 import { isolation, policy } from "./tools/headers.ts"
+import { fonts } from "./tools/fonts.ts"
 import { licenses } from "./tools/licenses.ts"
 import { ortMemory } from "./tools/ort-memory.ts"
 import { pages } from "./tools/pages.ts"
@@ -19,7 +20,7 @@ const source = `https://github.com/chemerysov/reader.chemerysov.dev/tree/${commi
 const notices = licenses({ source })
 
 export default defineConfig({
-  plugins: [pages(), react(), tailwindcss(), pdfjs(), notices.page],
+  plugins: [pages(), react(), tailwindcss(), fonts(), pdfjs(), notices.page],
   define: {
     "import.meta.env.VITE_SOURCE_URL": JSON.stringify(source),
   },

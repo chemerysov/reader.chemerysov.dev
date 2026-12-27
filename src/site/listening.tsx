@@ -97,7 +97,7 @@ export function Listening({
   useEffect(() => {
     const press = () => listen()
     start.addEventListener("click", press)
-    start.toggleAttribute("hidden", false)
+    start.classList.remove("invisible", "opacity-0")
     return () => start.removeEventListener("click", press)
   }, [start])
 

@@ -63,12 +63,12 @@ export function Landing() {
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Action href="/app/">Open Reader</Action>
-              {/* Shown by the script that plays the recording. */}
+              {/* Shown by the script that plays the recording, in a place kept
+                  for it, so that nothing moves as it comes. */}
               <button
                 type="button"
                 data-listen=""
-                hidden
-                className="flex items-center gap-2 rounded-lg border bg-background/60 px-5 py-2.5 font-medium hover:bg-muted"
+                className="invisible flex items-center gap-2 rounded-lg border bg-background/60 px-5 py-2.5 font-medium opacity-0 transition-[background-color,opacity] duration-300 hover:bg-muted"
               >
                 <Play className="size-4 fill-current" aria-hidden="true" />
                 Listen to this page
