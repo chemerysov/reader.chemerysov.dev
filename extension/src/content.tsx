@@ -16,6 +16,7 @@ import styles from "./reader.css?inline"
 import interFile from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?inline"
 import { PageReading } from "./page-reading"
 import { covered, firstInSight, type PageText, readPage } from "./page-text"
+import { settingsFrom } from "./page-settings"
 import type { ToPage } from "./protocol"
 import { RemotePlayer } from "./remote-player"
 import { forShadow } from "./shadow-css"
@@ -105,7 +106,7 @@ function themed() {
   if (shown === null) {
     return
   }
-  const theme = player?.shown().theme ?? "system"
+  const theme = player?.settings().theme ?? "system"
   // Left to itself, the bar is as the page is.
   const name =
     theme === "dark" || (theme === "system" && night) ? "dark" : "light"
@@ -190,6 +191,7 @@ async function begin() {
     gone = true
     close()
   })
+  settingsFrom(player)
   const reader = player
   // What is read of the page depends on the settings.
   const mine = Symbol("reading")
@@ -199,7 +201,7 @@ async function begin() {
     return
   }
   asked = null
-  const read = readPage(reader.shown())
+  const read = readPage(reader.settings())
   night = isDark(read.article)
   const { root, floats } = open(reader)
   themed()

@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react"
 
 import { Segments } from "@/components/appearance-menu"
 import { Info } from "@/components/info"
+import { useModal } from "@/components/portal"
 import { SpeedSelect } from "@/components/speed-menu"
 import { Button } from "@/components/ui/button"
 import {
@@ -283,7 +284,7 @@ export function Row({
   children?: ReactNode
 }) {
   return (
-    <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+    <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5">
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="text-foreground">{label}</span>
         {detail !== undefined && (
@@ -335,8 +336,10 @@ export function Choice<T extends string | number>({
   name: (value: T) => string
   onChange: (value: T) => void
 }) {
+  const modal = useModal()
   return (
     <Select
+      modal={modal}
       value={value}
       onValueChange={(next: T | null) => {
         if (next !== null) {
@@ -347,7 +350,8 @@ export function Choice<T extends string | number>({
       <SelectTrigger aria-label={label} className="h-8 min-w-44">
         <SelectValue>{(shown: T) => name(shown)}</SelectValue>
       </SelectTrigger>
-      <SelectContent align="end">
+      {/* Laid over its trigger, the list would lock the page's scrolling. */}
+      <SelectContent align="end" alignItemWithTrigger={modal}>
         {options.map((option) => (
           <SelectItem key={option} value={option}>
             {name(option)}

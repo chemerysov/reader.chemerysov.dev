@@ -88,8 +88,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 chrome.runtime.onMessage.addListener(
   (message: ToBackground, _sender, respond) => {
-    if (message.type === "settings") {
-      void chrome.runtime.openOptionsPage()
+    // A page of another site may not open one of the extension's itself.
+    if (message.type === "licences") {
+      void chrome.tabs.create({ url: chrome.runtime.getURL("licenses.txt") })
       return false
     }
     void wake().then(

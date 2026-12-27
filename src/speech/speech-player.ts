@@ -3,7 +3,7 @@ import { sentencesOf, type Span } from "@/lib/segments"
 
 import { type Device, type ModelId, voiceFor } from "./catalog"
 import type { Chunk } from "./chunks"
-import { forgetModels, type Setup } from "./files"
+import { forgetModels, keptModels, type Setup } from "./files"
 import type { Language } from "./languages"
 import type { FromWorker, Preferences, ToWorker } from "./messages"
 import { pauseAcross, pauseBetween } from "./pauses"
@@ -72,6 +72,7 @@ export type Player = Pick<
   | "step"
   | "setSpeed"
   | "forget"
+  | "kept"
   | "position"
 >
 
@@ -610,6 +611,11 @@ export class SpeechPlayer {
     this.#speaker?.end()
     this.#update({ status: "starting", setup: null, loadProgress: null })
     this.#start()
+  }
+
+  /** The models this browser keeps, and their megabytes. */
+  kept(): Promise<Map<ModelId, number>> {
+    return keptModels()
   }
 
   /** Runs the models elsewhere, in a worker of its own. */

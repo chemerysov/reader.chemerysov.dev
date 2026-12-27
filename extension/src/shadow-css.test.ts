@@ -13,6 +13,12 @@ test("leaves other units and names alone", () => {
   expect(forShadow(".theorem{width:2em}")).toBe(".theorem{width:2em}")
 })
 
+test("leaves the name of a class as it is", () => {
+  expect(
+    forShadow(String.raw`.h-\[min\(32rem\,50vh\)\]{height:min(32rem,50vh)}`)
+  ).toBe(String.raw`.h-\[min\(32rem\,50vh\)\]{height:min(576px,50vh)}`)
+})
+
 test("puts the root's rules on the host", () => {
   expect(forShadow(":root,:host{--a:1}")).toBe(":host,:host{--a:1}")
   expect(forShadow(':root[data-theme="dark"]{--a:2}')).toBe(

@@ -17,7 +17,7 @@ import {
 } from "@/import/not-read"
 import { rangeOf, type Run } from "@/lib/runs"
 import { sentencesOf, type Span } from "@/lib/segments"
-import type { Settings } from "@/lib/settings"
+import type { Settings } from "@/lib/settings-defaults"
 import { sorted } from "@/lib/sorted"
 import { afterCell, afterName, isHeaded, SAID } from "@/lib/tables"
 

@@ -3,13 +3,13 @@
 // reading is what that page last told it.
 
 import type { Span } from "@/lib/segments"
+import { DEFAULTS, type Settings } from "@/lib/settings-defaults"
 import type { ModelId } from "@/speech/catalog"
 import type { Player, PlayerState, Position } from "@/speech/speech-player"
 
 import {
   type FromPlayer,
   PLAYER_PORT,
-  type Shown,
   type ToBackground,
   type ToPlayer,
   whyClosed,
@@ -32,25 +32,6 @@ const STARTING: PlayerState = {
   finished: false,
 }
 
-// Until the settings are told.
-const SHOWN: Shown = {
-  theme: "system",
-  highlightWord: true,
-  highlightSentence: true,
-  follow: true,
-  readAround: true,
-  readButtons: true,
-  readCaptions: true,
-  readCharts: true,
-  readFootnotes: true,
-  readFormulas: true,
-  readHidden: true,
-  readMarks: true,
-  readPictures: true,
-  readReferences: true,
-  readTables: true,
-}
-
 // How long a page waits to be told the settings, in milliseconds.
 const SETTLING = 3000
 
@@ -63,7 +44,10 @@ export class RemotePlayer implements Player {
   #listeners = new Set<() => void>()
   #state = STARTING
   #position: Position | null = null
-  #shown = SHOWN
+  // Until the settings are told.
+  #settings = DEFAULTS
+  /** Where the sentence last heard of a reading starts. */
+  #place: number | null = null
   #settled = Promise.withResolvers<void>()
   /** What this page had read, to go on with if the player's page closes. */
   #text: { text: string; end: number } | null = null
@@ -71,7 +55,9 @@ export class RemotePlayer implements Player {
   #lost = false
   /** A reading was asked for that the player has not said anything of yet. */
   #asking = false
+  /** Who waits for the answer to a question, by its number. */
   #forgetting = new Map<number, () => void>()
+  #counting = new Map<number, (models: Map<ModelId, number>) => void>()
   #asked = 0
   #gone: () => void
 
@@ -93,8 +79,26 @@ export class RemotePlayer implements Player {
 
   getSnapshot = () => this.#state
 
-  /** The settings a page being read goes by. */
-  shown = () => this.#shown
+  /** The settings, which are kept with the player. */
+  settings = () => this.#settings
+
+  change(changes: Partial<Settings>) {
+    this.#settings = { ...this.#settings, ...changes }
+    this.#announce()
+    this.#send({ type: "change", changes })
+  }
+
+  reset() {
+    this.#send({ type: "reset" })
+  }
+
+  /** Where the sentence last heard starts, also once nothing is read. */
+  place = () => this.#place
+
+  /** The text of the page has changed, and that place is elsewhere in it. */
+  movedTo(place: number) {
+    this.#place = place
+  }
 
   /** Once the settings are known, or are not to be had. */
   settled(): Promise<void> {
@@ -107,6 +111,7 @@ export class RemotePlayer implements Player {
 
   read(text: string, span?: Span) {
     this.#text = { text, end: span?.end ?? text.length }
+    this.#place = span?.start ?? 0
     this.#lost = false
     this.#ask({ type: "read", text, span: span ?? null })
   }
@@ -174,6 +179,14 @@ export class RemotePlayer implements Player {
       const id = ++this.#asked
       this.#forgetting.set(id, resolve)
       this.#send({ type: "forget", id, model: model ?? null })
+    })
+  }
+
+  kept(): Promise<Map<ModelId, number>> {
+    return new Promise((resolve) => {
+      const id = ++this.#asked
+      this.#counting.set(id, resolve)
+      this.#send({ type: "kept", id })
     })
   }
 
@@ -251,6 +264,10 @@ export class RemotePlayer implements Player {
       done()
     }
     this.#forgetting.clear()
+    for (const done of this.#counting.values()) {
+      done(new Map())
+    }
+    this.#counting.clear()
   }
 
   #closed(port: chrome.runtime.Port) {
@@ -295,16 +312,23 @@ export class RemotePlayer implements Player {
         // The place it had come to stays known after the reading.
         if (message.position !== null) {
           this.#position = message.position
+          if (!this.#state.sample) {
+            this.#place = message.position.chunk.start
+          }
         }
         return
       case "settings":
-        this.#shown = message.settings
+        this.#settings = message.settings
         this.#settled.resolve()
         this.#announce()
         return
       case "forgot":
         this.#forgetting.get(message.id)?.()
         this.#forgetting.delete(message.id)
+        return
+      case "kept":
+        this.#counting.get(message.id)?.(new Map(message.models))
+        this.#counting.delete(message.id)
     }
   }
 

@@ -31,7 +31,9 @@ export function forShadow(css: string): string {
   }
   const fitted = css
     .replace(
-      /(-?(?:\d+\.?\d*|\.\d+))rem\b/g,
+      // Not in the name of a class, "h-[min(32rem,50vh)]", where a backslash
+      // comes after it.
+      /(-?(?:\d+\.?\d*|\.\d+))rem\b(?!\\)/g,
       (_, length: string) => `${Number((Number(length) * REM).toFixed(4))}px`
     )
     .replace(/:root(\[[^\]]*\])/g, ":host($1)")

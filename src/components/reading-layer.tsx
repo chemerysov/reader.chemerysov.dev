@@ -367,8 +367,12 @@ export function ReadingLayer({
     // Scrolling by hand stops the text following the reading, until Follow
     // reading or the next reading; scrolling done here does not.
     const away = (event: Event) => {
-      // A menu open over the page scrolls by itself.
-      if (!inPopup(event.target)) {
+      // A menu open over the page scrolls by itself, and so does what the bar
+      // holds.
+      if (
+        !inPopup(event.target) &&
+        !(bar.current !== null && event.composedPath().includes(bar.current))
+      ) {
         strayed.current = true
         glide.stop()
         scrolledAway()
@@ -461,7 +465,7 @@ export function ReadingLayer({
       }
     }
     // The text cannot change while it is read.
-  }, [reading, player, ref, onPage, glide])
+  }, [reading, player, ref, onPage, glide, bar])
 
   // The sentence under the pointer is lit up to show where a click reads
   // from, and a click reads from its start to the end of the text. A click

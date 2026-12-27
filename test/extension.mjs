@@ -324,17 +324,12 @@ await bar(page).getByRole("button", { name: "Pause" }).waitFor()
 await reads(page, "The keeper climbed the stairs")
 check(true, "and goes on from its sentence when it is resumed")
 
-// The settings, from the bar.
-const [settings] = await Promise.all([
-  context.waitForEvent("page"),
-  bar(page).getByRole("button", { name: "Voices and settings" }).click(),
-])
+// The settings, in the page Chrome links to. Those that open out of the bar
+// are ./extension-settings.mjs.
+const settings = await context.newPage()
+await settings.goto(`chrome-extension://${id}/options.html`)
 watch(settings, "settings")
 await settings.getByRole("heading", { name: "Reader", exact: true }).waitFor()
-check(
-  settings.url() === `chrome-extension://${id}/options.html`,
-  "the bar's gear opens the settings"
-)
 await shot(settings, "settings")
 await settings.getByRole("switch", { name: "Highlight the word" }).click()
 await page.bringToFront()

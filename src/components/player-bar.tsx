@@ -49,6 +49,8 @@ type PlayerBarProps = {
   issue?: string | null | undefined
   /** Buttons after the speed, where the page has no header to hold them. */
   more?: ReactNode
+  /** What the bar opens up to hold, above its buttons. */
+  panel?: ReactNode
   onToggle: () => void
   onStop: () => void
   onStep: (direction: 1 | -1) => void
@@ -97,6 +99,7 @@ export function PlayerBar({
   waiting,
   issue,
   more,
+  panel,
   onToggle,
   onStop,
   onStep,
@@ -150,78 +153,89 @@ export function PlayerBar({
       </div>
       {/* On a phone the status takes a line of its own, above the buttons, so
           that they stay where they are when it comes and goes. */}
-      <div className="pointer-events-auto relative flex items-center gap-1 overflow-hidden rounded-xl border bg-popover/90 p-1.5 shadow-lg shadow-black/5 backdrop-blur-md max-sm:flex-wrap max-sm:justify-center dark:shadow-black/40">
-        <BarButton
-          label="Previous sentence"
-          shortcut={shortcuts.previous}
-          disabled={!reading}
-          onClick={() => onStep(-1)}
+      <div className="pointer-events-auto relative overflow-hidden rounded-xl border bg-popover/90 shadow-lg shadow-black/5 backdrop-blur-md dark:shadow-black/40">
+        {panel}
+        <div
+          className={cn(
+            "flex items-center justify-center gap-1 p-1.5 max-sm:flex-wrap",
+            // One button more has to fit the line.
+            more !== undefined && "max-sm:gap-0"
+          )}
         >
-          <SkipBack className="fill-current" aria-hidden="true" />
-        </BarButton>
-        <Button
-          size="lg"
-          onClick={onToggle}
-          disabled={!canToggle}
-          aria-keyshortcuts={`${shortcuts.toggle.aria} ${shortcuts.toggleInField.aria}`}
-          className="min-w-28 justify-between gap-3 px-3 max-sm:justify-center pointer-coarse:justify-center sm:pointer-fine:min-w-38 sm:pointer-fine:pr-1.5"
-        >
-          <span className="flex items-center gap-1.5">
-            <primary.Icon className="fill-current" aria-hidden="true" />
-            {primary.label}
-          </span>
-          {/* Touch screens have no keys to press, and a narrow window has no
-              room for the key. */}
-          <KbdGroup className="max-sm:hidden pointer-coarse:hidden">
-            <Keys
-              shortcut={shortcuts.toggle}
-              className="bg-primary-key text-primary-foreground"
-            />
-          </KbdGroup>
-        </Button>
-        <BarButton
-          label="Next sentence"
-          shortcut={shortcuts.next}
-          disabled={!reading}
-          onClick={() => onStep(1)}
-        >
-          <SkipForward className="fill-current" aria-hidden="true" />
-        </BarButton>
-        <BarButton
-          label="Stop"
-          shortcut={shortcuts.stop}
-          disabled={!active}
-          onClick={onStop}
-        >
-          <Square className="fill-current" aria-hidden="true" />
-        </BarButton>
-        <SpeedMenu speed={state.speed} onChange={onSpeed} />
-        {more}
-        {/* Said only while there is something to say. */}
-        {status !== null && (
-          <output
-            className={cn(
-              "flex items-center gap-1.5 py-1 pr-2 pl-3 text-xs whitespace-nowrap max-sm:order-first max-sm:basis-full max-sm:justify-center max-sm:px-0 sm:border-l",
-              failed ? "text-destructive" : "text-muted-foreground tabular-nums"
-            )}
+          <BarButton
+            label="Previous sentence"
+            shortcut={shortcuts.previous}
+            disabled={!reading}
+            onClick={() => onStep(-1)}
           >
-            {status.busy && (
-              <LoaderCircle
-                className="size-3.5 animate-spin"
-                aria-hidden="true"
+            <SkipBack className="fill-current" aria-hidden="true" />
+          </BarButton>
+          <Button
+            size="lg"
+            onClick={onToggle}
+            disabled={!canToggle}
+            aria-keyshortcuts={`${shortcuts.toggle.aria} ${shortcuts.toggleInField.aria}`}
+            className="min-w-28 justify-between gap-3 px-3 max-sm:justify-center pointer-coarse:justify-center sm:pointer-fine:min-w-38 sm:pointer-fine:pr-1.5"
+          >
+            <span className="flex items-center gap-1.5">
+              <primary.Icon className="fill-current" aria-hidden="true" />
+              {primary.label}
+            </span>
+            {/* Touch screens have no keys to press, and a narrow window has no
+              room for the key. */}
+            <KbdGroup className="max-sm:hidden pointer-coarse:hidden">
+              <Keys
+                shortcut={shortcuts.toggle}
+                className="bg-primary-key text-primary-foreground"
               />
-            )}
-            {status.text === status.label ? (
-              status.label
-            ) : (
-              // Said in full to a screen reader, shown in short.
-              <>
-                <span className="sr-only">{status.label}</span>
-                <span aria-hidden="true">{status.text}</span>
-              </>
-            )}
-          </output>
-        )}
+            </KbdGroup>
+          </Button>
+          <BarButton
+            label="Next sentence"
+            shortcut={shortcuts.next}
+            disabled={!reading}
+            onClick={() => onStep(1)}
+          >
+            <SkipForward className="fill-current" aria-hidden="true" />
+          </BarButton>
+          <BarButton
+            label="Stop"
+            shortcut={shortcuts.stop}
+            disabled={!active}
+            onClick={onStop}
+          >
+            <Square className="fill-current" aria-hidden="true" />
+          </BarButton>
+          <SpeedMenu speed={state.speed} onChange={onSpeed} />
+          {more}
+          {/* Said only while there is something to say. */}
+          {status !== null && (
+            <output
+              className={cn(
+                "flex items-center gap-1.5 py-1 pr-2 pl-3 text-xs whitespace-nowrap max-sm:order-first max-sm:basis-full max-sm:justify-center max-sm:px-0 sm:border-l",
+                failed
+                  ? "text-destructive"
+                  : "text-muted-foreground tabular-nums"
+              )}
+            >
+              {status.busy && (
+                <LoaderCircle
+                  className="size-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+              )}
+              {status.text === status.label ? (
+                status.label
+              ) : (
+                // Said in full to a screen reader, shown in short.
+                <>
+                  <span className="sr-only">{status.label}</span>
+                  <span aria-hidden="true">{status.text}</span>
+                </>
+              )}
+            </output>
+          )}
+        </div>
         {/* How far through the text the reading is, along the bar's edge. */}
         {reading && (page !== undefined || state.chunkCount > 0) && (
           <div
@@ -245,12 +259,15 @@ export function BarButton({
   label,
   shortcut,
   disabled = false,
+  expanded,
   onClick,
   children,
 }: {
   label: string
   shortcut?: Shortcut
   disabled?: boolean
+  /** Whether what the button opens is open. */
+  expanded?: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -264,6 +281,7 @@ export function BarButton({
             onClick={onClick}
             disabled={disabled}
             aria-label={label}
+            aria-expanded={expanded}
             {...(shortcut !== undefined && {
               "aria-keyshortcuts": shortcut.aria,
             })}

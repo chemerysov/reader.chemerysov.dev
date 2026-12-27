@@ -21,6 +21,7 @@ const commit = execFileSync("git", ["rev-parse", "HEAD"], {
 }).trim()
 const source = `https://github.com/chemerysov/reader.chemerysov.dev/tree/${commit}`
 
+const sources = fileURLToPath(new URL("../src", import.meta.url))
 const shared: UserConfig = {
   root: here,
   publicDir: false,
@@ -28,7 +29,7 @@ const shared: UserConfig = {
     "import.meta.env.VITE_SOURCE_URL": JSON.stringify(source),
   },
   resolve: {
-    alias: { "@": fileURLToPath(new URL("../src", import.meta.url)) },
+    alias: { "@": sources },
   },
 }
 
@@ -39,6 +40,18 @@ export default defineConfig(({ mode }) => {
   if (mode === "content") {
     return {
       ...shared,
+      resolve: {
+        alias: [
+          // Another site's storage holds none of Reader's settings.
+          {
+            find: /^@\/lib\/settings$/,
+            replacement: fileURLToPath(
+              new URL("./src/page-settings.ts", import.meta.url)
+            ),
+          },
+          { find: /^@(?=\/)/, replacement: sources },
+        ],
+      },
       plugins: [react(), tailwindcss()],
       build: {
         target,

@@ -7,3 +7,9 @@ import { createContext, useContext } from "react"
 export const PortalContainer = createContext<HTMLElement | undefined>(undefined)
 
 export const usePortalContainer = () => useContext(PortalContainer)
+
+/**
+ * Whether an open menu may hold the page still. In the extension's frame it
+ * leaves the page it lies over as it is.
+ */
+export const useModal = () => useContext(PortalContainer) === undefined

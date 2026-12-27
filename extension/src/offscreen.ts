@@ -9,7 +9,6 @@ import { sharedPlayer } from "@/speech/use-speech-player"
 import {
   type FromPlayer,
   PLAYER_PORT,
-  type Shown,
   type ToPlayer,
   whyClosed,
 } from "./protocol"
@@ -56,9 +55,6 @@ function stateFor(port: Port): PlayerState {
       }
 }
 
-// All of them, of which a page takes what it goes by.
-const shown = (): Shown => settings.get()
-
 function handle(port: Port, message: ToPlayer) {
   switch (message.type) {
     case "read":
@@ -76,6 +72,19 @@ function handle(port: Port, message: ToPlayer) {
       void player
         .forget(message.model ?? undefined)
         .then(() => post(port, { type: "forgot", id: message.id }))
+      return
+    case "kept":
+      void player
+        .kept()
+        .then((models) =>
+          post(port, { type: "kept", id: message.id, models: [...models] })
+        )
+      return
+    case "change":
+      settings.set(message.changes)
+      return
+    case "reset":
+      settings.reset()
       return
   }
   // The rest is for the page whose reading it is.
@@ -105,7 +114,7 @@ chrome.runtime.onConnect.addListener((port) => {
     return
   }
   ports.add(port)
-  post(port, { type: "settings", settings: shown() })
+  post(port, { type: "settings", settings: settings.get() })
   post(port, { type: "state", state: stateFor(port) })
   port.onMessage.addListener((message: ToPlayer) => handle(port, message))
   port.onDisconnect.addListener(() => {
@@ -138,7 +147,7 @@ player.subscribe(() => {
 
 settings.subscribe(() => {
   for (const port of ports) {
-    post(port, { type: "settings", settings: shown() })
+    post(port, { type: "settings", settings: settings.get() })
   }
 })
 

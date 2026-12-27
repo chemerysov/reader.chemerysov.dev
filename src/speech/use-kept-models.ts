@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 
 import type { ModelId } from "./catalog"
-import { keptModels } from "./files"
 import type { Player, PlayerState } from "./speech-player"
 
 /**
@@ -9,20 +8,20 @@ import type { Player, PlayerState } from "./speech-player"
  * ended and after each removal.
  */
 export function useKeptModels(
-  player: Pick<Player, "forget">,
+  player: Pick<Player, "forget" | "kept">,
   state: PlayerState
 ) {
   const [kept, setKept] = useState<Map<ModelId, number> | null>(null)
   const { status } = state
   useEffect(() => {
     if (status !== "loading") {
-      void keptModels().then(setKept)
+      void player.kept().then(setKept)
     }
-  }, [status])
+  }, [player, status])
 
   async function forget(model?: ModelId) {
     await player.forget(model)
-    setKept(await keptModels())
+    setKept(await player.kept())
   }
   return { kept, forget }
 }
