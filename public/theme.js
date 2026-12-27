@@ -22,3 +22,12 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener(
 // A change in another tab, and one in this tab, which the app announces.
 addEventListener("storage", applyTheme)
 addEventListener("reader-settings", applyTheme)
+
+// The page is held back until its typeface is here, so that it opens in its
+// final shape; the styles show it by themselves after a while.
+document.documentElement.dataset.fonts = "awaited"
+// The first frame comes once the stylesheet has named the typeface.
+requestAnimationFrame(() => {
+  const shown = () => delete document.documentElement.dataset.fonts
+  document.fonts.load('1em "Inter Variable"').then(shown, shown)
+})

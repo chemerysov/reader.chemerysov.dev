@@ -4,6 +4,18 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/inter/wght-italic.css";
 
+/* Held back until its typeface is here (./public/theme.js), three seconds at
+   most. */
+[data-fonts="awaited"] body > * {
+  animation: wait 3s;
+}
+@keyframes wait {
+  from,
+  to {
+    opacity: 0;
+  }
+}
+
 /* The theme is set on the root by ./public/theme.js. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
