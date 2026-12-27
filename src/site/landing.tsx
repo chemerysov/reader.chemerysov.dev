@@ -357,7 +357,7 @@ function Picture() {
         <Logo />
         Reader
       </div>
-      <div className="px-6 pt-6 pb-24 text-base/[1.85] sm:px-8">
+      <div className="px-6 pt-6 pb-30 text-base/[1.85] sm:px-8">
         <p>Paste anything: an article, a chapter, your own draft.</p>
         <p className="mt-4">
           <span className="reading-sentence">
@@ -375,27 +375,30 @@ function Picture() {
       </div>
       <div className="absolute inset-x-0 bottom-5 flex justify-center">
         {/* The app's bar (`player-bar.tsx`), drawn still. */}
-        <div className="relative flex items-center gap-1 overflow-hidden rounded-xl border bg-popover p-1.5 text-xs font-medium shadow-lg shadow-black/5 dark:shadow-black/40 [&_svg]:size-4 [&_svg]:fill-current">
-          <span className="flex size-8 items-center justify-center">
-            <SkipBack />
-          </span>
-          <span className="flex h-8 min-w-28 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-primary-foreground sm:pointer-fine:min-w-38 sm:pointer-fine:justify-start sm:pointer-fine:pr-1.5">
-            <Pause />
-            Pause
-            <Kbd className="ml-auto bg-primary-key text-primary-foreground max-sm:hidden pointer-coarse:hidden">
-              Space
-            </Kbd>
-          </span>
-          <span className="flex size-8 items-center justify-center">
-            <SkipForward />
-          </span>
-          <span className="flex size-8 items-center justify-center">
-            <Square />
-          </span>
-          <span className="w-12 text-center tabular-nums">2×</span>
-          <span className="border-l py-1 pr-2 pl-3 font-normal text-muted-foreground tabular-nums max-sm:hidden">
+        <div className="relative overflow-hidden rounded-xl border bg-popover p-1.5 text-xs font-medium shadow-lg shadow-black/5 dark:shadow-black/40 [&_svg]:size-4 [&_svg]:fill-current">
+          <span className="block pt-0.5 pb-1.5 text-center font-normal text-muted-foreground tabular-nums">
             2 / 3 · &lt;1m read · &lt;1m left
           </span>
+          <div className="flex items-center gap-1">
+            {" "}
+            <span className="flex size-8 items-center justify-center">
+              <SkipBack />
+            </span>
+            <span className="flex h-8 min-w-28 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-primary-foreground sm:pointer-fine:min-w-38 sm:pointer-fine:justify-start sm:pointer-fine:pr-1.5">
+              <Pause />
+              Pause
+              <Kbd className="ml-auto bg-primary-key text-primary-foreground max-sm:hidden pointer-coarse:hidden">
+                Space
+              </Kbd>
+            </span>
+            <span className="flex size-8 items-center justify-center">
+              <SkipForward />
+            </span>
+            <span className="flex size-8 items-center justify-center">
+              <Square />
+            </span>
+            <span className="w-12 text-center tabular-nums">2×</span>
+          </div>{" "}
           <span className="absolute bottom-0 left-0 h-0.5 w-2/3 bg-primary/70" />
         </div>
       </div>
