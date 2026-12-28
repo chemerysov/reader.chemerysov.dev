@@ -1096,7 +1096,7 @@ export function App() {
   return (
     <TooltipProvider>
       <div className="flex h-screen flex-col supports-[height:1svh]:h-svh">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 max-[23rem]:px-1">
           <div className="flex min-w-0 items-center gap-1">
             <Tooltip>
               <TooltipTrigger
@@ -1112,13 +1112,14 @@ export function App() {
                         navigate(home)
                       }
                     }}
-                    className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
+                    className="flex h-7 shrink-0 flex-wrap content-start items-center gap-2 overflow-hidden rounded-md px-1.5 py-1 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30 max-sm:shrink"
                   />
                 }
               >
                 <Logo />
-                {/* The narrowest phones have no room for the name. */}
-                <span className="max-[22rem]:sr-only">Reader</span>
+                {/* On a phone the name wraps out of sight where it has no
+                    room beside the buttons. */}
+                <span>Reader</span>
               </TooltipTrigger>
               <TooltipContent side="bottom">
                 Library <Keys shortcut={shortcuts.library} />
@@ -1152,7 +1153,7 @@ export function App() {
               </div>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 max-[23rem]:gap-0">
             <AddMenu
               // The library has buttons of its own for it.
               hidden={route.view === "library"}

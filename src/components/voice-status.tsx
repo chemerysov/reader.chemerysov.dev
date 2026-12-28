@@ -49,14 +49,19 @@ export function VoiceStatus({
         ) : (
           <span className={`size-2 rounded-full ${about.dot}`} />
         )}
-        <span className="tabular-nums">{about.label}</span>
-        {/* On a phone the bar says where it runs, and the header has no room. */}
+        {/* A phone's header has room for the name alone; the bar says how far
+            the download is, what went wrong and where the voice runs. */}
+        <span className="sm:hidden">{name}</span>
+        <span className="tabular-nums max-sm:hidden">{about.label}</span>
         {about.device !== null && (
           <span className="font-normal text-muted-foreground max-sm:hidden">
             {about.device}
           </span>
         )}
-        <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />
+        <ChevronDown
+          className="size-3.5 opacity-60 max-[23rem]:hidden"
+          aria-hidden="true"
+        />
       </TooltipTrigger>
       <TooltipContent side="bottom" align="end" className="max-w-64">
         <span>
