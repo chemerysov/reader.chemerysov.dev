@@ -22,6 +22,7 @@ struct ChunkCase: Decodable {
     let text: String
     let start: Int
     let language: String
+    let runsOn: Bool?
 }
 
 /// What the web app's own code makes of a set of texts, which the Swift
@@ -69,6 +70,7 @@ struct Parity: Decodable {
         let text: String
         let language: String
         let british: Bool
+        let runsOn: Bool
         let phonemes: String
         let kokoro: [Int]
         let kitten: [Int]
@@ -355,6 +357,7 @@ private func short(_ text: String) -> String {
             #expect(chunks.map(\.text) == each.chunks.map(\.text), "chunks of \(short(each.text))")
             #expect(chunks.map(\.start) == each.chunks.map(\.start))
             #expect(chunks.map(\.language.rawValue) == each.chunks.map(\.language))
+            #expect(chunks.map(\.runsOn) == each.chunks.map(\.runsOn))
             guard chunks.count == each.chunks.count else { continue }
             let pauses = zip(chunks, chunks.dropFirst()).map {
                 Pause.between(each.text, ($0.text, $0.start), ($1.text, $1.start))
@@ -368,7 +371,8 @@ private func short(_ text: String) -> String {
         let phonemizer = Phonemizer(espeak: espeak)
         for each in parity.phonemes {
             let said = try phonemizer.phonemize(
-                each.text, language: Language(each.language), british: each.british)
+                each.text, language: Language(each.language), british: each.british,
+                runsOn: each.runsOn)
             #expect(said == each.phonemes, "phonemes of \(short(each.text)) in \(each.language)")
             #expect(Tokens.encode(each.phonemes, .kokoro) == each.kokoro)
             #expect(Tokens.encode(each.phonemes, .kitten) == each.kitten)

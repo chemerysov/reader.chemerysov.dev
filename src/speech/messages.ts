@@ -49,6 +49,7 @@ export type ToWorker =
       index: number
       text: string
       language: Language
+      runsOn: boolean
     }
 
 export type EngineStatus =

@@ -4,7 +4,8 @@ kokoro-js, how English text is put in words before it is spoken
 https://github.com/hexgrad/kokoro
 Apache License 2.0, whose text is with eSpeak NG's above
 
-misaki, how eSpeak NG's phonemes are rewritten for Kokoro and Kitten TTS
+misaki, how eSpeak NG's phonemes are rewritten for Kokoro and Kitten TTS, and
+the names from its dictionary of English
 https://github.com/hexgrad/misaki
 Apache License 2.0
 

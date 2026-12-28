@@ -94,8 +94,15 @@ export function createStyleTts(
     return pieces
   }
 
-  async function speak(text: string, language: Language): Promise<Synthesis> {
-    const ids = encode(await phonemize(text, language, british), vocabulary)
+  async function speak(
+    text: string,
+    language: Language,
+    runsOn = false
+  ): Promise<Synthesis> {
+    const ids = encode(
+      await phonemize(text, language, british, runsOn),
+      vocabulary
+    )
     if (ids.length === 0) {
       return {
         samples: new Float32Array(0),
@@ -104,7 +111,7 @@ export function createStyleTts(
       }
     }
     if (ids.length > MAX_TOKENS - 1 && text.length > 1) {
-      return inHalves(text, language)
+      return inHalves(text, language, runsOn)
     }
     const { tokens, samples, lengths } = await run(ids.slice(0, MAX_TOKENS - 1))
     const total = lengths?.reduce((sum, length) => sum + length, 0) ?? 0
@@ -149,7 +156,8 @@ export function createStyleTts(
   // A sentence with more sounds than the model takes is spoken as two.
   async function inHalves(
     text: string,
-    language: Language
+    language: Language,
+    runsOn: boolean
   ): Promise<Synthesis> {
     const parts = splitLong(
       text,
@@ -159,9 +167,13 @@ export function createStyleTts(
     const samples: Float32Array[] = []
     const words: WordTiming[] = []
     let seconds = 0
-    for (const part of parts) {
+    for (const [i, part] of parts.entries()) {
       // oxlint-disable-next-line no-await-in-loop -- The model runs one at a time.
-      const spoken = await speak(text.slice(part.start, part.end), language)
+      const spoken = await speak(
+        text.slice(part.start, part.end),
+        language,
+        runsOn || i < parts.length - 1
+      )
       for (const word of spoken.words) {
         words.push({
           start: word.start + part.start,

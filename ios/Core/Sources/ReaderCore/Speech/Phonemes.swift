@@ -166,7 +166,7 @@ public struct Phonemizer: Sendable {
     ]
 
     private static let american: [Rule] = [
-        ("o^ʊ", "O"), ("ɜːɹ", "ɜɹ"), ("ɜː", "ɜɹ"), ("ɪə", "iə"), ("ː", ""),
+        ("o^ʊ", "O"), ("ɜːɹ", "ɜɹ"), ("ɜː", "ɜɹ"), ("ː", ""),
     ]
 
     private static let british: [Rule] = [("e^ə", "ɛː"), ("iə", "ɪə"), ("ə^ʊ", "Q")]
@@ -177,6 +177,8 @@ public struct Phonemizer: Sendable {
     ]
 
     private static let ninety = Pattern(#"(nˈa\^ɪn)ti(?!ː)"#)
+    // Not the end of a diphthong, as in "Himalayas".
+    private static let ear = Pattern(#"(?<!\^)ɪə"#)
     private static let syllabic = Pattern("(\\S)\u{0329}")
     private static let hundred = Pattern("([a-zɹ])(hˈʌndɹɪd)")
     private static let looseZ = Pattern(" z(?= |$)")
@@ -190,7 +192,7 @@ public struct Phonemizer: Sendable {
 
     private static func english(_ said: String, british: Bool) -> String {
         // kokoro-js's correction of how Americans say "ninety".
-        let spoken = british ? said : ninety.replace(said, with: "$1di")
+        let spoken = british ? said : ear.replace(ninety.replace(said, with: "$1di"), with: "iə")
         var result = apply(apply(spoken, british ? Self.british : american), englishRules)
         result = result.replacingAll("e", "A")
         // A consonant that is a syllable by itself, as the "n" of "button".
@@ -348,9 +350,18 @@ public struct Phonemizer: Sendable {
     private static let spaces = Pattern(#"\s+"#)
     private static let spaceBeforeMark = Pattern(" ([;:,.!?…])")
 
+    // The models were taught with sentences that end in a mark. Without one,
+    // as after a title or a cell of a table, they swallow the end of the last
+    // word: "Crito" is heard as "cree".
+    private static let closed = Pattern(#"[;:,.!?…—)"”]$"#)
+
     /// The phonemes of a piece of text in a language, with its punctuation
-    /// kept for the model to pause at.
-    public func phonemize(_ text: String, language: Language, british: Bool = false) throws -> String {
+    /// kept for the model to pause at, and a mark at the end where the text
+    /// has none: a full stop, or a comma when its sentence goes on in the
+    /// next piece.
+    public func phonemize(
+        _ text: String, language: Language, british: Bool = false, runsOn: Bool = false
+    ) throws -> String {
         let written = Dots.without(Apostrophes.straightened(text))
         let clean = Self.normalize(language == .english ? Self.normalizeEnglish(written) : written)
         var parts: [String] = []
@@ -370,6 +381,7 @@ public struct Phonemizer: Sendable {
         }
         try speak(clean.units)
         let joined = Self.spaces.replace(parts.joined(), with: " ")
-        return Self.spaceBeforeMark.replace(joined, with: "$1").trimmed()
+        let all = Self.spaceBeforeMark.replace(joined, with: "$1").trimmed()
+        return all.isEmpty || Self.closed.test(all) ? all : all + (runsOn ? "," : ".")
     }
 }

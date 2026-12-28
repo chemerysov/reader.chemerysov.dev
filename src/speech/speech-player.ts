@@ -906,7 +906,16 @@ export class SpeechPlayer {
       index,
       text: chunk.text,
       language: chunk.language,
+      runsOn: chunk.runsOn || this.#endsPart(index),
     })
+  }
+
+  /** Whether another part follows a chunk, as the next page of a document. */
+  #endsPart(index: number): boolean {
+    const next = this.#chunks[index + 1]
+    return next === undefined
+      ? this.#reading?.open === true
+      : next.part !== this.#chunks[index]?.part
   }
 
   /**

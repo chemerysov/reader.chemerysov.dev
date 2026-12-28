@@ -281,7 +281,7 @@ async function handle(message: ToWorker) {
       return
     }
     case "generate": {
-      const { requestId, index, text, language } = message
+      const { requestId, index, text, language, runsOn } = message
       enqueue(async () => {
         if (reading?.requestId !== requestId) {
           return
@@ -289,7 +289,8 @@ async function handle(message: ToWorker) {
         try {
           const { samples, sampleRate, words } = await reading.engine.speak(
             text,
-            language
+            language,
+            runsOn
           )
           post(
             { type: "audio", requestId, index, samples, sampleRate, words },

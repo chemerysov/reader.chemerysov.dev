@@ -54,6 +54,7 @@ const spoken = await page.evaluate(
           index,
           text: chunks[index].text,
           language: chunks[index].language,
+          runsOn: chunks[index].runsOn,
         })
       worker.addEventListener("message", ({ data }) => {
         if (data.type === "status") {

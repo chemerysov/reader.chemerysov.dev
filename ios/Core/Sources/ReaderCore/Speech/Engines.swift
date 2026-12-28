@@ -17,7 +17,8 @@ public struct Synthesis: Sendable {
 /// What every speech model gives the worker.
 protocol Engine {
     /// Speaks a piece of text in the language it is in.
-    func speak(_ text: String, language: Language) throws -> Synthesis
+    /// `runsOn` says that its sentence goes on in the next piece.
+    func speak(_ text: String, language: Language, runsOn: Bool) throws -> Synthesis
 }
 
 /// The sessions in memory, by the address of their model file. A change of
@@ -141,15 +142,15 @@ struct StyleTts: Engine {
         }
     }
 
-    func speak(_ text: String, language: Language) throws -> Synthesis {
+    func speak(_ text: String, language: Language, runsOn: Bool) throws -> Synthesis {
         let ids = Tokens.encode(
-            try phonemizer.phonemize(text, language: language, british: british),
+            try phonemizer.phonemize(text, language: language, british: british, runsOn: runsOn),
             kitten ? .kitten : .kokoro)
         if ids.isEmpty {
             return Synthesis(samples: [], sampleRate: Self.sampleRate, words: [])
         }
         if ids.count > Tokens.maxTokens - 1, text.units > 1 {
-            return try inHalves(text, language)
+            return try inHalves(text, language, runsOn)
         }
         let (tokens, samples, lengths) = try run(Array(ids.prefix(Tokens.maxTokens - 1)))
         let total = lengths?.reduce(0, +) ?? 0
@@ -182,15 +183,17 @@ struct StyleTts: Engine {
     }
 
     // A sentence with more sounds than the model takes is spoken as two.
-    private func inHalves(_ text: String, _ language: Language) throws -> Synthesis {
+    private func inHalves(_ text: String, _ language: Language, _ runsOn: Bool) throws -> Synthesis {
         let length = text.units
         let parts = Chunks.splitLong(text, Span(start: 0, end: length), limit: (length + 1) / 2)
         var samples: [Float] = []
         var words: [WordTiming] = []
         var seconds = 0.0
         let gap = Int((Self.joinSeconds * Self.sampleRate).rounded())
-        for part in parts {
-            let spoken = try speak(text.slice(part.start, part.end), language: language)
+        for (i, part) in parts.enumerated() {
+            let spoken = try speak(
+                text.slice(part.start, part.end), language: language,
+                runsOn: runsOn || i < parts.count - 1)
             for word in spoken.words {
                 words.append(
                     WordTiming(
@@ -258,13 +261,13 @@ struct Supertonic: Engine {
     ]
     private static let ended = Pattern(#"[.!?;:,'"')\]\}…。」』】〉》›»]$"#)
 
-    static func clean(_ text: String) -> String {
+    static func clean(_ text: String, runsOn: Bool = false) -> String {
         var result = Dots.without(Apostrophes.straightened(text)).decomposedStringWithCompatibilityMapping
         for (from, to) in replaced {
             result = from.replace(result, with: to)
         }
         result = result.trimmed()
-        return ended.test(result) ? result : "\(result)."
+        return ended.test(result) ? result : result + (runsOn ? "," : ".")
     }
 
     private let durationOf: Session
@@ -302,10 +305,10 @@ struct Supertonic: Engine {
         return Float((-2 * log(first)).squareRoot() * cos(2 * Double.pi * Double.random(in: 0..<1)))
     }
 
-    func speak(_ text: String, language: Language) throws -> Synthesis {
+    func speak(_ text: String, language: Language, runsOn: Bool) throws -> Synthesis {
         let tag = Self.spoken.contains(language) ? language.rawValue : "na"
         // A character the model was never shown is left out.
-        let ids: [Int64] = "<\(tag)>\(Self.clean(text))</\(tag)>".unicodeScalars.compactMap { scalar in
+        let ids: [Int64] = "<\(tag)>\(Self.clean(text, runsOn: runsOn))</\(tag)>".unicodeScalars.compactMap { scalar in
             let point = Int(scalar.value)
             guard point < indexer.count, indexer[point] >= 0 else { return nil }
             return Int64(indexer[point])

@@ -52,13 +52,15 @@ const REPLACED: [RegExp, string][] = [
   [/\s+/g, " "],
 ]
 
-function clean(text: string): string {
+function clean(text: string, runsOn: boolean): string {
   let result = withoutDot(straightened(text)).normalize("NFKD")
   for (const [from, to] of REPLACED) {
     result = result.replace(from, to)
   }
   result = result.trim()
-  return /[.!?;:,'"')\]}…。」』】〉》›»]$/.test(result) ? result : `${result}.`
+  return /[.!?;:,'"')\]}…。」』】〉》›»]$/.test(result)
+    ? result
+    : result + (runsOn ? "," : ".")
 }
 
 // One of the model's own files, in the shape its makers publish it.
@@ -90,10 +92,14 @@ export function createSupertonic(ort: Runtime, loaded: Loaded): Engine {
   const span = settings.ae.base_chunk_size * settings.ttl.chunk_compress_factor
   const depth = settings.ttl.latent_dim * settings.ttl.chunk_compress_factor
 
-  async function speak(text: string, language: Language): Promise<Synthesis> {
+  async function speak(
+    text: string,
+    language: Language,
+    runsOn = false
+  ): Promise<Synthesis> {
     const tag = SPOKEN.has(language) ? language : "na"
     const ids: bigint[] = []
-    for (const character of `<${tag}>${clean(text)}</${tag}>`) {
+    for (const character of `<${tag}>${clean(text, runsOn)}</${tag}>`) {
       const id = indexer[character.codePointAt(0)!]
       // A character the model was never shown is left out.
       if (id !== undefined && id >= 0) {

@@ -117,7 +117,7 @@ private func loudness(_ samples: [Float]) -> Double {
         }
         #expect(chunks.map(\.text) == ["The quick brown fox jumps over the lazy dog.", "It cost $12.50 in 1998."])
         for (index, chunk) in chunks.enumerated() {
-            worker.generate(requestId: 1, index: index, text: chunk.text, language: chunk.language)
+            worker.generate(requestId: 1, index: index, text: chunk.text, language: chunk.language, runsOn: false)
             let (samples, rate, words) = try await heard.wait { message -> ([Float], Double, [WordTiming])? in
                 if case let .audio(1, at, samples, rate, words) = message, at == index {
                     return (samples, rate, words)
@@ -152,7 +152,7 @@ private func loudness(_ samples: [Float]) -> Double {
         // Kitten TTS 2 Nano has no Ukrainian voice: it does its best.
         #expect(!native)
         let first = Chunks.chunks(of: text, language: language)[0].text
-        worker.generate(requestId: 7, index: 0, text: first, language: language)
+        worker.generate(requestId: 7, index: 0, text: first, language: language, runsOn: false)
         let samples = try await heard.wait { message -> [Float]? in
             if case let .audio(7, 0, samples, _, _) = message { return samples }
             return nil

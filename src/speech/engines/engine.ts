@@ -16,8 +16,15 @@ export type Synthesis = {
 }
 
 export type Engine = {
-  /** Speaks a piece of text in the language it is in. */
-  speak: (text: string, language: Language) => Promise<Synthesis>
+  /**
+   * Speaks a piece of text in the language it is in; `runsOn` says that its
+   * sentence goes on in the next piece.
+   */
+  speak: (
+    text: string,
+    language: Language,
+    runsOn?: boolean
+  ) => Promise<Synthesis>
 }
 
 export type Runtime = typeof import("onnxruntime-web")

@@ -167,6 +167,9 @@ const TEXTS = [
   // The dots that open the items of a list.
   "● Kept the registers of the boats.",
   "▪ Wrote the yearly report.",
+  // Names, and a line that ends without a mark.
+  "Plato’s Crito, Cicero and the Himalayas: Rousseau, Goethe, NIETZSCHE",
+  "Reading Wittgenstein in Stuttgart",
   // The apostrophe as different programs write it.
   "The companyʼs plan, the consumer’s choice, the state′s tax, donʼt, it＇s, we`ll and the city ’s own; lʼhomme, компʼютер.",
 ]
@@ -205,13 +208,14 @@ for (const { chunks: pieces } of chunkCases) {
   }
 }
 const phonemeCases = []
-for (const { text, language } of sentences.values()) {
+for (const { text, language, runsOn } of sentences.values()) {
   for (const british of language === "en" ? [false, true] : [false]) {
     // oxlint-disable-next-line no-await-in-loop -- eSpeak NG speaks one at a time.
-    const said = await phonemes.phonemize(text, language, british)
+    const said = await phonemes.phonemize(text, language, british, runsOn)
     phonemeCases.push({
       text,
       language,
+      runsOn,
       british,
       phonemes: said,
       kokoro: tokens.encode(said, "kokoro"),

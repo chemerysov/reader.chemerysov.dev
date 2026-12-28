@@ -100,8 +100,8 @@ describe("what is shown but not said", () => {
         brackets: true,
       })
     ).toEqual([
-      { text: "Growth held    .", start: 0, language: "en" },
-      { text: "It ended. ", start: 37, language: "en" },
+      { text: "Growth held    .", start: 0, language: "en", runsOn: false },
+      { text: "It ended. ", start: 37, language: "en", runsOn: false },
     ])
   })
 })

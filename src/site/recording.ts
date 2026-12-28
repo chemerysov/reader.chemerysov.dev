@@ -139,6 +139,7 @@ export const startRecording: StartSpeaker = (hear) => {
             text: message.text.slice(start, end),
             start,
             language: "en",
+            runsOn: false,
           })),
           language: "en",
           native: true,

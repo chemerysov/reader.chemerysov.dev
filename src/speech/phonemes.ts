@@ -161,7 +161,6 @@ const AMERICAN: readonly Rule[] = [
   ["o^ʊ", "O"],
   ["ɜːɹ", "ɜɹ"],
   ["ɜː", "ɜɹ"],
-  ["ɪə", "iə"],
   ["ː", ""],
 ]
 
@@ -187,7 +186,12 @@ const OTHER: readonly Rule[] = [
 
 function english(said: string, british: boolean): string {
   // kokoro-js's correction of how Americans say "ninety".
-  const spoken = british ? said : said.replace(/(nˈa\^ɪn)ti(?!ː)/g, "$1di")
+  const spoken = british
+    ? said
+    : said
+        .replace(/(nˈa\^ɪn)ti(?!ː)/g, "$1di")
+        // Not the end of a diphthong, as in "Himalayas".
+        .replace(/(?<!\^)ɪə/g, "iə")
   return (
     apply(apply(spoken, british ? BRITISH : AMERICAN), ENGLISH)
       .replace(/e/g, "A")
@@ -365,14 +369,21 @@ async function sounds(
     : opened
 }
 
+// The models were taught with sentences that end in a mark. Without one, as
+// after a title or a cell of a table, they swallow the end of the last word:
+// "Crito" is heard as "cree".
+const CLOSED = /[;:,.!?…—)"”]$/
+
 /**
  * The phonemes of a piece of text in a language, with its punctuation kept
- * for the model to pause at.
+ * for the model to pause at, and a mark at the end where the text has none: a
+ * full stop, or a comma when its sentence goes on in the next piece.
  */
 export async function phonemize(
   text: string,
   language: Language,
-  british = false
+  british = false,
+  runsOn = false
 ): Promise<string> {
   const written = withoutDot(straightened(text))
   const clean = normalize(
@@ -397,9 +408,10 @@ export async function phonemize(
     from = mark.index + mark[0].length
   }
   await speak(clean.length)
-  return parts
+  const said = parts
     .join("")
     .replace(/\s+/g, " ")
     .replace(/ ([;:,.!?…])/g, "$1")
     .trim()
+  return said === "" || CLOSED.test(said) ? said : said + (runsOn ? "," : ".")
 }

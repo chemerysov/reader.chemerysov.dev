@@ -538,7 +538,9 @@ public final class SpeechPlayer {
             // Placed in the whole, as everything said of the reading is.
             let base = reading.parts[part].base
             let pieces = chunks.map {
-                Piece(chunk: Chunk(text: $0.text, start: $0.start + base, language: $0.language), part: part)
+                var chunk = $0
+                chunk.start += base
+                return Piece(chunk: chunk, part: part)
             }
             if part > 0 {
                 reading.asking = false
@@ -646,7 +648,15 @@ public final class SpeechPlayer {
         }
         generating = index
         let chunk = chunks[index].chunk
-        speaker?.generate(requestId: session, index: index, text: chunk.text, language: chunk.language)
+        speaker?.generate(
+            requestId: session, index: index, text: chunk.text, language: chunk.language,
+            runsOn: chunk.runsOn || endsPart(index))
+    }
+
+    /// Whether another part follows a chunk, as the next page of a document.
+    private func endsPart(_ index: Int) -> Bool {
+        index + 1 < chunks.count
+            ? chunks[index + 1].part != chunks[index].part : reading?.open == true
     }
 
     /// Asks for the part after the last, once every chunk known is generated

@@ -44,7 +44,7 @@ public protocol Speaker: AnyObject, Sendable {
     /// cut into chunks for the voice already speaking.
     func read(
         requestId: Int, part: Int, text: String, counted: Int, from: Int, to: Int, preferences: Preferences)
-    func generate(requestId: Int, index: Int, text: String, language: Language)
+    func generate(requestId: Int, index: Int, text: String, language: Language, runsOn: Bool)
     /// Lets go of what it holds; nothing is heard from it afterwards.
     func end()
 }
@@ -150,7 +150,7 @@ public final class SpeechWorker: Speaker, @unchecked Sendable {
                 ? try Supertonic(loaded: loaded)
                 : try StyleTts(setup: setup, loaded: loaded, phonemizer: phonemizer)
             // The first run prepares the model, and shows that it works.
-            _ = try engine.speak("Ready.", language: .english)
+            _ = try engine.speak("Ready.", language: .english, runsOn: false)
             return Box(engine)
         }.value
     }
@@ -249,12 +249,14 @@ public final class SpeechWorker: Speaker, @unchecked Sendable {
         }
     }
 
-    public func generate(requestId: Int, index: Int, text: String, language: Language) {
+    public func generate(requestId: Int, index: Int, text: String, language: Language, runsOn: Bool) {
         enqueue { [self] in
             guard let reading, reading.requestId == requestId else { return }
             let engine = Box(reading.engine)
             do {
-                let spoken = try await onModels { try engine.value.speak(text, language: language) }
+                let spoken = try await onModels {
+                    try engine.value.speak(text, language: language, runsOn: runsOn)
+                }
                 post(
                     .audio(
                         requestId: requestId, index: index, samples: spoken.samples,

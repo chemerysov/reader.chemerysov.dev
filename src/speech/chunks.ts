@@ -8,7 +8,13 @@ import type { Language } from "./languages"
 import { NO_SKIPS, silenced, type Skips } from "./skips"
 
 /** A piece of the text, where it starts in it, and the language it is in. */
-export type Chunk = { text: string; start: number; language: Language }
+export type Chunk = {
+  text: string
+  start: number
+  language: Language
+  /** Whether its sentence goes on in the next piece. */
+  runsOn: boolean
+}
 
 // The models take a few hundred sounds at once, and speak best well under
 // that. A sound is about a letter, except in scripts where a character is a
@@ -92,13 +98,20 @@ export function chunksOf(
   const said = silenced(text, skips)
   return (
     sentencesOf(text, from, to)
-      .flatMap((sentence) => splitLong(text, sentence))
-      .map(({ start, end }) => {
+      .flatMap((sentence) =>
+        splitLong(text, sentence).map(({ start, end }, i, parts) => ({
+          start,
+          end,
+          runsOn: i < parts.length - 1,
+        }))
+      )
+      .map(({ start, end, runsOn }) => {
         const piece = said.slice(start, end)
         return {
           text: piece,
           start,
           language: languageOfSentence(piece, language),
+          runsOn,
         }
       })
       // A piece with nothing to say, such as a line of dashes, is left out.

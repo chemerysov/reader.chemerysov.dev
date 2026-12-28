@@ -5,11 +5,14 @@ public struct Chunk: Equatable, Sendable {
     public var text: String
     public var start: Int
     public var language: Language
+    /// Whether its sentence goes on in the next piece.
+    public var runsOn: Bool
 
-    public init(text: String, start: Int, language: Language) {
+    public init(text: String, start: Int, language: Language, runsOn: Bool = false) {
         self.text = text
         self.start = start
         self.language = language
+        self.runsOn = runsOn
     }
 }
 
@@ -85,12 +88,15 @@ public enum Chunks {
     ) -> [Chunk] {
         let said = skips.silenced(text)
         return Segments.sentences(of: text, from: from, to: to)
-            .flatMap { splitLong(text, $0) }
-            .map { span in
+            .flatMap { sentence in
+                let parts = splitLong(text, sentence)
+                return parts.enumerated().map { ($1, $0 < parts.count - 1) }
+            }
+            .map { span, runsOn in
                 let piece = said.slice(span.start, span.end)
                 return Chunk(
                     text: piece, start: span.start,
-                    language: Detect.language(ofSentence: piece, in: language))
+                    language: Detect.language(ofSentence: piece, in: language), runsOn: runsOn)
             }
             // A piece with nothing to say, such as a line of dashes, is left
             // out.

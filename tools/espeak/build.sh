@@ -56,9 +56,10 @@ mkdir -p "$PUBLIC"
 cp "$DATA"/phondata "$DATA"/phonindex "$DATA"/phontab "$DATA"/intonations "$PUBLIC/"
 cp "$DATA"/*_dict "$PUBLIC/"
 # The English dictionary is compiled anew, with the words of its phrases set
-# apart.
+# apart and the names it lacks.
 cp -R "$DATA" "$WORK/espeak-ng-data"
 node "$ROOT/tools/espeak/apart.mjs" "$SRC/dictsource/en_list"
+node "$ROOT/tools/espeak/names.mjs" "$SRC/dictsource/en_extra"
 (cd "$SRC/dictsource" && espeak-ng --path="$WORK" --compile=en)
 cp "$WORK/espeak-ng-data/en_dict" "$PUBLIC/"
 # The language definitions are many small text files; one file holds them all.

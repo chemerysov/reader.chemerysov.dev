@@ -51,15 +51,15 @@ describe("chunksOf", () => {
   it("gives each sentence its place and its language", () => {
     const text = "One. Two, again.\n\nПривіт, світе."
     expect(chunksOf(text, "en")).toEqual([
-      { text: "One.", start: 0, language: "en" },
-      { text: "Two, again.", start: 5, language: "en" },
-      { text: "Привіт, світе.", start: 18, language: "uk" },
+      { text: "One.", start: 0, language: "en", runsOn: false },
+      { text: "Two, again.", start: 5, language: "en", runsOn: false },
+      { text: "Привіт, світе.", start: 18, language: "uk", runsOn: false },
     ])
   })
 
   it("reads only the stretch asked for", () => {
     expect(chunksOf("One. Two. Three.", "en", 5, 9)).toEqual([
-      { text: "Two.", start: 5, language: "en" },
+      { text: "Two.", start: 5, language: "en", runsOn: false },
     ])
   })
 
@@ -71,7 +71,10 @@ describe("chunksOf", () => {
 
   it("cuts a long sentence, and a dense script sooner", () => {
     const long = `${"word ".repeat(100).trim()}.`
-    expect(chunksOf(long, "en").length).toBeGreaterThan(1)
+    expect(chunksOf(long, "en").map((chunk) => chunk.runsOn)).toEqual([
+      true,
+      false,
+    ])
     const dense = "字".repeat(150)
     expect(
       chunksOf(dense, "zh").every((chunk) => chunk.text.length <= 60)
