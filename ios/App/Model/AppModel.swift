@@ -99,6 +99,9 @@ final class AppModel {
     /// Asks the screen that shows the text to bring the reading in sight.
     private(set) var showReading = 0
 
+    /// Where the controls over the text are on the screen, with the room
+    /// around them where a tap is meant for them.
+    @ObservationIgnored var controls: [String: CGRect] = [:]
     @ObservationIgnored private var puts = 0
     @ObservationIgnored private var keeping: Task<Void, Never>?
     @ObservationIgnored private var keepTimer: Task<Void, Never>?
@@ -886,6 +889,11 @@ final class AppModel {
         } else {
             settings.textSize = Steps.textSizes.next(settings.textSize, direction)
         }
+    }
+
+    /// Whether a tap there is meant for a control, not for the text.
+    func isControl(_ point: CGPoint) -> Bool {
+        controls.values.contains { $0.contains(point) }
     }
 
     func setSpeed(_ speed: Double) {

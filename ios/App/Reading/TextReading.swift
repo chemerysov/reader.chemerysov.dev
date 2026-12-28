@@ -634,6 +634,10 @@ struct ReadingTextView: UIViewRepresentable {
 
         // MARK: A tap reads from its sentence
 
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            !model.isControl(touch.location(in: nil))
+        }
+
         func gestureRecognizer(
             _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool { true }

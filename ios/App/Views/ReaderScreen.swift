@@ -38,7 +38,7 @@ struct ReaderScreen: View {
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
-            if model.reading, settings.speedButtons { SpeedButtons() }
+            if model.reading, settings.floatingButtons { FloatingButtons() }
             PlayerBar()
                 .onGeometryChange(for: Double.self) { $0.size.height } action: { barHeight = $0 }
         }

@@ -94,6 +94,27 @@ const SCROLL_KEYS = new Set([
   "End",
 ])
 
+/**
+ * Whether a finger that missed a button of the bar came down there: beside
+ * what floats over the text, or anywhere below it. To the sides the bar's own
+ * share reaches both edges of a phone, where it leaves too little of a line in
+ * sight to be meant.
+ */
+function isBesideBar(bar: HTMLElement | null, x: number, y: number): boolean {
+  return Array.from(bar?.children ?? []).some((part) => {
+    const box = part.getBoundingClientRect()
+    const isBar = part === bar?.lastElementChild
+    const aside = isBar ? 60 : 12
+    return (
+      box.width > 0 &&
+      x > box.left - aside &&
+      x < box.right + aside &&
+      y > box.top - 12 &&
+      (isBar || y < box.bottom + 12)
+    )
+  })
+}
+
 /** What scrolls a text: its view, or the page it is part of. */
 const scrollerOf = (view: HTMLElement, onPage: OnPage | undefined) =>
   onPage === undefined
@@ -565,6 +586,8 @@ export function ReadingLayer({
         event.detail > 1 ||
         window.getSelection()?.isCollapsed === false ||
         hadSelection.current ||
+        (touched.current &&
+          isBesideBar(bar.current, event.clientX, event.clientY)) ||
         (event.target instanceof Element &&
           event.target.closest(PRESSED) !== null)
       ) {
@@ -599,7 +622,7 @@ export function ReadingLayer({
         CSS.highlights.delete("reader-hover")
       }
     }
-  }, [shown, ref])
+  }, [shown, ref, bar])
 
   // A selection in the view offers to read it, by a button above it.
   useEffect(() => {

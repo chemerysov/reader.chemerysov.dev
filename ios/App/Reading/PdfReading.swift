@@ -340,7 +340,7 @@ struct PdfReadingView: UIViewRepresentable {
 
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             before = Double(scroll?.contentOffset.y ?? 0)
-            return true
+            return !model.isControl(touch.location(in: nil))
         }
 
         /// The link of a page at a point of it, or a little beside it, since

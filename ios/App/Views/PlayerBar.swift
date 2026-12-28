@@ -20,6 +20,7 @@ struct PlayerBar: View {
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .background(.regularMaterial, in: Capsule())
+            .keepsTaps(title)
     }
 
     var body: some View {
@@ -95,6 +96,7 @@ struct PlayerBar: View {
                 }
             }
             .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+            .keepsTaps("bar", downwards: true)
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
@@ -104,10 +106,14 @@ struct PlayerBar: View {
     private func button(_ label: String, _ image: String, disabled: Bool, _ action: @escaping () -> Void)
         -> some View
     {
-        Button(label, systemImage: image, action: action)
-            .labelStyle(.iconOnly)
-            .frame(width: 44, height: 44)
-            .disabled(disabled)
+        // The whole square takes the tap, not only the picture in it.
+        Button(action: action) {
+            Image(systemName: image)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(disabled)
+        .accessibilityLabel(label)
     }
 
     private func primary(_ state: PlayerState, _ reading: Bool) -> String {
@@ -194,6 +200,7 @@ struct SpeedMenu: View {
         } label: {
             Text(speed).font(.subheadline.weight(.medium)).monospacedDigit()
                 .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Speed, \(speed)")
         .accessibilityIdentifier("speed")
@@ -201,12 +208,13 @@ struct SpeedMenu: View {
     }
 }
 
-/// Faster and slower, a step at a time, over a text being read. The two are
-/// moved together by dragging either, and stay where they were left.
-struct SpeedButtons: View {
+/// Faster and slower, and a sentence forward and back, a step at a time, over
+/// a text being read. They are moved together by dragging any of them, and
+/// stay where they were left.
+struct FloatingButtons: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
-    @State private var size = CGSize(width: 48, height: 124)
+    @State private var size = CGSize(width: 48, height: 220)
     @GestureState private var moved = CGSize.zero
 
     var body: some View {
@@ -214,14 +222,16 @@ struct SpeedButtons: View {
             let room = CGSize(
                 width: max(1, area.size.width - size.width), height: max(1, area.size.height - size.height))
             let place = place(moved, in: room)
-            pair
+            // Side by side where the screen is too low for a column.
+            buttons(column: area.size.height >= 220)
+                .keepsTaps("buttons")
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
                 .offset(x: place.x * room.width, y: place.y * room.height)
                 .highPriorityGesture(
                     // Measured on the screen, since what is dragged moves.
                     DragGesture(minimumDistance: 6, coordinateSpace: .global)
                         .updating($moved) { drag, moved, _ in moved = drag.translation }
-                        .onEnded { settings.speedPlace = self.place($0.translation, in: room) })
+                        .onEnded { settings.buttonsPlace = self.place($0.translation, in: room) })
         }
         .padding(.horizontal, 10)
         .padding(.top, 10)
@@ -229,17 +239,35 @@ struct SpeedButtons: View {
         .padding(.bottom, 150)
     }
 
-    private var pair: some View {
+    private func buttons(column: Bool) -> some View {
         let speed = model.player.state.speed
-        return VStack(spacing: 0) {
-            step("Faster", "plus", 1)
-            Text(Speeds.format(speed))
-                .font(.footnote.weight(.medium)).monospacedDigit()
-                .frame(width: 48, height: 20)
-                .accessibilityLabel("Speed, \(Speeds.format(speed))")
-            step("Slower", "minus", -1)
+        let forward = button("Next sentence", "forward.end.fill") { model.player.step(1) }
+        let back = button("Previous sentence", "backward.end.fill") { model.player.step(-1) }
+        let shown = Text(Speeds.format(speed))
+            .font(.footnote.weight(.medium)).monospacedDigit()
+            .frame(width: 48, height: 20)
+            .accessibilityLabel("Speed, \(Speeds.format(speed))")
+        return Group {
+            if column {
+                VStack(spacing: 0) {
+                    forward
+                    step("Faster", "plus", 1)
+                    shown
+                    step("Slower", "minus", -1)
+                    back
+                }
+                .padding(.vertical, 4)
+            } else {
+                HStack(spacing: 0) {
+                    back
+                    step("Slower", "minus", -1)
+                    shown
+                    step("Faster", "plus", 1)
+                    forward
+                }
+                .padding(.horizontal, 4)
+            }
         }
-        .padding(.vertical, 4)
         .background(.regularMaterial, in: Capsule())
         .contentShape(Capsule())
         .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
@@ -249,19 +277,21 @@ struct SpeedButtons: View {
     private func step(_ label: String, _ image: String, _ direction: Int) -> some View {
         let speed = model.player.state.speed
         let next = Speeds.next(speed, direction)
-        return Button {
-            model.setSpeed(next)
-        } label: {
+        return button(label, image) { model.setSpeed(next) }
+            .disabled(next == speed)
+    }
+
+    private func button(_ label: String, _ image: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Image(systemName: image).font(.body.weight(.semibold))
                 .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
-        .disabled(next == speed)
         .accessibilityLabel(label)
     }
 
     private func place(_ moved: CGSize, in room: CGSize) -> SIMD2<Double> {
-        let at = settings.speedPlace + SIMD2(moved.width / room.width, moved.height / room.height)
+        let at = settings.buttonsPlace + SIMD2(moved.width / room.width, moved.height / room.height)
         return at.clamped(lowerBound: SIMD2(0, 0), upperBound: SIMD2(1, 1))
     }
 }
@@ -358,8 +388,15 @@ struct LanguageHint: View {
                     Text("\(voice.name) was not made for \(language.name)")
                         .font(.footnote).foregroundStyle(Color.quiet)
                     Spacer(minLength: 4)
-                    Button("Dismiss", systemImage: "xmark") { model.dismissed = language }
-                        .labelStyle(.iconOnly).font(.footnote)
+                    Button {
+                        model.dismissed = language
+                    } label: {
+                        Image(systemName: "xmark").font(.footnote)
+                            .frame(width: 44, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Dismiss")
+                    .padding(.trailing, -14)
                 }
                 if let better, let offered {
                     HStack {
@@ -375,7 +412,34 @@ struct LanguageHint: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .keepsTaps("hint")
             .accessibilityIdentifier("language-hint")
         }
+    }
+}
+
+extension View {
+    /// Keeps a tap that lands just beside a control over the text, or also
+    /// anywhere below it, from reading from the text there.
+    func keepsTaps(_ name: String, downwards: Bool = false) -> some View {
+        modifier(KeepsTaps(name: name, downwards: downwards))
+    }
+}
+
+private struct KeepsTaps: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let name: String
+    let downwards: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                // To both edges of a phone held upright, where the bar leaves
+                // too little of a line in sight to be meant.
+                var kept = frame.insetBy(dx: downwards ? -60 : -12, dy: -12)
+                if downwards { kept.size.height += 100 }
+                model.controls[name] = kept
+            }
+            .onDisappear { model.controls[name] = nil }
     }
 }

@@ -102,7 +102,11 @@ export function keepAudio() {
  * A browser, silent, new each time as on a first visit, with the reader's
  * settings given.
  */
-export async function open({ device = "auto", settings = {} } = {}) {
+export async function open({
+  device = "auto",
+  settings = {},
+  options = {},
+} = {}) {
   const engine = process.env.ENGINE ?? "chromium"
   const context = await { chromium, firefox, webkit }[
     engine
@@ -118,6 +122,7 @@ export async function open({ device = "auto", settings = {} } = {}) {
       ],
     }),
     viewport: { width: 1280, height: 800 },
+    ...options,
   })
   await context.addInitScript(muteWebAudio)
   await context.addInitScript(keepAudio)
