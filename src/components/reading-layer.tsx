@@ -171,7 +171,7 @@ function bringAcross(within: HTMLElement | null, target: Range) {
     if (element.scrollWidth <= element.clientWidth + 1) {
       continue
     }
-    const { overflowX, scrollSnapType } = getComputedStyle(element)
+    const { direction, overflowX, scrollSnapType } = getComputedStyle(element)
     const scrolls =
       element === root
         ? ![overflowX, getComputedStyle(document.body).overflowX].some((each) =>
@@ -200,8 +200,11 @@ function bringAcross(within: HTMLElement | null, target: Range) {
       held !== undefined && held.clientWidth <= width + 1
         ? held.getBoundingClientRect().left - start
         : read.left - start - width * 0.1
-    element.scrollBy({
-      left: by,
+    // Safari goes past either end where it is asked to, and stays there.
+    const room = element.scrollWidth - width
+    const [least, most] = direction === "rtl" ? [-room, 0] : [0, room]
+    element.scrollTo({
+      left: Math.min(Math.max(element.scrollLeft + by, least), most),
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"
         : "smooth",
