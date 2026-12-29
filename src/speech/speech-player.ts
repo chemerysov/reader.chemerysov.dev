@@ -108,6 +108,9 @@ const KEPT_BEHIND = 3
 // Audio that starts now is started a moment later, so that its first sound is
 // never cut off, as a slow device could do to audio meant to start at once.
 const START_LEAD = 0.05
+// Kept running after the last words, beside the time the browser says audio
+// takes to get out, which some do not say and headphones can exceed.
+const LAST_WORDS = 0.5
 
 type Generated = {
   samples: Float32Array<ArrayBuffer>
@@ -670,15 +673,7 @@ export class SpeechPlayer {
     if (context === null || (status !== "playing" && status !== "paused")) {
       return null
     }
-    // The audio clock runs ahead of the speaker by the time audio takes to
-    // get out, which can be a fifth of a second with wireless headphones. A
-    // browser reports none for a moment after a pause; the last it gave
-    // stands until it gives another.
-    if (context.outputLatency > 0) {
-      this.#latency = context.outputLatency
-    }
-    const heard =
-      context.currentTime - this.#latency - (context.baseLatency || 0)
+    const heard = context.currentTime - this.#late(context)
     const playing = [this.#ended, ...this.#scheduled].find(
       (scheduled) =>
         scheduled !== null && heard < scheduled.at + scheduled.length
@@ -698,6 +693,19 @@ export class SpeechPlayer {
     const words = this.#words.get(playing.index) ?? []
     const word = words.findLast((each) => each.from <= time) ?? null
     return { chunk, word }
+  }
+
+  /**
+   * How far the audio clock runs ahead of the speaker: the time audio takes to
+   * get out, which can be a fifth of a second with wireless headphones. A
+   * browser reports none for a moment after a pause; the last it gave stands
+   * until it gives another.
+   */
+  #late(context: AudioContext): number {
+    if (context.outputLatency > 0) {
+      this.#latency = context.outputLatency
+    }
+    return this.#latency + (context.baseLatency || 0)
   }
 
   #reset() {
@@ -946,7 +954,7 @@ export class SpeechPlayer {
           reading.open = false
           reading.asking = false
           if (this.#played >= this.#chunks.length) {
-            this.#finish()
+            this.#windDown()
           }
           return
         }
@@ -972,6 +980,26 @@ export class SpeechPlayer {
         }
       }
     )
+  }
+
+  /**
+   * Ends the reading once its last words are heard. Audio let go of at the end
+   * of its clock would lose them, still on their way out. The wait is silence
+   * on that clock, so that a pause holds it and a step drops it.
+   */
+  #windDown() {
+    const context = this.#context
+    if (context === null) {
+      return
+    }
+    const silence = context.createConstantSource()
+    silence.offset.value = 0
+    silence.connect(context.destination)
+    silence.start()
+    silence.stop(context.currentTime + this.#late(context) + LAST_WORDS)
+    silence.addEventListener("ended", () => this.#finish(), {
+      signal: this.#playback.signal,
+    })
   }
 
   /** The reading ran to its end. */
@@ -1096,6 +1124,10 @@ export class SpeechPlayer {
   }
 
   #chunkEnded(index: number) {
+    if (index + 1 >= this.#chunks.length && this.#reading?.open !== true) {
+      this.#windDown()
+      return
+    }
     this.#played = index + 1
     // Audio far behind is not needed again.
     for (const kept of this.#audio.keys()) {
@@ -1105,10 +1137,6 @@ export class SpeechPlayer {
       }
     }
     if (this.#played >= this.#chunks.length) {
-      if (this.#reading?.open !== true) {
-        this.#finish()
-        return
-      }
       // The next part is on its way, or is asked for now.
       this.#update({ chunkIndex: this.#played, buffering: true })
       this.#fill()

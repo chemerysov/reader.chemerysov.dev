@@ -139,6 +139,9 @@ public final class SpeechPlayer {
     // Audio that starts now is started a moment later, so that its first
     // sound is never cut off.
     private static let startLead = 0.05
+    // Kept running after the last words, beside the time the device says
+    // audio takes to get out, which headphones can exceed.
+    private static let lastWords = 0.5
 
     private struct Generated {
         let samples: [Float]
@@ -213,6 +216,8 @@ public final class SpeechPlayer {
     @ObservationIgnored private var remaining = Remaining()
     @ObservationIgnored private var sources = 0
     @ObservationIgnored private var watch: Task<Void, Never>?
+    /// When the reading is over, on the audio clock, once its last audio ended.
+    @ObservationIgnored private var ending: Double?
 
     public init(
         preferences: Preferences, speed: Double, output: AudioOutput, startSpeaker: @escaping StartSpeaker
@@ -524,6 +529,7 @@ public final class SpeechPlayer {
     private func unschedule() {
         watch?.cancel()
         watch = nil
+        ending = nil
         output.stopAll()
         scheduled = []
         nextStartTime = 0
@@ -678,7 +684,7 @@ public final class SpeechPlayer {
                     reading.open = false
                     reading.asking = false
                     self.reading = reading
-                    if played >= chunks.count { finish() }
+                    if played >= chunks.count { windDown() }
                     return
                 }
                 reading.parts.append(part)
@@ -693,6 +699,14 @@ public final class SpeechPlayer {
                 state.error = error.localizedDescription
             }
         }
+    }
+
+    /// Ends the reading once its last words are heard. Audio let go of at the
+    /// end of its clock would lose them, still on their way out. The wait is
+    /// on that clock, so that a pause holds it and a step drops it.
+    private func windDown() {
+        ending = output.currentTime + output.latency + Self.lastWords
+        watchEnds()
     }
 
     /// The reading ran to its end.
@@ -784,6 +798,10 @@ public final class SpeechPlayer {
                     if Task.isCancelled { return }
                 }
                 if scheduled.isEmpty {
+                    if let ending {
+                        if output.currentTime < ending { continue }
+                        finish()
+                    }
                     watch = nil
                     return
                 }
@@ -792,6 +810,10 @@ public final class SpeechPlayer {
     }
 
     private func chunkEnded(_ index: Int) {
+        if index + 1 >= chunks.count, reading?.open != true {
+            windDown()
+            return
+        }
         played = index + 1
         // Audio far behind is not needed again.
         for kept in audio.keys where kept < played - Self.keptBehind {
@@ -799,10 +821,6 @@ public final class SpeechPlayer {
             words[kept] = nil
         }
         if played >= chunks.count {
-            if reading?.open != true {
-                finish()
-                return
-            }
             // The next part is on its way, or is asked for now.
             state.chunkIndex = played
             state.buffering = true

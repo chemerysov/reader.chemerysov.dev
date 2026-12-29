@@ -35,7 +35,7 @@ final class FakeOutput: AudioOutput {
     }
 
     private(set) var currentTime = 0.0
-    let latency = 0.0
+    var latency = 0.0
     private(set) var running = false
     private(set) var pieces: [Piece] = []
     private(set) var suspensions = 0
@@ -162,9 +162,11 @@ private func loudness(_ samples: [Float]) -> Double {
     }
 
     /// A long text is read to its end with no silence but the pauses Reader
-    /// sets, the clock run several times faster than a listener's.
+    /// sets, the clock run several times faster than a listener's, and its
+    /// last words are heard though they come out late.
     @MainActor @Test func readsWithoutGaps() async throws {
         let output = FakeOutput()
+        output.latency = 0.3
         let player = SpeechPlayer(
             preferences: Preferences(choice: VoiceChoice(voice: VoiceRef(model: .kittenNano, voice: "eleanor"))),
             speed: 2, output: output
@@ -188,6 +190,9 @@ private func loudness(_ samples: [Float]) -> Double {
             if player.state.status == .error || Date.now.timeIntervalSince(started) > 600 { break }
         }
         #expect(player.state.finished)
+        let last = try #require(output.pieces.last)
+        let rest = output.currentTime - last.at - last.length
+        #expect(rest >= output.latency && rest < output.latency + 1)
         let chunks = Chunks.chunks(of: document.spoken, language: .english)
         #expect(output.pieces.count == chunks.count)
         // Every sentence was heard, in order.
