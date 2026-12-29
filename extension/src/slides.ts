@@ -444,6 +444,10 @@ export class Turning implements Slides {
     this.#now = null
   }
 
+  isMoving(): boolean {
+    return this.#now?.over === false
+  }
+
   isTurnedBy(event: Event): boolean {
     const path = event.composedPath()
     const decks = new Set(

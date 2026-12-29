@@ -1,0 +1,18 @@
+article {
+  max-width: 40rem;
+  margin: 0 auto;
+  font: 1.25rem/1.8 serif;
+}
+
+.map {
+  height: 20rem;
+}
+
+.end {
+  height: 60rem;
+}
+
+/* Clear of the top, where a reading that begins there scrolls nothing. */
+[id^="note-"] {
+  scroll-margin-top: 8rem;
+}

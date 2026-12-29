@@ -218,11 +218,15 @@ async function used() {
 
   // The keys of the app, right after a button was pressed too.
   await button("Next sentence").click()
+  // The voice may have been past the first sentence, but has just begun this.
+  const [, now] = /Sentence (\d+)/.exec(
+    await page.getByText(/Sentence \d+ of/).textContent()
+  )
   await page.keyboard.press("ArrowRight")
   await page.keyboard.press("ArrowRight")
-  await the.at(4)
+  await the.at(Number(now) + 2)
   await page.keyboard.press("ArrowLeft")
-  await the.at(3)
+  await the.at(Number(now) + 1)
   check(true, "the arrows step from sentence to sentence")
   await page.mouse.click(640, 90)
   await page.keyboard.press("Space")

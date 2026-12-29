@@ -9,6 +9,8 @@ const LONGEST = 280
 export class Glide {
   #frame = 0
   #to: number | null = null
+  /** Where it has just put the text. */
+  #put: number | null = null
 
   /** Sends `scroller` to `to`, in a window `height` high. */
   go(scroller: HTMLElement, to: number, height: number) {
@@ -17,7 +19,10 @@ export class Glide {
       return
     }
     this.stop()
-    const set = (top: number) => scroller.scrollTo({ top, behavior: "instant" })
+    const set = (top: number) => {
+      scroller.scrollTo({ top, behavior: "instant" })
+      this.#put = scroller.scrollTop
+    }
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
       set(to)
       return
@@ -44,6 +49,16 @@ export class Glide {
       }
     }
     this.#frame = requestAnimationFrame(step)
+  }
+
+  /**
+   * Whether it was this that scrolled the text to `top`, asked once for each
+   * scroll: the text may come back to the same place by other means.
+   */
+  hasPut(top: number): boolean {
+    const put = this.#put
+    this.#put = null
+    return put !== null && Math.abs(put - top) < 1
   }
 
   /** Leaves the text where it is, as when the reader scrolls it. */

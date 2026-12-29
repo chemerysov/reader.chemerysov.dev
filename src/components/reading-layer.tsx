@@ -33,6 +33,8 @@ export type Slides = {
   show: (target: Range) => boolean
   /** Leaves the slides to the reader. */
   stop: () => void
+  /** Whether the page is being moved to what is read. */
+  isMoving: () => boolean
   /** Whether a press was on what turns the slides. */
   isTurnedBy: (event: Event) => boolean
 }
@@ -128,6 +130,10 @@ function isBesideBar(bar: HTMLElement | null, x: number, y: number): boolean {
     )
   })
 }
+
+// How long after a press the page may start to move because of it, in
+// milliseconds.
+const ANSWERS = 1000
 
 /** What scrolls a text: its view, or the page it is part of. */
 const scrollerOf = (view: HTMLElement, onPage: OnPage | undefined) =>
@@ -412,6 +418,9 @@ export function ReadingLayer({
   // Scrolled by hand since the reading was last followed: known here at
   // once, before what holds this layer has heard of it.
   const strayed = useRef(false)
+  // The last press on the page or step through its history, which may move the
+  // page, and where what is read was on the screen then.
+  const asked = useRef<{ when: number; read: Range | null; top: number }>(null)
   useImperativeHandle(
     handle,
     () => ({
@@ -461,21 +470,21 @@ export function ReadingLayer({
     const scroller = scrollerOf(view, onPage)
     // Scrolling by hand stops the text following the reading, until Follow
     // reading or the next reading; scrolling done here does not.
+    const stray = () => {
+      strayed.current = true
+      glide.stop()
+      onPage?.slides?.stop()
+      scrolledAway()
+    }
+    // The extension turns a page's slides with events of its own, and what the
+    // bar holds scrolls by itself.
+    const isOnPage = (event: Event) =>
+      event.isTrusted &&
+      !(bar.current !== null && event.composedPath().includes(bar.current))
     const away = (event: Event) => {
-      // The extension turns a page's slides with events of its own.
-      if (!event.isTrusted) {
-        return
-      }
-      // A menu open over the page scrolls by itself, and so does what the bar
-      // holds.
-      if (
-        !inPopup(event.target) &&
-        !(bar.current !== null && event.composedPath().includes(bar.current))
-      ) {
-        strayed.current = true
-        glide.stop()
-        onPage?.slides?.stop()
-        scrolledAway()
+      // So does a menu open over the page.
+      if (isOnPage(event) && !inPopup(event.target)) {
+        stray()
       }
     }
     const awayByKey = (event: Event) => {
@@ -497,6 +506,36 @@ export function ReadingLayer({
         away(event)
       }
     }
+    // A page moved by its own links and buttons, or by Back and Forward, is
+    // left there too.
+    const ask = (event: Event) => {
+      if (isOnPage(event)) {
+        // The page may have moved already when its history is stepped through.
+        const read = event.type === "popstate" ? null : latest.current
+        const top = read?.getBoundingClientRect().top ?? 0
+        asked.current = { when: performance.now(), read, top }
+      }
+    }
+    let scrolled = scroller.scrollTop
+    const answer = () => {
+      const { scrollTop } = scroller
+      if (Math.abs(scrollTop - scrolled) < 1) {
+        return
+      }
+      scrolled = scrollTop
+      const own = glide.hasPut(scrollTop)
+      const { when, read, top } = asked.current ?? { when: -ANSWERS }
+      if (
+        !own &&
+        performance.now() - when < ANSWERS &&
+        onPage?.slides?.isMoving() !== true &&
+        // Something opened above what is read scrolls the page to hold it.
+        (read == null ||
+          Math.abs(read.getBoundingClientRect().top - (top ?? 0)) >= 1)
+      ) {
+        stray()
+      }
+    }
     const heardBy = scroller === view ? view : window
     const listening = new AbortController()
     const passive = { passive: true, signal: listening.signal }
@@ -509,6 +548,14 @@ export function ReadingLayer({
       ...passive,
       capture: true,
     })
+
+    if (onPage !== undefined) {
+      const first = { capture: true, ...passive }
+      window.addEventListener("click", ask, first)
+      window.addEventListener("keydown", ask, first)
+      window.addEventListener("popstate", ask, first)
+      window.addEventListener("scroll", answer, first)
+    }
 
     let shownKey = ""
     let frame = 0
@@ -548,6 +595,10 @@ export function ReadingLayer({
         if (followed !== null && !followed.collapsed) {
           if (current !== null && isLit().word) {
             word.add(current)
+          }
+          // The page may have moved a moment ago, with no word of it yet.
+          if (asked.current !== null) {
+            answer()
           }
           latest.current = followed
           if (isFollowing()) {
@@ -690,6 +741,7 @@ export function ReadingLayer({
         event.clientY
       )
       if (sentence !== null) {
+        asked.current = null
         readFrom(sentence.start)
       }
     }
