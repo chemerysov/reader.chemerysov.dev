@@ -516,15 +516,32 @@ struct ReadingTextView: UIViewRepresentable {
                 let baseline =
                     manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
                     + manager.location(forGlyphAt: glyph).y
-                let font =
-                    view.textStorage.attribute(
-                        .font, at: manager.characterIndexForGlyph(at: glyph), effectiveRange: nil) as? UIFont
+                let looks = view.textStorage.attributes(
+                    at: manager.characterIndexForGlyph(at: glyph), effectiveRange: nil)
+                let font = looks[.font] as? UIFont
                 let tails = baseline - (font?.descender ?? 0) - whole.minY
                 rect.size.height = min(whole.height, max(1, whole.height - spacing, tails))
+                // From where the lines of a list or a quotation are set in to.
+                let indent = (looks[.paragraphStyle] as? NSParagraphStyle)?.headIndent ?? 0
+                let margin = min(whole.width, max(0, indent - whole.minX))
+                rect.origin.x += margin
+                rect.size.width -= margin
                 rects.append(
                     rect.offsetBy(dx: view.textContainerInset.left, dy: view.textContainerInset.top))
             }
             return rects
+        }
+
+        /// The lines of a sentence as one stretch: each reaches down to the
+        /// line under it, over the white between them, but not over the wider
+        /// gap between two paragraphs.
+        private func joined(_ lines: [CGRect]) -> [CGRect] {
+            lines.map { line in
+                let gaps = lines.map { $0.minY - line.maxY }.filter { $0 > 0 && $0 <= spacing + 1 }
+                var reaching = line
+                reaching.size.height += gaps.min() ?? 0
+                return reaching
+            }
         }
 
         func start() {
@@ -588,8 +605,8 @@ struct ReadingTextView: UIViewRepresentable {
             word.hide()
             if let next {
                 if settings.highlightSentence {
-                    highlights.sentence = shown.shown(next.sentence.start, next.sentence.end)
-                        .flatMap { rects(of: $0, in: view) }
+                    highlights.sentence = joined(
+                        shown.shown(next.sentence.start, next.sentence.end).flatMap { rects(of: $0, in: view) })
                 }
                 if settings.highlightWord, let heard = next.word {
                     let ranges = shown.shown(heard.start, heard.end)
@@ -818,8 +835,24 @@ final class Highlights: UIView {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         context.translateBy(x: -frame.minX, y: -frame.minY)
         context.setFillColor(UIColor(Color.sentence).resolvedColor(with: traitCollection).cgColor)
-        for line in sentence {
-            context.addPath(UIBezierPath(roundedRect: line.insetBy(dx: -2, dy: 0), cornerRadius: 3).cgPath)
+        // Rounded only at the corners of the whole stretch, not where one
+        // line meets another.
+        let boxes = sentence.map { $0.insetBy(dx: -2, dy: 0) }
+        for (index, box) in boxes.enumerated() {
+            func isOuter(_ x: CGFloat, _ y: CGFloat) -> Bool {
+                !boxes.enumerated().contains { other, each in
+                    other != index && each.insetBy(dx: -0.5, dy: -0.5).contains(CGPoint(x: x, y: y))
+                }
+            }
+            var corners: UIRectCorner = []
+            if isOuter(box.minX, box.minY) { corners.insert(.topLeft) }
+            if isOuter(box.maxX, box.minY) { corners.insert(.topRight) }
+            if isOuter(box.minX, box.maxY) { corners.insert(.bottomLeft) }
+            if isOuter(box.maxX, box.maxY) { corners.insert(.bottomRight) }
+            context.addPath(
+                UIBezierPath(
+                    roundedRect: box, byRoundingCorners: corners, cornerRadii: CGSize(width: 3, height: 3)
+                ).cgPath)
         }
         context.fillPath()
     }
