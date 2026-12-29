@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import type { ReactNode, RefObject } from "react"
 
+import { Island, PillControls } from "@/components/island"
 import { Keys } from "@/components/keys"
 import { SpeedMenu } from "@/components/speed-menu"
 import { Button } from "@/components/ui/button"
@@ -23,6 +24,8 @@ import {
 } from "@/components/ui/tooltip"
 import { type Shortcut, shortcuts } from "@/lib/keyboard"
 import { megabytes } from "@/lib/megabytes"
+import { settings, useSettings } from "@/lib/settings"
+import { usePhone } from "@/lib/use-phone"
 import { formatTime } from "@/speech/remaining"
 import type { PlayerState } from "@/speech/speech-player"
 
@@ -52,6 +55,11 @@ type PlayerBarProps = {
   more?: ReactNode
   /** What the bar opens up to hold, above its buttons. */
   panel?: ReactNode
+  /**
+   * On a phone, a pill at a side of the text takes the bar's place while the
+   * voice speaks.
+   */
+  floating?: boolean
   onToggle: () => void
   onStop: () => void
   onStep: (direction: 1 | -1) => void
@@ -101,6 +109,7 @@ export function PlayerBar({
   issue,
   more,
   panel,
+  floating = false,
   onToggle,
   onStop,
   onStep,
@@ -111,8 +120,13 @@ export function PlayerBar({
     !state.sample && (state.status === "playing" || state.status === "paused")
   const active = reading || state.pending
   const canToggle = reading || (hasText && !state.pending)
+  const { floatingButtons, buttonsPlace } = useSettings()
+  const movable = usePhone() && floating && floatingButtons
+  // Only while the voice speaks: paused, everything is at hand again.
+  const floats = movable && reading && state.status === "playing"
+  // The bar out of sight is as it will come back.
   const primary =
-    reading && state.status === "playing"
+    reading && state.status === "playing" && !floats
       ? { label: "Pause", Icon: Pause }
       : reading
         ? { label: "Resume", Icon: Play }
@@ -130,9 +144,11 @@ export function PlayerBar({
   return (
     <div
       ref={ref}
-      className="pointer-events-none absolute inset-x-0 bottom-6 flex flex-col items-center gap-2 px-4"
+      // What stands above the bar goes down to the foot when the bar leaves
+      // it, clear of the pill beside it.
+      className="pointer-events-none absolute inset-x-0 bottom-6 flex flex-col items-center gap-2 px-4 [&>:not([data-bar])]:mr-(--beside-right) [&>:not([data-bar])]:ml-(--beside-left) [&>:not([data-bar])]:translate-y-(--sunk) [&>:not([data-bar])]:transition-[margin] [&>:not([data-bar])]:duration-300 motion-reduce:[&>:not([data-bar])]:transition-none"
     >
-      {notice}
+      {!floats && notice}
       <div className="flex flex-wrap justify-center gap-2 empty:hidden">
         {origin != null && (
           <Floating
@@ -154,7 +170,21 @@ export function PlayerBar({
       </div>
       {/* On a phone the status takes a line of its own, above the buttons, so
           that they stay where they are when it comes and goes. */}
-      <div className="pointer-events-auto relative overflow-hidden rounded-xl border bg-popover/90 shadow-lg shadow-black/5 backdrop-blur-md dark:shadow-black/40">
+      <Island
+        movable={movable}
+        place={buttonsPlace}
+        onPlace={(place) => settings.set({ buttonsPlace: place })}
+        floats={floats}
+        pill={
+          <PillControls
+            speed={state.speed}
+            buffering={state.buffering}
+            onToggle={onToggle}
+            onStep={onStep}
+            onSpeed={onSpeed}
+          />
+        }
+      >
         {panel}
         <div
           className={cn(
@@ -173,6 +203,7 @@ export function PlayerBar({
           </BarButton>
           <Button
             size="lg"
+            data-toggle=""
             onClick={onToggle}
             disabled={!canToggle}
             aria-keyshortcuts={`${shortcuts.toggle.aria} ${shortcuts.toggleInField.aria}`}
@@ -251,7 +282,7 @@ export function PlayerBar({
             }}
           />
         )}
-      </div>
+      </Island>
     </div>
   )
 }

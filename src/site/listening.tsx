@@ -185,7 +185,8 @@ export function Listening({
           ref={frame}
           aria-label="Player"
           tabIndex={-1}
-          className="fixed inset-x-0 bottom-0 z-50 outline-none"
+          // All below the page's header, for the pill of a phone to move in.
+          className="pointer-events-none fixed inset-x-0 top-14 bottom-0 z-50 outline-none"
         >
           <PlayerBar
             ref={bar}
@@ -194,6 +195,7 @@ export function Listening({
             following={following || !chosen.follow}
             resumes={false}
             notice={null}
+            floating
             onToggle={toggle}
             onStop={() => player.stop()}
             onStep={(direction) => player.step(direction)}

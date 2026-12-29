@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react"
 import { findVoice, type VoiceRef } from "@/speech/catalog"
 import { isLanguage } from "@/speech/languages"
 
+import { atSide } from "./island"
 import { DEFAULTS, type Settings } from "./settings-defaults"
 
 export type { PageLayout, Settings, Theme, Typeface } from "./settings-defaults"
@@ -39,6 +40,7 @@ type Flag =
   | "highlightWord"
   | "highlightSentence"
   | "follow"
+  | "floatingButtons"
   | "keepTexts"
   | "askRemove"
   | "readCaptions"
@@ -55,6 +57,16 @@ type Flag =
   | "readAround"
   | "readButtons"
   | "readHidden"
+
+function place(value: unknown): Settings["buttonsPlace"] {
+  if (!isRecord(value)) {
+    return DEFAULTS.buttonsPlace
+  }
+  const { x, y } = value
+  return Number.isFinite(x) && Number.isFinite(y)
+    ? atSide({ x: Number(x), y: Number(y) })
+    : DEFAULTS.buttonsPlace
+}
 
 /** Settings from what was stored, each kept only if it still makes sense. */
 function parse(stored: string | null): Settings {
@@ -96,6 +108,8 @@ function parse(stored: string | null): Settings {
     highlightWord: flag("highlightWord"),
     highlightSentence: flag("highlightSentence"),
     follow: flag("follow"),
+    floatingButtons: flag("floatingButtons"),
+    buttonsPlace: place(value["buttonsPlace"]),
     keepTexts: flag("keepTexts"),
     askRemove: flag("askRemove"),
     pageLayout:

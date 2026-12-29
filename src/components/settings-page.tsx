@@ -23,6 +23,7 @@ import { keptPageModels } from "@/pdf/models"
 import { forgetVision, useVision } from "@/pdf/vision"
 import { type Settings, settings, useSettings } from "@/lib/settings"
 import { textSizes } from "@/lib/text-size"
+import { usePhone } from "@/lib/use-phone"
 import type { Language } from "@/speech/languages"
 import type { PlayerState, SpeechPlayer } from "@/speech/speech-player"
 import { useKeptModels } from "@/speech/use-kept-models"
@@ -60,6 +61,7 @@ export function SettingsPage({
   onVoices,
 }: SettingsPageProps) {
   const chosen = useSettings()
+  const phone = usePhone()
   const entries = useEntries()
 
   // What this browser keeps, counted again after each removal.
@@ -118,6 +120,13 @@ export function SettingsPage({
           </Row>
           <ThemeRow />
           <ReadingToggles />
+          {phone && (
+            <Toggle
+              label="Floating buttons while reading"
+              checked={chosen.floatingButtons}
+              onChange={(floatingButtons) => set({ floatingButtons })}
+            />
+          )}
         </Section>
 
         <ReadsSection />

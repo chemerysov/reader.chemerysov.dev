@@ -4,6 +4,7 @@ import { DEFAULT_VOICE, type Device, type VoiceRef } from "@/speech/catalog"
 import type { Language } from "@/speech/languages"
 
 import { handheld } from "./device"
+import type { Place } from "./island"
 
 export type Theme = "system" | "light" | "dark"
 export type Typeface = "sans" | "serif"
@@ -29,6 +30,10 @@ export type Settings = {
   highlightSentence: boolean
   /** Keeps the line being read in sight. */
   follow: boolean
+  /** On a phone, whether a pill at a side of the text takes the bar's place
+   * while the voice speaks, and where it was left. */
+  floatingButtons: boolean
+  buttonsPlace: Place
   /** Keeps the texts read in this browser's library. */
   keepTexts: boolean
   /** Asks before a text, a folder or a voice is removed. */
@@ -71,6 +76,8 @@ export const DEFAULTS: Settings = {
   highlightWord: true,
   highlightSentence: true,
   follow: true,
+  floatingButtons: true,
+  buttonsPlace: { x: 1, y: 1 },
   keepTexts: true,
   askRemove: true,
   pageLayout: "auto",

@@ -42,12 +42,14 @@ await button("Read aloud").tap()
 await page.waitForFunction(() => CSS.highlights?.get("reader-word")?.size > 0)
 await button("Pause").tap()
 await button("Resume").waitFor()
+// The bar comes back to the foot, and takes presses a moment later.
+await page.waitForTimeout(800)
 const before = await lit()
 check(before.includes("number 1 "), "the first sentence is being read")
 
 const back = await button("Previous sentence").boundingBox()
 const bar = await button("Previous sentence").evaluate((element) => {
-  const box = element.closest(".pointer-events-auto").getBoundingClientRect()
+  const box = element.closest("[data-bar]").getBoundingClientRect()
   return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }
 })
 const middle = back.y + back.height / 2

@@ -110,23 +110,36 @@ const SCROLL_KEYS = new Set([
   "End",
 ])
 
+const isNear = (
+  { left, right, top, bottom, width }: DOMRect,
+  x: number,
+  y: number,
+  aside = 12,
+  below = 12
+) =>
+  width > 0 &&
+  x > left - aside &&
+  x < right + aside &&
+  y > top - 12 &&
+  y < bottom + below
+
 /**
  * Whether a finger that missed a button of the bar came down there: beside
- * what floats over the text, or anywhere below it. To the sides the bar's own
- * share reaches both edges of a phone, where it leaves too little of a line in
- * sight to be meant.
+ * what floats over the text, or anywhere below the bar along its foot. To the
+ * sides that bar's own share reaches both edges of a phone, where it leaves
+ * too little of a line in sight to be meant.
  */
 function isBesideBar(bar: HTMLElement | null, x: number, y: number): boolean {
   return Array.from(bar?.children ?? []).some((part) => {
+    const place = part instanceof HTMLElement ? part.dataset["bar"] : undefined
     const box = part.getBoundingClientRect()
-    const isBar = part === bar?.lastElementChild
-    const aside = isBar ? 60 : 12
+    if (place === undefined) {
+      return isNear(box, x, y)
+    }
+    const glass = part.querySelector("[data-glass]")
     return (
-      box.width > 0 &&
-      x > box.left - aside &&
-      x < box.right + aside &&
-      y > box.top - 12 &&
-      (isBar || y < box.bottom + 12)
+      (place !== "floating" && isNear(box, x, y, 60, Infinity)) ||
+      (glass !== null && isNear(glass.getBoundingClientRect(), x, y))
     )
   })
 }

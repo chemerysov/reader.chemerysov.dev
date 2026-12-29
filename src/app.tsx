@@ -1401,6 +1401,7 @@ export function App() {
                 />
               )
             }
+            floating
             onFollow={follow}
             hasText={hasText}
             onToggle={toggle}
