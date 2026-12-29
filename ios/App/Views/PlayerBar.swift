@@ -1,12 +1,22 @@
 import ReaderCore
 import SwiftUI
 
-/// The bar that reads: back and forward a sentence, read and pause, stop,
-/// the speed, and what the voice is doing. Notes float above it.
+/// What reads a text, over it: back and forward a sentence, read and pause,
+/// stop, the speed, and what the voice is doing, on glass that floats at a
+/// side while the voice speaks (`Island`). Notes stand above its place at the
+/// foot.
 struct PlayerBar: View {
     @Environment(AppModel.self) private var model
+    @Environment(SettingsStore.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How much of the text's foot the glass and the notes cover when the
+    /// glass lies there.
+    @Binding var covered: Double
+    @State private var docked = 64.0
+    @State private var notes = 0.0
+    @State private var pill: CGRect?
 
-    /// What the bar says beside its buttons: said in full, shown in short.
+    /// What the bar says above its buttons: said in full, shown in short.
     private struct Status {
         var label: String
         var text: String
@@ -14,94 +24,145 @@ struct PlayerBar: View {
         var failed = false
     }
 
-    /// A button above the bar, for as long as there is a use for it.
-    private func floating(_ title: String, _ image: String, action: @escaping () -> Void) -> some View {
+    /// A button above the foot, for as long as there is a use for it.
+    private func offer(_ title: String, _ image: String, action: @escaping () -> Void) -> some View {
         Button(title, systemImage: image, action: action)
-            .buttonStyle(.bordered)
+            .buttonStyle(.glass)
             .buttonBorderShape(.capsule)
-            .background(.regularMaterial, in: Capsule())
             .keepsTaps(title)
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
 
     var body: some View {
         let state = model.player.state
         let reading = model.reading
+        // Only while the voice speaks: paused, everything is at hand again.
+        let floats = reading && state.status == .playing && settings.floatingButtons
+        // The reader has scrolled away from the reading.
+        let strays = reading && !model.following
+        GeometryReader { area in
+            // The floating glass, where the notes would lie under it.
+            let beside = pill.flatMap {
+                $0.maxY > area.size.height - notes - 2 * IslandMetrics.gap ? $0 : nil
+            }
+            ZStack(alignment: .bottom) {
+                VStack(spacing: IslandMetrics.gap) {
+                    VStack(spacing: IslandMetrics.gap) {
+                        if !floats, let language = model.language, model.dismissed != language, model.hasText {
+                            LanguageHint(language: language)
+                        }
+                        // One above the other where a line has no room for
+                        // both.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { offers(strays) }
+                            VStack(spacing: 8) { offers(strays) }
+                        }
+                        .padding(
+                            (beside?.midX ?? 0) < area.size.width / 2 ? .leading : .trailing,
+                            beside.map { $0.width + IslandMetrics.gap } ?? 0)
+                    }
+                    .onGeometryChange(for: Double.self) { $0.size.height } action: { notes = $0 }
+                    // The place of the glass along the foot.
+                    Color.clear.frame(height: floats ? 0 : docked).allowsHitTesting(false)
+                }
+                .padding(.horizontal, IslandMetrics.side)
+                .animation(IslandMetrics.motion(still: reduceMotion), value: floats)
+                .animation(IslandMetrics.motion(still: reduceMotion), value: beside)
+                .animation(.smooth(duration: 0.25), value: strays)
+                .animation(.smooth(duration: 0.25), value: model.origin)
+                Island(area: area.size, floats: floats, docked: $docked, floating: $pill) { dock(state, reading) }
+            }
+            .frame(width: area.size.width, height: area.size.height, alignment: .bottom)
+        }
+        .onChange(of: docked + notes, initial: true) { covered = docked + notes + IslandMetrics.gap }
+    }
+
+    /// What is offered above the foot for as long as there is a use for it.
+    @ViewBuilder private func offers(_ strays: Bool) -> some View {
+        // The way back from where a link of a PDF led.
+        if let origin = model.origin {
+            offer("Back to page \(origin + 1)", "arrow.uturn.backward") { model.goBack() }
+        }
+        if strays {
+            offer("Follow reading", "scope") { model.follow() }
+        }
+    }
+
+    /// Everything, as it lies along the foot of the text.
+    private func dock(_ state: PlayerState, _ reading: Bool) -> some View {
         let active = reading || state.pending
         let canToggle = reading || (model.hasText && !state.pending)
-        VStack(spacing: 8) {
-            if let language = model.language, model.dismissed != language, model.hasText {
-                LanguageHint(language: language)
-            }
-            HStack(spacing: 8) {
-                // The way back from where a link of a PDF led.
-                if let origin = model.origin {
-                    floating("Back to page \(origin + 1)", "arrow.uturn.backward") { model.goBack() }
+        let status = status(state, reading)
+        let share = reading ? share(state) : nil
+        return VStack(spacing: 6) {
+            // The status takes a line of its own, above the buttons, so
+            // that they stay where they are when it comes and goes.
+            if let status {
+                HStack(spacing: 6) {
+                    if status.busy { ProgressView().controlSize(.mini) }
+                    Text(status.text.isEmpty ? status.label : status.text).monospacedDigit()
                 }
-                // Once the reader has scrolled away from the reading.
-                if reading, !model.following {
-                    floating("Follow reading", "scope") { model.follow() }
-                }
+                .font(.footnote)
+                .foregroundStyle(status.failed ? AnyShapeStyle(.red) : AnyShapeStyle(Color.quiet))
+                .frame(minHeight: 18)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(status.label)
+                .accessibilityIdentifier("status")
             }
-            VStack(spacing: 4) {
-                // The status takes a line of its own, above the buttons, so
-                // that they stay where they are when it comes and goes.
-                if let status = status(state, reading) {
-                    HStack(spacing: 6) {
-                        if status.busy { ProgressView().controlSize(.mini) }
-                        if !status.text.isEmpty {
-                            Text(status.text).monospacedDigit()
-                        } else if !status.busy {
-                            Text(status.label)
-                        } else {
-                            Text(status.label)
+            // How far through the text the reading is.
+            if let share {
+                Capsule().fill(Color.track.opacity(0.45))
+                    .frame(height: 3)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { line in
+                            Capsule().fill(Color.accent).frame(width: max(3, line.size.width * share))
                         }
                     }
-                    .font(.footnote)
-                    .foregroundStyle(status.failed ? AnyShapeStyle(.red) : AnyShapeStyle(Color.quiet))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(status.label)
-                    .accessibilityIdentifier("status")
-                }
-                HStack(spacing: 4) {
+                    .padding(.horizontal, 12)
+                    .accessibilityHidden(true)
+            }
+            // The button that reads stays in the middle: two places on
+            // either side of it during a reading, one before.
+            HStack(spacing: 0) {
+                if active {
+                    button("Stop", "stop.fill", disabled: false) { model.player.stop() }
                     button("Previous sentence", "backward.end.fill", disabled: !reading) { model.player.step(-1) }
-                    Button {
-                        model.toggle()
-                    } label: {
-                        Label(primary(state, reading), systemImage: reading && state.status == .playing ? "pause.fill" : "play.fill")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.onAccent)
-                            .padding(.horizontal, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canToggle)
-                    .accessibilityIdentifier("toggle")
+                } else {
+                    SpeedMenu().hidden()
+                }
+                Button {
+                    model.toggle()
+                } label: {
+                    Label(primary(state, reading), systemImage: reading && state.status == .playing ? "pause.fill" : "play.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.onAccent)
+                        .contentTransition(.symbolEffect(.replace))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .disabled(!canToggle)
+                .padding(.horizontal, 6)
+                .accessibilityIdentifier("toggle")
+                if active {
                     button("Next sentence", "forward.end.fill", disabled: !reading) { model.player.step(1) }
-                    button("Stop", "stop.fill", disabled: !active) { model.player.stop() }
-                    SpeedMenu()
                 }
+                SpeedMenu()
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 18))
-            // How far through the text the reading is, along the bar's edge.
-            .overlay(alignment: .bottomLeading) {
-                if reading, let share = share(state) {
-                    GeometryReader { bar in
-                        Capsule().fill(Color.accent)
-                            .frame(width: max(4, (bar.size.width - 28) * share), height: 2)
-                            .padding(.leading, 14)
-                            .frame(maxHeight: .infinity, alignment: .bottom)
-                    }
-                    .allowsHitTesting(false)
-                }
-            }
-            .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
-            .keepsTaps("bar", downwards: true)
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-        .animation(.default, value: reading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        // As a bar of the system's, the glass does not grow with the largest
+        // type: it would leave no room for the text.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .animation(.smooth(duration: 0.25), value: active)
+        .animation(.smooth(duration: 0.25), value: status == nil)
     }
+
+    /// The side of the square a button of the bar takes taps in.
+    static let place = 48.0
 
     private func button(_ label: String, _ image: String, disabled: Bool, _ action: @escaping () -> Void)
         -> some View
@@ -109,11 +170,13 @@ struct PlayerBar: View {
         // The whole square takes the tap, not only the picture in it.
         Button(action: action) {
             Image(systemName: image)
-                .frame(width: 44, height: 44)
+                .frame(width: Self.place, height: Self.place)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(IslandButtonStyle())
         .disabled(disabled)
         .accessibilityLabel(label)
+        .transition(.opacity.combined(with: .scale(scale: 0.6)))
     }
 
     private func primary(_ state: PlayerState, _ reading: Bool) -> String {
@@ -198,101 +261,15 @@ struct SpeedMenu: View {
         Button {
             choosing = true
         } label: {
-            Text(speed).font(.subheadline.weight(.medium)).monospacedDigit()
-                .frame(minWidth: 44, minHeight: 44)
+            Text(speed).font(.subheadline.weight(.semibold)).monospacedDigit()
+                .fixedSize()
+                .frame(minWidth: PlayerBar.place, minHeight: PlayerBar.place)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(IslandButtonStyle())
         .accessibilityLabel("Speed, \(speed)")
         .accessibilityIdentifier("speed")
         .popover(isPresented: $choosing) { SpeedGrid() }
-    }
-}
-
-/// Faster and slower, and a sentence forward and back, a step at a time, over
-/// a text being read. They are moved together by dragging any of them, and
-/// stay where they were left.
-struct FloatingButtons: View {
-    @Environment(AppModel.self) private var model
-    @Environment(SettingsStore.self) private var settings
-    @State private var size = CGSize(width: 48, height: 220)
-    @GestureState private var moved = CGSize.zero
-
-    var body: some View {
-        GeometryReader { area in
-            let room = CGSize(
-                width: max(1, area.size.width - size.width), height: max(1, area.size.height - size.height))
-            let place = place(moved, in: room)
-            // Side by side where the screen is too low for a column.
-            buttons(column: area.size.height >= 220)
-                .keepsTaps("buttons")
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-                .offset(x: place.x * room.width, y: place.y * room.height)
-                .highPriorityGesture(
-                    // Measured on the screen, since what is dragged moves.
-                    DragGesture(minimumDistance: 6, coordinateSpace: .global)
-                        .updating($moved) { drag, moved, _ in moved = drag.translation }
-                        .onEnded { settings.buttonsPlace = self.place($0.translation, in: room) })
-        }
-        .padding(.horizontal, 10)
-        .padding(.top, 10)
-        // Clear of the bar and of what floats above it.
-        .padding(.bottom, 150)
-    }
-
-    private func buttons(column: Bool) -> some View {
-        let speed = model.player.state.speed
-        let forward = button("Next sentence", "forward.end.fill") { model.player.step(1) }
-        let back = button("Previous sentence", "backward.end.fill") { model.player.step(-1) }
-        let shown = Text(Speeds.format(speed))
-            .font(.footnote.weight(.medium)).monospacedDigit()
-            .frame(width: 48, height: 20)
-            .accessibilityLabel("Speed, \(Speeds.format(speed))")
-        return Group {
-            if column {
-                VStack(spacing: 0) {
-                    forward
-                    step("Faster", "plus", 1)
-                    shown
-                    step("Slower", "minus", -1)
-                    back
-                }
-                .padding(.vertical, 4)
-            } else {
-                HStack(spacing: 0) {
-                    back
-                    step("Slower", "minus", -1)
-                    shown
-                    step("Faster", "plus", 1)
-                    forward
-                }
-                .padding(.horizontal, 4)
-            }
-        }
-        .background(.regularMaterial, in: Capsule())
-        .contentShape(Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
-        .sensoryFeedback(.selection, trigger: speed)
-    }
-
-    private func step(_ label: String, _ image: String, _ direction: Int) -> some View {
-        let speed = model.player.state.speed
-        let next = Speeds.next(speed, direction)
-        return button(label, image) { model.setSpeed(next) }
-            .disabled(next == speed)
-    }
-
-    private func button(_ label: String, _ image: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: image).font(.body.weight(.semibold))
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel(label)
-    }
-
-    private func place(_ moved: CGSize, in room: CGSize) -> SIMD2<Double> {
-        let at = settings.buttonsPlace + SIMD2(moved.width / room.width, moved.height / room.height)
-        return at.clamped(lowerBound: SIMD2(0, 0), upperBound: SIMD2(1, 1))
     }
 }
 
@@ -341,6 +318,7 @@ struct SpeedGrid: View {
             }
         }
         .padding(12)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .presentationCompactAdaptation(.popover)
     }
 
@@ -353,7 +331,8 @@ struct SpeedGrid: View {
             Text(Speeds.format(speed))
                 .font(.body.weight(chosen ? .semibold : .regular)).monospacedDigit()
                 .foregroundStyle(chosen ? Color.accent : .primary)
-                .frame(width: 64, height: 44)
+                .fixedSize()
+                .frame(minWidth: 64, minHeight: 44)
                 .background(
                     chosen ? Color.accent.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
@@ -411,7 +390,7 @@ struct LanguageHint: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .keepsTaps("hint")
             .accessibilityIdentifier("language-hint")
         }

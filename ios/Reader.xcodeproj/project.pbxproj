@@ -24,6 +24,7 @@
 		949E79E80F25E625D205500C /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9DA7D6C632663791945E41A /* AboutView.swift */; };
 		9BE3EE4DF54957558A915433 /* Audio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 709BFFEC8C2C6D73922AE5A9 /* Audio.swift */; };
 		C226167C8AE7F9C917B4EFD8 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B57E051EF8A42C65C27DAA9 /* AppModel.swift */; };
+		D41C6D46F1E6832D5A4278BC /* Island.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67BB420A694C254E21169BA9 /* Island.swift */; };
 		E0A1995CDCE932754A71E5DD /* ReaderScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61EDA4DFBB81AD1A10CEBF47 /* ReaderScreen.swift */; };
 		F9D570C9B9964F416A1F8012 /* TextReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6BDC91F4D332EA93A54AF2F /* TextReading.swift */; };
 /* End PBXBuildFile section */
@@ -62,6 +63,7 @@
 		55124D586782885FBD81D62F /* ReaderShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ReaderShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		61EDA4DFBB81AD1A10CEBF47 /* ReaderScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderScreen.swift; sourceTree = "<group>"; };
 		6421CE6595CD609FAF0F699A /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		67BB420A694C254E21169BA9 /* Island.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Island.swift; sourceTree = "<group>"; };
 		6B57E051EF8A42C65C27DAA9 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		709BFFEC8C2C6D73922AE5A9 /* Audio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio.swift; sourceTree = "<group>"; };
 		7D1BE4C99722DBE37CC537AA /* Reader.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Reader.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -95,6 +97,7 @@
 			isa = PBXGroup;
 			children = (
 				F9DA7D6C632663791945E41A /* AboutView.swift */,
+				67BB420A694C254E21169BA9 /* Island.swift */,
 				8A8BEDB2D24CAB45E37D21BD /* LibraryView.swift */,
 				D658D1054509E933E6C8224A /* PlayerBar.swift */,
 				61EDA4DFBB81AD1A10CEBF47 /* ReaderScreen.swift */,
@@ -308,6 +311,7 @@
 				949E79E80F25E625D205500C /* AboutView.swift in Sources */,
 				C226167C8AE7F9C917B4EFD8 /* AppModel.swift in Sources */,
 				9BE3EE4DF54957558A915433 /* Audio.swift in Sources */,
+				D41C6D46F1E6832D5A4278BC /* Island.swift in Sources */,
 				71F8A809AEBE42D13ED4C99E /* LibraryView.swift in Sources */,
 				30668DF2CD6AE729E17F4DDD /* PdfReading.swift in Sources */,
 				672E0969F0EA995AA76DF78E /* PlayerBar.swift in Sources */,

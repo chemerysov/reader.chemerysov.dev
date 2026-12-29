@@ -38,9 +38,7 @@ struct ReaderScreen: View {
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
-            if model.reading, settings.floatingButtons { FloatingButtons() }
-            PlayerBar()
-                .onGeometryChange(for: Double.self) { $0.size.height } action: { barHeight = $0 }
+            PlayerBar(covered: $barHeight)
         }
         .navigationTitle(model.title ?? "New text")
         .navigationBarTitleDisplayMode(.inline)
