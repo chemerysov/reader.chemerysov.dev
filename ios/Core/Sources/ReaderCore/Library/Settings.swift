@@ -189,6 +189,9 @@ public struct Steps: Sendable {
     /// fits the view.
     public static let pageZooms = Steps(
         values: [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3], fallback: 1)
+    /// How large the text of a website is, as a share of its own size.
+    public static let siteSizes = Steps(
+        values: [0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5], fallback: 1)
     public static let speeds = Steps(values: Speeds.values, fallback: 1)
 }
 
@@ -215,6 +218,9 @@ public final class SettingsStore {
     public var pageZoom: Double {
         didSet { defaults.set(pageZoom, forKey: "reader-page-zoom") }
     }
+    public var siteSize: Double {
+        didSet { defaults.set(siteSize, forKey: "reader-site-size") }
+    }
     /// Whether the buttons that step the speed and the sentence float over a
     /// text being read, and where: how far across and down the room they have, from 0 to 1.
     public var floatingButtons: Bool {
@@ -237,6 +243,7 @@ public final class SettingsStore {
         speed = step("reader-speed", .speeds)
         textSize = step("reader-text-size", .textSizes)
         pageZoom = step("reader-page-zoom", .pageZooms)
+        siteSize = step("reader-site-size", .siteSizes)
         floatingButtons = defaults.object(forKey: "reader-speed-buttons") as? Bool ?? true
         let place = defaults.array(forKey: "reader-speed-place") as? [Double] ?? []
         buttonsPlace = place.count == 2 ? SIMD2(place[0], place[1]) : Self.corner

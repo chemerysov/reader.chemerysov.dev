@@ -91,7 +91,7 @@ struct PlayerBar: View {
     /// Everything, as it lies along the foot of the text.
     private func dock(_ state: PlayerState, _ reading: Bool) -> some View {
         let active = reading || state.pending
-        let canToggle = reading || (model.hasText && !state.pending)
+        let canToggle = reading || (model.canRead && !state.pending)
         let status = status(state, reading)
         let share = reading ? share(state) : nil
         return VStack(spacing: 6) {
@@ -230,6 +230,11 @@ struct PlayerBar: View {
         }
         if model.starting, state.status != .error, !state.pending {
             return Status(label: "Preparing the page", text: "", busy: true)
+        }
+        if let site = model.site, site.spoken.isEmpty, site.failure == nil, !state.pending {
+            return site.loading || !site.isRead
+                ? Status(label: "Opening the page", text: "", busy: true)
+                : Status(label: "No text to read on this page", text: "")
         }
         switch state.status {
         case .loading:

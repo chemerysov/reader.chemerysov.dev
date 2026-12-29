@@ -2,9 +2,10 @@
 // never differ: the catalog of models, voices and languages, franc's tables
 // for telling languages apart, and, for the Swift tests, what the web app's
 // own code makes of a set of texts (`Core/Tests/ReaderCoreTests/Fixtures/`).
-// It also builds the web app's importers into one script that the app runs.
+// It also builds the web app's importers, and the extension's reading of a
+// page, into scripts that the app runs.
 // Run from the repository's root after a change to `src/speech/`,
-// `src/lib/segments.ts` or `src/import/`:
+// `src/lib/segments.ts`, `src/import/` or `extension/src/`:
 //
 //   node ./ios/tools/export.mjs
 
@@ -49,23 +50,33 @@ await mkdir(RESOURCES, { recursive: true })
 await mkdir(FIXTURES, { recursive: true })
 const write = (path, value) => writeFile(path, `${JSON.stringify(value)}\n`)
 
-// The importers, which the app runs as they are (`Importer.swift`).
-await build({
-  configFile: false,
-  logLevel: "error",
-  build: {
-    lib: {
-      entry: "./ios/tools/importers.ts",
-      formats: ["iife"],
-      name: "ReaderImporters",
-      fileName: () => "importers.js",
+// The importers, which the app runs as they are (`Importer.swift`), and what
+// reads a website open in the app (`SiteReading.swift`).
+for (const [entry, name, folder] of [
+  ["./ios/tools/importers.ts", "importers", RESOURCES],
+  ["./extension/src/in-app.tsx", "site", "./ios/App/Resources"],
+]) {
+  await build({
+    configFile: false,
+    logLevel: "error",
+    mode: "production",
+    oxc: { jsx: { development: false } },
+    resolve: { tsconfigPaths: true },
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    build: {
+      lib: {
+        entry,
+        formats: ["iife"],
+        name: `Reader_${name}`,
+        fileName: () => `${name}.js`,
+      },
+      outDir: folder,
+      emptyOutDir: false,
+      copyPublicDir: false,
+      target: "es2022",
     },
-    outDir: RESOURCES,
-    emptyOutDir: false,
-    copyPublicDir: false,
-    target: "es2022",
-  },
-})
+  })
+}
 
 // The catalog. The sounds' numbers are read back through `encode`, which is
 // all the web app shows of its list.

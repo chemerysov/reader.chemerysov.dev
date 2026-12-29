@@ -80,6 +80,13 @@ final class ShareViewController: UIViewController {
                     return true
                 }
             }
+            // A link, which Reader opens as the website it leads to.
+            if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                let link = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL,
+                !link.isFileURL, write(link.absoluteString, as: "address")
+            {
+                return true
+            }
             if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
                 let text = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier)
                     as? String, write(text, as: "txt")

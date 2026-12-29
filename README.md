@@ -23,7 +23,7 @@ The landing page can be listened to. Its recording, `public/narration/landing.mp
 
 ## iOS
 
-`ios/` holds the same reader as an app for the iPhone and iPad, in Swift. The models, their files and eSpeak NG's data are the web app's own; the speech, the player and the page layout are ported from it, and `ios/Core/` tests them against what the web app's code makes of the same texts. The importers are not ported: the app runs the web app's own, built into one script, in JavaScriptCore.
+`ios/` holds the same reader as an app for the iPhone and iPad, in Swift. The models, their files and eSpeak NG's data are the web app's own; the speech, the player and the page layout are ported from it, and `ios/Core/` tests them against what the web app's code makes of the same texts. The importers are not ported: the app runs the web app's own, built into one script, in JavaScriptCore. A website opened in the app is read on its own page, by the browser extension's code (`extension/src/in-app.tsx`).
 
 Requires Xcode 27, cmake and python3. Once, to build eSpeak NG and ONNX Runtime (the second takes about half an hour):
 
@@ -36,7 +36,7 @@ Then open `ios/Reader.xcodeproj`, or run the tests of everything that is not a s
     cd ios/Core
     swift test
 
-`node ./ios/tools/export.mjs`, from the repository's root, writes the voice catalog, the importers' script and the tests' fixtures again after a change to `src/speech/`, `src/import/` or `src/pdf/`. `ios/project.yml` is the source of the Xcode project (`xcodegen generate`).
+`node ./ios/tools/export.mjs`, from the repository's root, writes the voice catalog, the importers' script, the script for websites and the tests' fixtures again after a change to `src/speech/`, `src/import/`, `src/pdf/` or `extension/src/`. `ios/project.yml` is the source of the Xcode project (`xcodegen generate`).
 
 ## Browser extension
 

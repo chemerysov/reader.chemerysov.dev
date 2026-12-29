@@ -15,11 +15,7 @@ import {
 
 import { BarButton, PlayerBar } from "@/components/player-bar"
 import { usePortalContainer } from "@/components/portal"
-import {
-  type OnPage,
-  type ReadingHandle,
-  ReadingLayer,
-} from "@/components/reading-layer"
+import { type ReadingHandle, ReadingLayer } from "@/components/reading-layer"
 import {
   inPopup,
   isEditable,
@@ -28,21 +24,14 @@ import {
   pressReadingKey,
   shortcuts,
 } from "@/lib/keyboard"
-import { plainText } from "@/lib/read-text"
 import { boundaryOffset, rangeOf } from "@/lib/runs"
 import type { Span } from "@/lib/segments"
 
-import { Unfolding } from "./folded"
-import {
-  covered,
-  type PageReads,
-  type PageText,
-  readPage,
-  scrollerOf,
-} from "./page-text"
+import { useOnPage } from "./on-page"
+import { type PageReads, type PageText, readPage } from "./page-text"
 import type { RemotePlayer } from "./remote-player"
 import { SettingsPanel } from "./settings-panel"
-import { isDeck, Turning } from "./slides"
+import { isDeck } from "./slides"
 
 // How long the bar says what went wrong, in milliseconds.
 const FAILURE_SHOWN = 8000
@@ -159,28 +148,7 @@ export function PageReading({
   const chosen = useSyncExternalStore(player.subscribe, player.settings)
   const [page, setPage] = useState(first)
   const [following, setFollowing] = useState(true)
-  const view = useMemo(() => ({ current: page?.root ?? null }), [page])
-  const text = useMemo(
-    () => (page === null ? null : plainText(page.spoken)),
-    [page]
-  )
-  const folds = useMemo(
-    () => (page === null ? null : new Unfolding(page.folds)),
-    [page]
-  )
-  const onPage = useMemo<OnPage>(() => {
-    const scroller = page === null ? null : scrollerOf(page.article)
-    return {
-      covered,
-      foreign: true,
-      reveal: (start, end) => folds?.show(start, end),
-      ...(page !== null &&
-        scroller !== null && {
-          scroller: () => scroller,
-          slides: new Turning(page.slides, scroller),
-        }),
-    }
-  }, [page, folds])
+  const { view, text, folds, onPage } = useOnPage(page)
   const stands = useMemo(() => page !== null && isDeck(page.slides), [page])
   const bar = useRef<HTMLDivElement>(null)
   // Keys that acted on the reading and are still down.

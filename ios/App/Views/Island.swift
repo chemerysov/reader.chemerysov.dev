@@ -6,6 +6,7 @@ import SwiftUI
 /// moved by dragging and stays at the side and height it was left at. At
 /// rest it lies along the foot of the text and holds everything.
 struct Island<Docked: View>: View {
+    @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -70,6 +71,9 @@ struct Island<Docked: View>: View {
             .clipShape(shape)
             .contentShape(shape)
             .glassEffect(.regular.interactive(floats), in: shape)
+            // A website has colours of its own, and glass over a dark one
+            // turns dark in part only: it has the app's own ground instead.
+            .background(Color(uiColor: .systemBackground).opacity(model.site == nil ? 0 : 0.85), in: shape)
             .opacity(reduceMotion ? min(1, abs(2 * docked - 1)) : 1)
             .animation(.snappy(duration: 0.2)) { $0.scaleEffect(held ? 1.06 : 1) }
             .keepsTaps("controls", downwards: !floats)
@@ -175,6 +179,8 @@ enum IslandMetrics {
     static let gap = 8.0
     /// Between the docked glass and the sides of the screen.
     static let side = 12.0
+    /// What the glass covers at rest, with the gaps around it.
+    static let foot = 80.0
     /// The least height of the room in which the floating controls stand in
     /// a column.
     static let column = 340.0

@@ -2,7 +2,7 @@ import Foundation
 
 /// A kept text, without the text itself, as the library lists it.
 public struct Entry: Codable, Identifiable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case text, pdf, book }
+    public enum Kind: String, Codable, Sendable { case text, pdf, book, site }
 
     public let id: Int
     public var title: String
@@ -21,6 +21,11 @@ public struct Entry: Codable, Identifiable, Equatable, Sendable {
     public var position: Int
     /// The folder it is in; at the library's top without one.
     public var folder: Int?
+    /// Where the page of a website is.
+    public var address: URL?
+    /// The words the last reading of a website stopped at, since the page
+    /// may be another by the next.
+    public var quote: String?
 }
 
 /// Texts and folders of the library, by their numbers.
@@ -34,16 +39,17 @@ public struct Items: Equatable, Sendable {
     }
 }
 
-/// A kept text, PDF or book, opened.
+/// A kept text, PDF, book or website, opened.
 public enum Kept: Sendable {
     case text(String, position: Int)
     case pdf(file: URL, title: String, position: Int)
     case book(sections: [BookSection], title: String, position: Int)
+    case site(address: URL)
 }
 
 /// The texts kept on this device: what the reader pasted or opened, in which
 /// folder, and how far each was read. A PDF is kept as its file, with what Reader has made
-/// of each of its pages so far; a book as its sections. All of it is files
+/// of each of its pages so far; a book as its sections; a website as its address. All of it is files
 /// in one folder: a list of the entries, a text, a PDF or a book for each,
 /// and a folder of pages for a PDF.
 public actor Library {
@@ -291,6 +297,26 @@ public actor Library {
         return id
     }
 
+    /// The page of a website kept already, if it is.
+    public func site(at address: URL) -> Entry? {
+        entries.first { $0.kind == .site && $0.address == address }
+    }
+
+    /// Keeps the page of a website as an entry in a folder, unless it is kept
+    /// already. The page itself stays where it is.
+    public func keepSite(_ address: URL, title: String, folder: Int? = nil, now: Date = .now) -> Int {
+        if let kept = site(at: address) { return kept.id }
+        let id = nextId
+        nextId += 1
+        entries.append(
+            Entry(
+                id: id, title: title.slice(0, Self.titleLength), preview: Address.site(address), length: 0,
+                created: now, updated: now, progress: 0, kind: .site, pages: nil, position: 0,
+                folder: stillThere(folder), address: address))
+        save()
+        return id
+    }
+
     private func sections(_ id: Int) -> [BookSection]? {
         (try? Data(contentsOf: bookFile(id))).flatMap { try? JSONDecoder().decode([BookSection].self, from: $0) }
     }
@@ -309,6 +335,8 @@ public actor Library {
         case .book:
             guard let sections = sections(id) else { return nil }
             return .book(sections: sections, title: entry.title, position: entry.position)
+        case .site:
+            return entry.address.map { .site(address: $0) }
         }
     }
 
@@ -358,9 +386,10 @@ public actor Library {
 
     /// Notes where in a text the reading has come to, and what share of the
     /// text that is.
-    public func keepPosition(_ id: Int, position: Int, progress: Double) {
+    public func keepPosition(_ id: Int, position: Int, progress: Double, quote: String? = nil) {
         change(id) {
             $0.position = position
+            $0.quote = quote
             $0.progress = progress
         }
     }
@@ -389,8 +418,16 @@ public actor Library {
         remove(Items(entries: entries.map(\.id), folders: folders.map(\.id)))
     }
 
-    /// Every kept text and book, as one file to save. A PDF is its own file
-    /// already.
+    private func written(_ entry: Entry) -> String {
+        switch entry.kind {
+        case .book: (sections(entry.id) ?? []).map(\.text).joined(separator: "\n\n")
+        case .site: entry.address?.absoluteString ?? ""
+        case .text, .pdf: (try? String(contentsOf: textFile(entry.id), encoding: .utf8)) ?? ""
+        }
+    }
+
+    /// Every kept text and book, and the address of every website, as one
+    /// file to save. A PDF is its own file already.
     public func exportTexts() -> String {
         struct Exported: Encodable {
             let title: String
@@ -403,9 +440,7 @@ public actor Library {
         let texts = list().filter { $0.kind != .pdf }.map { entry in
             Exported(
                 title: entry.title, folder: folders.path(to: entry.folder).map(\.name), created: entry.created, updated: entry.updated,
-                text: entry.kind == .book
-                    ? (sections(entry.id) ?? []).map(\.text).joined(separator: "\n\n")
-                    : (try? String(contentsOf: textFile(entry.id), encoding: .utf8)) ?? "")
+                text: written(entry))
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]

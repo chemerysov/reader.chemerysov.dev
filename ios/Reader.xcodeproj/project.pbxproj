@@ -8,10 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		089C5B045C827047A6526617 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA6F0B601D1C33267879F64 /* ShareViewController.swift */; };
+		0970C769D3E78805CB27BFAA /* SiteReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = D08DCD62CD9695A1929B95CD /* SiteReading.swift */; };
 		0F2371BEB06CCB183ECC6968 /* ReaderShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 55124D586782885FBD81D62F /* ReaderShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1AEED8F52CE8F760A9D1AF56 /* licenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = F4183A797380FECD1F908BB0 /* licenses.txt */; };
 		293D6C5CF4AE3C52E40DD924 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 91665D257827EDB0F9C72846 /* Assets.xcassets */; };
 		30668DF2CD6AE729E17F4DDD /* PdfReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48730B8AD5BD6BF325A41A45 /* PdfReading.swift */; };
+		4381076A8EB32D928829D799 /* Site.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40B5019D1737CD771FBA419A /* Site.swift */; };
 		4AB24BD22B4328865FCE3D8C /* ReaderCore in Frameworks */ = {isa = PBXBuildFile; productRef = AAE9E96EA8656F743D247BCB /* ReaderCore */; };
 		4CB6BD43E27066EC0E98DBF4 /* ReaderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0063B8777CB5A098250F91B /* ReaderApp.swift */; };
 		5F72AA0475C79AF73C0CCDEB /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 488D5EF1A627AEAFF88611FD /* SettingsView.swift */; };
@@ -23,6 +25,7 @@
 		8491B2CCA6A57532C1E84AD0 /* Page.js in Resources */ = {isa = PBXBuildFile; fileRef = C2A247C863E3DEA43BEA48D5 /* Page.js */; };
 		949E79E80F25E625D205500C /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9DA7D6C632663791945E41A /* AboutView.swift */; };
 		9BE3EE4DF54957558A915433 /* Audio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 709BFFEC8C2C6D73922AE5A9 /* Audio.swift */; };
+		A9E97A8342DA8160F39AF445 /* site.js in Resources */ = {isa = PBXBuildFile; fileRef = 3EA0F6D0A4CBA07F92899520 /* site.js */; };
 		C226167C8AE7F9C917B4EFD8 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B57E051EF8A42C65C27DAA9 /* AppModel.swift */; };
 		D41C6D46F1E6832D5A4278BC /* Island.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67BB420A694C254E21169BA9 /* Island.swift */; };
 		E0A1995CDCE932754A71E5DD /* ReaderScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61EDA4DFBB81AD1A10CEBF47 /* ReaderScreen.swift */; };
@@ -57,6 +60,8 @@
 		05B67CCB097E876A0633DE87 /* VoicePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePicker.swift; sourceTree = "<group>"; };
 		1CEC48EB8C7C290A76BD0DDC /* Share.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Share.entitlements; sourceTree = "<group>"; };
 		3BA6F0B601D1C33267879F64 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		3EA0F6D0A4CBA07F92899520 /* site.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = site.js; sourceTree = "<group>"; };
+		40B5019D1737CD771FBA419A /* Site.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Site.swift; sourceTree = "<group>"; };
 		420FE372058273BE24283920 /* Reader.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Reader.entitlements; sourceTree = "<group>"; };
 		48730B8AD5BD6BF325A41A45 /* PdfReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfReading.swift; sourceTree = "<group>"; };
 		488D5EF1A627AEAFF88611FD /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -73,6 +78,7 @@
 		95E18DD99B087A0F59D977D1 /* Core */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Core; path = Core; sourceTree = SOURCE_ROOT; };
 		C0063B8777CB5A098250F91B /* ReaderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderApp.swift; sourceTree = "<group>"; };
 		C2A247C863E3DEA43BEA48D5 /* Page.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Page.js; sourceTree = "<group>"; };
+		D08DCD62CD9695A1929B95CD /* SiteReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteReading.swift; sourceTree = "<group>"; };
 		D658D1054509E933E6C8224A /* PlayerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBar.swift; sourceTree = "<group>"; };
 		D791CC98EC56A7F0739FB9E7 /* espeak-ng-data */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "espeak-ng-data"; path = "../public/espeak-ng-data"; sourceTree = SOURCE_ROOT; };
 		D9CD5C1BFF7A3BA60CD9B476 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -129,6 +135,7 @@
 			isa = PBXGroup;
 			children = (
 				F4183A797380FECD1F908BB0 /* licenses.txt */,
+				3EA0F6D0A4CBA07F92899520 /* site.js */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -148,6 +155,8 @@
 			isa = PBXGroup;
 			children = (
 				48730B8AD5BD6BF325A41A45 /* PdfReading.swift */,
+				40B5019D1737CD771FBA419A /* Site.swift */,
+				D08DCD62CD9695A1929B95CD /* SiteReading.swift */,
 				E6BDC91F4D332EA93A54AF2F /* TextReading.swift */,
 			);
 			path = Reading;
@@ -290,6 +299,7 @@
 				293D6C5CF4AE3C52E40DD924 /* Assets.xcassets in Resources */,
 				6294EC10101BB62E5537CC7C /* espeak-ng-data in Resources */,
 				1AEED8F52CE8F760A9D1AF56 /* licenses.txt in Resources */,
+				A9E97A8342DA8160F39AF445 /* site.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -319,6 +329,8 @@
 				E0A1995CDCE932754A71E5DD /* ReaderScreen.swift in Sources */,
 				60CE39BC14F6B1703F4B8485 /* RootView.swift in Sources */,
 				5F72AA0475C79AF73C0CCDEB /* SettingsView.swift in Sources */,
+				4381076A8EB32D928829D799 /* Site.swift in Sources */,
+				0970C769D3E78805CB27BFAA /* SiteReading.swift in Sources */,
 				F9D570C9B9964F416A1F8012 /* TextReading.swift in Sources */,
 				71B62F4EBF17A2B9EFDC390D /* VoicePicker.swift in Sources */,
 			);

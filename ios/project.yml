@@ -57,6 +57,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIApplicationSupportsIndirectInputEvents: true
+        # Websites that have no secure address open too.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
+          NSAllowsLocalNetworking: true
         # The files other apps can hand to Reader.
         CFBundleDocumentTypes:
           - CFBundleTypeName: PDF

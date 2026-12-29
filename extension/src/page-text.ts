@@ -82,11 +82,17 @@ const SIGN = 40
 
 const lengths = new WeakMap<Element, number>()
 
-/** How much text an element holds, without the space in it. */
+const lettersOf = (element: Element) =>
+  (element.textContent ?? "").replace(/\s+/g, "").length
+
+/** How much text an element holds, without the space and the code in it. */
 function length(element: Element): number {
   let known = lengths.get(element)
   if (known === undefined) {
-    known = (element.textContent ?? "").replace(/\s+/g, "").length
+    known = lettersOf(element)
+    for (const code of element.querySelectorAll("script, style")) {
+      known -= lettersOf(code)
+    }
     lengths.set(element, known)
   }
   return known
@@ -873,6 +879,9 @@ export function scrollerOf(root: HTMLElement): HTMLElement {
     const { overflowY } = getComputedStyle(element)
     if (
       (overflowY === "auto" || overflowY === "scroll") &&
+      // The body's is the window's own, unless the page around it has one.
+      (element !== document.body ||
+        getComputedStyle(document.documentElement).overflowY !== "visible") &&
       element.scrollHeight > element.clientHeight + 1 &&
       element !== document.scrollingElement
     ) {

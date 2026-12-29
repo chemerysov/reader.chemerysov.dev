@@ -66,12 +66,26 @@ enum Inbox {
         }
         guard let latest = inOrder.last else { return }
         Task {
+            for file in inOrder where file.pathExtension == "address" {
+                let address = (try? String(contentsOf: file, encoding: .utf8)).flatMap(Address.only)
+                try? FileManager.default.removeItem(at: file)
+                guard let address else { continue }
+                if file == latest {
+                    model.openSite(address)
+                } else {
+                    _ = await model.library.keepSite(Address.page(address), title: Address.site(address))
+                }
+            }
             // Texts shared earlier are kept; other files wait their turn.
             for file in inOrder.dropLast() where ["txt", "md"].contains(file.pathExtension.lowercased()) {
                 if let text = try? String(contentsOf: file, encoding: .utf8) {
                     _ = await model.library.keepText(nil, text)
                 }
                 try? FileManager.default.removeItem(at: file)
+            }
+            if latest.pathExtension == "address" {
+                await model.refresh()
+                return
             }
             let copy = URL.temporaryDirectory.appending(path: UUID().uuidString)
                 .appending(path: latest.lastPathComponent)

@@ -43,10 +43,12 @@ export const FOREIGN_NAMES = new Set([
   "ads",
   "advert",
   "advertisement",
+  "centralnotice",
   "consent",
   "cookie",
   "cookies",
   "paywall",
+  "sitenotice",
   "sponsored",
 ])
 // Words in the names sites give to what surrounds an article.

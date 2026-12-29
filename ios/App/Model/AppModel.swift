@@ -56,6 +56,13 @@ final class AppModel {
     private(set) var text = ""
     private(set) var pdf: OpenPdf?
     private(set) var book: OpenBook?
+    private(set) var site: Site?
+    /// The words a reading of the website goes on from, by which its place
+    /// is found on a page that has changed.
+    @ObservationIgnored private var quote = ""
+    /// The website is opened from this entry, or by its address: its first
+    /// page is that entry's, whatever address it now has.
+    @ObservationIgnored private var opened: (entry: Int?, folder: Int?)?
     /// The section of a book shown.
     private(set) var section = 0
     /// The folder the pictures of the open text or book are in, if it has
@@ -149,6 +156,10 @@ final class AppModel {
         // The checks hand the app files as it starts, with a line end between
         // them, since nothing else can pick one in a simulator.
         if let files = arguments.string(forKey: "ReaderOpen") {
+            if let address = Address.only(files) {
+                openSite(address)
+                return
+            }
             openFiles(files.split(separator: "\n").map { URL(filePath: String($0)) })
         }
     }
@@ -187,6 +198,7 @@ final class AppModel {
                 player.stop()
                 pdf.document.setReads(readsOf(chosen))
             }
+            if site != nil, let before, Site.reads(before) != Site.reads(chosen) { player.stop() }
             if let before, before.said != chosen.said {
                 if let open = book {
                     player.stop()
@@ -280,14 +292,17 @@ final class AppModel {
 
     // MARK: What is open
 
-    var hasText: Bool { pdf != nil || book != nil || !text.trimmed().isEmpty }
+    var hasText: Bool { pdf != nil || book != nil || site != nil || !text.trimmed().isEmpty }
+
+    /// There is something to read: a website has to be there first.
+    var canRead: Bool { site.map { !$0.spoken.isEmpty } ?? hasText }
 
     /// What is shown as text: the text itself, or the section of a book.
     private var shown: String {
         guard let book else { return text }
         return book.document.sections.indices.contains(section) ? book.document.sections[section].text : ""
     }
-    var showView: Bool { pdf == nil && !editing && hasText }
+    var showView: Bool { pdf == nil && site == nil && !editing && hasText }
 
     /// A reading of the text itself is under way, not a sample of a voice.
     var reading: Bool {
@@ -307,6 +322,7 @@ final class AppModel {
     var title: String? {
         if let pdf { return pdf.title }
         if let book { return book.title }
+        if let site { return site.title.isEmpty ? Address.site(site.address) : site.title }
         guard hasText else { return nil }
         let title = Library.title(of: text)
         return title.isEmpty ? "Untitled" : title
@@ -317,8 +333,10 @@ final class AppModel {
         puts += 1
         player.stop()
         pdf?.document.close()
+        site?.close()
         pdf = nil
         book = nil
+        site = nil
         pictures = nil
         unkept = nil
         text = next
@@ -348,6 +366,124 @@ final class AppModel {
         editing = false
         section = min(Pages.page(of: place), max(0, sections.count - 1))
         book = OpenBook(document: BookDocument(sections: sections, id: id, said: settings.settings.said), title: title)
+    }
+
+    // MARK: Websites
+
+    /// Opens the page of a website, as an entry of the library or by its
+    /// address.
+    func openSite(_ address: URL, isWhole: Bool = true, entry id: Int? = nil) {
+        put("", id, 0)
+        editing = false
+        quote = ""
+        opened = (id, currentFolder)
+        let made = Site(address, isWhole: isWhole, model: self)
+        made.moved = { [weak self, weak made] in if let made { self?.moved(made) } }
+        made.changed = { [weak self, weak made] in if let made { self?.changed(made) } }
+        made.found = { [weak self] in
+            // Reached by a link, it goes where the page itself is kept.
+            self?.openFile($0)
+        }
+        site = made
+        showText()
+    }
+
+    /// Opens a text that is only an address as the website it leads to, and
+    /// any other as a text.
+    func take(_ text: String) {
+        if let address = Address.only(text) {
+            openSite(address)
+        } else {
+            show(text, nil, 0)
+            editing = false
+        }
+    }
+
+    // The website shows another page: a reading of the one before is over,
+    // and what is kept of the new one is looked up.
+    private func moved(_ site: Site) {
+        player.stop()
+        let first = opened
+        opened = nil
+        entry = first?.entry
+        position = 0
+        quote = ""
+        noted = (-1, false)
+        dismissed = nil
+        let address = site.address
+        Task {
+            var id = first?.entry
+            if id == nil { id = await library.site(at: address)?.id }
+            // The page asked for is kept at once, those its links lead to
+            // once they are read.
+            if id == nil, let first, settings.settings.keepTexts, !site.isRefused {
+                id = await library.keepSite(address, title: title ?? "", folder: first.folder)
+            }
+            guard self.site === site, site.address == address, let id, let kept = await library.entry(id) else { return }
+            entry = id
+            // Unless a reading of it has begun meanwhile.
+            if position == 0, !reading {
+                position = kept.position
+                quote = kept.quote ?? ""
+            }
+            await library.touch(id)
+            changed(site)
+            await refresh()
+        }
+    }
+
+    // The website's page has another text or title: the place to go on from
+    // is found again by its words.
+    private func changed(_ site: Site) {
+        guard self.site === site else { return }
+        if let entry, !site.title.isEmpty, entries?.first(where: { $0.id == entry })?.title != site.title {
+            let title = site.title
+            Task {
+                await library.rename(entry, title)
+                await refresh()
+            }
+        }
+        guard !reading, position > 0, !site.spoken.isEmpty,
+            let place = Quote.find(quote, near: position, in: site.spoken)
+        else { return }
+        position = place
+        site.show(place)
+    }
+
+    /// The page under a reading was loaded again.
+    func revived() {
+        guard reading, let site, let place = player.place(), Quote.find(quote, near: place, in: site.spoken) != place
+        else { return }
+        player.stop()
+    }
+
+    // Reads the website's page: from a place in its text as it was found
+    // last, or else as it is now, from where the last reading stopped or
+    // from what is in sight.
+    private func read(_ site: Site, _ span: Span?) {
+        if let span {
+            begin(site, span)
+            return
+        }
+        starting = true
+        Task {
+            defer { starting = false }
+            let seen = await site.find()
+            guard self.site === site, let seen else { return }
+            let place = position > 0 ? Quote.find(quote, near: position, in: site.spoken) : nil
+            begin(site, Span(start: place ?? seen, end: site.spoken.units))
+        }
+    }
+
+    private func begin(_ site: Site, _ span: Span) {
+        player.read(site.spoken, span: span)
+        guard entry == nil, settings.settings.keepTexts else { return }
+        let address = site.address
+        Task {
+            let id = await library.keepSite(address, title: title ?? "", folder: currentFolder)
+            if self.site === site, site.address == address { entry = id }
+            await refresh()
+        }
     }
 
     /// Shows another text in the reader.
@@ -396,6 +532,8 @@ final class AppModel {
                 putBook(sections, title, id, position)
                 pictures = library.pictures(of: id)
                 showText()
+            case let .site(address):
+                openSite(address, entry: id)
             case nil:
                 // A text that is gone.
                 break
@@ -710,6 +848,7 @@ final class AppModel {
     private var spokenInSight: String? {
         if let pdf { return pdf.document.text(page)?.spoken ?? "" }
         if let book { return book.document.spoken(section) }
+        if let site { return site.spoken }
         return nil
     }
 
@@ -749,6 +888,10 @@ final class AppModel {
             book.document.read(player, from: from, until: span.flatMap { $0.end < book.document.end ? $0.end : nil })
             return
         }
+        if let site {
+            read(site, span)
+            return
+        }
         let spoken = document.spoken
         editing = false
         keepNow()
@@ -762,7 +905,7 @@ final class AppModel {
     /// A reading would go on from where the last one stopped.
     var resumes: Bool {
         guard !reading, position > 0 else { return false }
-        return pdf != nil || book != nil || position < document.spoken.units
+        return pdf != nil || book != nil || site != nil || position < document.spoken.units
     }
 
     func follow() {
@@ -825,7 +968,7 @@ final class AppModel {
             } else {
                 player.resume()
             }
-        } else if hasText, !player.state.pending, !starting {
+        } else if canRead, !player.state.pending, !starting {
             read()
         }
     }
@@ -867,6 +1010,9 @@ final class AppModel {
             share =
                 (Double(at) + (length > 0 ? Double(place - Pages.base(of: at)) / Double(length) : 0))
                 / Double(pdf.document.pages)
+        } else if let site {
+            share = Double(place) / Double(max(1, site.spoken.units))
+            quote = ended ? "" : Quote.at(place, in: site.spoken)
         } else {
             share = Double(place) / Double(max(1, document.spoken.units))
         }
@@ -874,8 +1020,9 @@ final class AppModel {
         if let entry, settings.settings.keepTexts {
             let place = ended ? 0 : place
             let progress = ended ? 1 : min(1, share)
+            let quote = site == nil ? nil : quote
             Task {
-                await library.keepPosition(entry, position: place, progress: progress)
+                await library.keepPosition(entry, position: place, progress: progress, quote: quote)
                 await refresh()
             }
         }
@@ -886,6 +1033,8 @@ final class AppModel {
     func zoom(_ direction: Int) {
         if pdf != nil {
             settings.pageZoom = Steps.pageZooms.next(settings.pageZoom, direction)
+        } else if site != nil {
+            settings.siteSize = Steps.siteSizes.next(settings.siteSize, direction)
         } else {
             settings.textSize = Steps.textSizes.next(settings.textSize, direction)
         }

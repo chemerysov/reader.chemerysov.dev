@@ -11,5 +11,6 @@ ios/Core/Tests/ReaderCoreTests/Fixtures/
 ios/Core/Package.resolved
 ios/Reader.xcodeproj/
 ios/App/Assets.xcassets/
+ios/App/Resources/
 ios/Core/Vendor/
 ios/Core/.build/

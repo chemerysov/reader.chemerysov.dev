@@ -7,7 +7,7 @@ import SwiftUI
 struct AboutView: View {
     private let catalog = Catalog.shared
     private static let source = URL(string: "https://github.com/chemerysov/reader.chemerysov.dev")!
-    private static let updated = "26 December 2026"
+    private static let updated = "29 December 2026"
 
     var body: some View {
         List {
@@ -23,7 +23,7 @@ struct AboutView: View {
             }
             part("What stays on your device") {
                 Text(
-                    "The text you paste, the files you open, books and PDFs among them, the text Reader makes of them and their pictures, the library of what you have read and how far you got in each, your settings, and the models you have downloaded. All of it is kept by the app on this device, and none of it is sent to Reader's server or to anyone else."
+                    "The text you paste, the files you open, books and PDFs among them, the text Reader makes of them and their pictures, the library of what you have read, with the addresses of the websites you have opened and how far you got in each, your settings, and the models you have downloaded. All of it is kept by the app on this device, and none of it is sent to Reader's server or to anyone else."
                 )
                 Text(
                     "You can turn the library off, remove single texts or models, or remove everything, in the library, the voices and the settings. Deleting the app does the same."
@@ -34,6 +34,9 @@ struct AboutView: View {
                     "The first time you use a voice, the app downloads its model from Hugging Face. Like any download, that gives Hugging Face your IP address, which its privacy policy covers. It learns which model you fetched and nothing about what you read. Later readings with the same voice make no request to it."
                 )
                 Link("Hugging Face's privacy policy", destination: URL(string: "https://huggingface.co/privacy")!)
+                Text(
+                    "When you open a website, the app asks that site for its page, as a browser does. The site, and any other whose content it includes, gets your IP address and can keep cookies on this device, which its own privacy policy covers. Neither is told that the page is read aloud, or how far. What websites have kept can be removed in the settings."
+                )
                 Text(
                     "A page of a PDF that is only a picture, and a picture of a page, are read by the device's own text recognition. The file stays on your device."
                 )

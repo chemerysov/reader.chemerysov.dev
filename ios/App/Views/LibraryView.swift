@@ -54,6 +54,8 @@ struct LibraryView: View {
     @State private var moving: Moving?
     @State private var naming: Naming?
     @State private var name = ""
+    @State private var visiting = false
+    @State private var address = ""
 
     /// What is being moved, while the folders are shown to choose from.
     struct Moving: Identifiable {
@@ -115,8 +117,7 @@ struct LibraryView: View {
             if !files.isEmpty {
                 model.openFiles(files)
             } else if case let .text(text) = items.first {
-                model.show(text, nil, 0)
-                model.editing = false
+                model.take(text)
             }
             return !items.isEmpty
         }
@@ -158,6 +159,18 @@ struct LibraryView: View {
                 case let .rename(folder): model.renameFolder(folder.id, name)
                 }
             }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Open website", isPresented: $visiting) {
+            TextField("example.com", text: $address)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Open") {
+                if let url = Address.url(address) { model.openSite(url, isWhole: Address.only(address) != nil) }
+            }
+            .disabled(Address.url(address) == nil)
             Button("Cancel", role: .cancel) {}
         }
         // The keys of the library, on a keyboard.
@@ -210,6 +223,7 @@ struct LibraryView: View {
                 Menu("Add", systemImage: "plus") {
                     Button("New text", systemImage: "square.and.pencil") { model.newText() }
                     Button("Open files", systemImage: "arrow.up.doc") { picking = true }
+                    Button("Open website", systemImage: "globe") { visit() }
                     Button("New folder", systemImage: "folder.badge.plus") { ask(.new) }
                 }
             }
@@ -219,6 +233,7 @@ struct LibraryView: View {
     private var keys: some View {
         Group {
             Button("Open files") { picking = true }.keyboardShortcut("o", modifiers: [])
+            Button("Open website") { visit() }.keyboardShortcut("w", modifiers: [])
             Button("New folder") { ask(.new) }.keyboardShortcut("n", modifiers: .shift)
             Button("Select") {
                 if editing.isEditing { finish() } else { withAnimation { editing = .active } }
@@ -226,6 +241,11 @@ struct LibraryView: View {
             .keyboardShortcut("x", modifiers: [])
         }
         .hidden()
+    }
+
+    private func visit() {
+        address = ""
+        visiting = true
     }
 
     private func ask(_ asked: Naming) {
@@ -257,6 +277,7 @@ struct LibraryView: View {
             switch entry.kind {
             case .pdf: return "Remove this PDF?"
             case .book: return "Remove this book?"
+            case .site: return "Remove this website?"
             case .text: return "Remove this text?"
             }
         }
@@ -364,10 +385,7 @@ struct LibraryView: View {
     // Text on the clipboard becomes a new text with one press.
     private var pasteRow: some View {
         PasteButton(payloadType: String.self) { strings in
-            if let text = strings.first, !text.trimmed().isEmpty {
-                model.show(text, nil, 0)
-                model.editing = false
-            }
+            if let text = strings.first, !text.trimmed().isEmpty { model.take(text) }
         }
         .labelStyle(.titleAndIcon)
         // The system writes on it in white.
@@ -388,7 +406,7 @@ struct LibraryView: View {
             } label: {
                 VStack(spacing: 10) {
                     Image(systemName: "arrow.up.doc").font(.largeTitle).foregroundStyle(Color.quiet)
-                    Text("Paste text, or open files")
+                    Text("Paste text or a link, or open files")
                     Text("Books, documents, web pages, PDFs, pictures of a page")
                         .font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
                 }
@@ -480,6 +498,9 @@ private struct Row: View {
                 systemImage: "book"
             )
             .labelStyle(Beside()).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
+        } else if entry.kind == .site {
+            Label(entry.preview, systemImage: "globe")
+                .labelStyle(Beside()).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
         } else if !entry.preview.isEmpty {
             Text(entry.preview).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
         }

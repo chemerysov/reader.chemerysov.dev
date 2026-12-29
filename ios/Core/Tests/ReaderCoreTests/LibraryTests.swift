@@ -8,6 +8,58 @@ private func folder() -> URL {
 }
 
 @Suite struct LibraryTests {
+    @Test func keepsSites() async throws {
+        let place = folder()
+        let library = Library(folder: place)
+        let address = try #require(URL(string: "https://www.example.com/works/"))
+        let id = await library.keepSite(address, title: "Works")
+        #expect(await library.keepSite(address, title: "Again") == id)
+        await library.keepPosition(id, position: 40, progress: 0.5, quote: "He must stay.")
+
+        let again = Library(folder: place)
+        let entry = await again.site(at: address)
+        #expect(entry?.title == "Works")
+        #expect(entry?.preview == "example.com")
+        #expect(entry?.position == 40)
+        #expect(entry?.quote == "He must stay.")
+        guard case let .site(kept) = await again.open(id) else {
+            Issue.record("The website was not kept.")
+            return
+        }
+        #expect(kept == address)
+        #expect(await again.exportTexts().contains("https://www.example.com/works/"))
+        await again.remove(Items(entries: [id]))
+        #expect(await again.site(at: address) == nil)
+    }
+
+    @Test func tellsAddresses() {
+        func at(_ written: String) -> String? { Address.url(written)?.absoluteString }
+        #expect(at(" example.com ") == "https://example.com")
+        #expect(at("http://example.com/a?b=c#d") == "http://example.com/a?b=c#d")
+        #expect(at("HTTPS://example.com") != nil)
+        #expect(at("localhost") == nil)
+        #expect(at("http://localhost:8021/plato/") != nil)
+        for wrong in ["", "two words.com", "file:///etc/hosts", "javascript:alert(1)", "word", "end.", "https://a@b.com"] {
+            #expect(at(wrong) == nil, "\(wrong)")
+        }
+        #expect(Address.only("example.com") == nil)
+        #expect(Address.only("https://example.com\n") != nil)
+        #expect(Address.only("https://example.com is a site") == nil)
+        func page(_ address: String) -> String { Address.page(URL(string: address)!).absoluteString }
+        #expect(page("https://example.com/a/?b=c#place") == "https://example.com/a/?b=c")
+        #expect(page("https://example.com/#/a") == "https://example.com/#/a")
+    }
+
+    @Test func findsAQuoteAgain() {
+        let text = "One. He stays. Two. He stays. Three."
+        #expect(Quote.find("He stays.", near: 5, in: text) == 5)
+        #expect(Quote.find("He stays.", near: 19, in: text) == 20)
+        #expect(Quote.find("He stays.", near: 90, in: text) == 20)
+        #expect(Quote.find("He leaves.", near: 5, in: text) == nil)
+        #expect(Quote.find("", near: 5, in: text) == nil)
+        #expect(Quote.at(20, in: text) == "He stays. Three.")
+    }
+
     @Test func keepsBooks() async throws {
         let place = folder()
         let library = Library(folder: place)

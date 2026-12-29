@@ -7,14 +7,16 @@ struct SettingsView: View {
     @Environment(SettingsStore.self) private var store
     @State private var asking: Removal?
     @State private var pagesSize = 0.0
+    @State private var hasSiteData = false
 
     private enum Removal: Identifiable {
-        case texts, model(ModelID), pages, everything, reset
+        case texts, model(ModelID), pages, sites, everything, reset
         var id: String {
             switch self {
             case .texts: "texts"
             case let .model(id): id.rawValue
             case .pages: "pages"
+            case .sites: "sites"
             case .everything: "everything"
             case .reset: "reset"
             }
@@ -87,7 +89,7 @@ struct SettingsView: View {
                 Toggle("Formulas", isOn: $store.settings.readFormulas)
                 Toggle("Captions of figures and tables", isOn: $store.settings.readCaptions)
                 Toggle("Descriptions of pictures", isOn: $store.settings.readPictures)
-                Toggle("Headers, footers, page numbers", isOn: $store.settings.readRunning)
+                Toggle("Headers, footers, menus, page numbers", isOn: $store.settings.readRunning)
             }
             Section("Storage") {
                 Toggle("Keep texts", isOn: $store.settings.keepTexts)
@@ -122,6 +124,11 @@ struct SettingsView: View {
                         }
                     }
                 }
+                if hasSiteData {
+                    LabeledContent("Website data") {
+                        Button("Remove", role: .destructive) { ask(.sites) }.buttonStyle(.borderless)
+                    }
+                }
                 Button("Remove everything", role: .destructive) { asking = .everything }
                 Button("Reset settings") { asking = .reset }
             }
@@ -133,7 +140,10 @@ struct SettingsView: View {
         .toggleStyle(SwitchToggleStyle(tint: .on))
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .task { pagesSize = await model.library.pagesSize() }
+        .task {
+            pagesSize = await model.library.pagesSize()
+            hasSiteData = await Site.hasData()
+        }
         .confirmationDialog(question, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
             Button(asking.map(verb) ?? "Remove", role: .destructive) {
                 if let asking { act(asking) }
@@ -148,6 +158,7 @@ struct SettingsView: View {
         case .texts: "Remove every text from the library?"
         case let .model(id): "Remove \(catalog.model(id).name) from this device?"
         case .pages: "Remove what was recognised of PDFs' pages?"
+        case .sites: "Remove what websites have kept on this device?"
         case .everything: "Remove the voices, the texts and these settings?"
         case .reset: "Put the settings back as Reader starts out?"
         case nil: ""
@@ -173,6 +184,11 @@ struct SettingsView: View {
                 await model.library.forgetPages()
                 pagesSize = await model.library.pagesSize()
             }
+        case .sites:
+            Task {
+                await Site.forgetData()
+                hasSiteData = false
+            }
         case .everything:
             model.removeAll()
             model.forget(nil)
@@ -180,6 +196,8 @@ struct SettingsView: View {
             Task {
                 await model.library.forgetPages()
                 pagesSize = 0
+                await Site.forgetData()
+                hasSiteData = false
             }
         case .reset: store.reset()
         }
@@ -207,7 +225,7 @@ struct ShortcutsView: View {
         ("Read, pause, resume", "Space"), ("The same while writing", "⌘ ↵"), ("Stop", "Esc"),
         ("Previous sentence", "←"), ("Next sentence", "→"), ("Follow reading", "F"),
         ("Slower, faster", ", ."), ("Edit text", "E"), ("New text", "N"), ("Library", "L"),
-        ("Open files", "O"), ("New folder", "⇧ N"),
+        ("Open files", "O"), ("Open website", "W"), ("New folder", "⇧ N"),
         ("Select", "X"), ("Select all", "⌘ A"), ("Move the selected", "M"), ("Remove the selected", "⌫"),
         ("Pages, contents", "G"), ("Voices", "V"), ("Settings", "S"),
         ("Smaller, larger", "- ="), ("Keyboard", "/"),

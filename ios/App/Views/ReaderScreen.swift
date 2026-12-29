@@ -18,6 +18,9 @@ struct ReaderScreen: View {
             Group {
                 if let pdf = model.pdf {
                     PdfReadingView(pdf: pdf, bottom: barHeight)
+                } else if let site = model.site {
+                    SiteReadingView(site: site, bottom: barHeight)
+                        .id(ObjectIdentifier(site))
                 } else if model.showView {
                     ReadingTextView(
                         document: model.document, look: look, bottom: barHeight + 24,
@@ -38,7 +41,8 @@ struct ReaderScreen: View {
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
-            PlayerBar(covered: $barHeight)
+            // Nothing to read, and nothing to control.
+            if model.site?.failure == nil { PlayerBar(covered: $barHeight) }
         }
         .navigationTitle(model.title ?? "New text")
         .navigationBarTitleDisplayMode(.inline)
@@ -90,6 +94,8 @@ struct ReaderScreen: View {
                 Button("Contents", systemImage: "list.bullet") { model.pagesOpen = true }
                     .accessibilityIdentifier("contents")
                     .keyboardShortcut("g", modifiers: [])
+            } else if let site = model.site {
+                SiteMenu(site: site)
             } else if model.showView {
                 Button("Edit text", systemImage: "pencil") { model.edit() }
                     .keyboardShortcut("e", modifiers: [])
@@ -226,18 +232,19 @@ struct AppearancePanel: View {
     var body: some View {
         @Bindable var settings = settings
         let pages = model.pdf != nil
-        let size = pages ? settings.pageZoom : settings.textSize
-        let steps = pages ? Steps.pageZooms : Steps.textSizes
+        let site = model.site != nil
+        let size = pages ? settings.pageZoom : site ? settings.siteSize : settings.textSize
+        let steps = pages ? Steps.pageZooms : site ? Steps.siteSizes : Steps.textSizes
         VStack(spacing: 14) {
             HStack {
                 step(pages ? "Smaller pages" : "Smaller text", "textformat.size.smaller", -1, steps.next(size, -1) == size)
-                Text(pages ? "\(Int((size * 100).rounded()))%" : "\(Int(size)) pt")
+                Text(pages || site ? "\(Int((size * 100).rounded()))%" : "\(Int(size)) pt")
                     .monospacedDigit().fixedSize()
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("size")
                 step(pages ? "Larger pages" : "Larger text", "textformat.size.larger", 1, steps.next(size, 1) == size)
             }
-            if !pages {
+            if !pages, !site {
                 Picker("Typeface", selection: $settings.settings.typeface) {
                     Text("Sans").tag(Typeface.sans)
                     Text("Serif").tag(Typeface.serif)

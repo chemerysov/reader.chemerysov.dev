@@ -45,6 +45,22 @@ part() {
 	cat "$(dirname "$(realpath "$NODE/htmlparser2")")/entities/LICENSE"
 	part "fflate"
 	cat "$NODE/fflate/LICENSE"
+	# What the reading of a website is built with, the web app's own.
+	beside() { dirname "$(realpath "$NODE/$1")"; }
+	for package in \
+		"React:$NODE/react" \
+		"React DOM:$NODE/react-dom" \
+		"Scheduler:$(beside react-dom)/scheduler" \
+		"Base UI:$NODE/@base-ui/react" \
+		"Base UI utilities:$(beside @base-ui/react)/utils" \
+		"Floating UI:$(beside @base-ui/react)/../@floating-ui/utils" \
+		"Lucide:$NODE/lucide-react" \
+		"cn:$NODE/cn" \
+		"clsx:$(beside class-variance-authority)/clsx" \
+		"Class Variance Authority:$NODE/class-variance-authority"; do
+		part "${package%%:*}"
+		cat "${package#*:}"/[Ll][Ii][Cc][Ee][Nn][SsCc][Ee]*
+	done
 	part "Code adapted from other projects"
 	cat "$WEB/adapted/1-adapted.txt"
 	echo
