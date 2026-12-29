@@ -42,6 +42,7 @@ import {
 } from "./page-text"
 import type { RemotePlayer } from "./remote-player"
 import { SettingsPanel } from "./settings-panel"
+import { isDeck, Turning } from "./slides"
 
 // How long the bar says what went wrong, in milliseconds.
 const FAILURE_SHOWN = 8000
@@ -173,9 +174,14 @@ export function PageReading({
       covered,
       foreign: true,
       reveal: (start, end) => folds?.show(start, end),
-      ...(scroller !== null && { scroller: () => scroller }),
+      ...(page !== null &&
+        scroller !== null && {
+          scroller: () => scroller,
+          slides: new Turning(page.slides, scroller),
+        }),
     }
   }, [page, folds])
+  const stands = useMemo(() => page !== null && isDeck(page.slides), [page])
   const bar = useRef<HTMLDivElement>(null)
   // Keys that acted on the reading and are still down.
   const taken = useRef(new Set<string>())
@@ -290,6 +296,10 @@ export function PageReading({
 
   const floats = usePortalContainer()
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    // A key sent to the page to turn its slides.
+    if (!event.isTrusted) {
+      return
+    }
     // A list or a menu that is open has the keys, also while its button still
     // has the focus; a note beside a setting has Escape.
     if (
@@ -412,7 +422,7 @@ export function PageReading({
           }
         }}
       />
-      {open && page !== null && <RoomBelow />}
+      {open && page !== null && !stands && <RoomBelow />}
       {open && (
         <section
           aria-label="Reader"

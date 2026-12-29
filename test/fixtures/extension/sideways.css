@@ -1,0 +1,49 @@
+body {
+  margin: 0 40px;
+  font: 22px/1.5 serif;
+}
+.space {
+  height: 90vh;
+}
+/* A carousel that moves its slides under a frame. */
+.carousel {
+  overflow: hidden;
+  width: 600px;
+}
+.track {
+  display: flex;
+  transition: transform 0.3s;
+}
+.track > * {
+  flex: 0 0 600px;
+}
+/* A row that scrolls by itself, and stops at each part. */
+.row {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  width: 600px;
+}
+.row > * {
+  flex: 0 0 500px;
+  scroll-snap-align: start;
+}
+/* A screen the page draws along as it is scrolled down. */
+.tall {
+  height: 400vh;
+}
+.held {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+.drawn {
+  display: flex;
+  align-items: center;
+  width: 300vw;
+  height: 100%;
+}
+.drawn > * {
+  flex: 0 0 100vw;
+}

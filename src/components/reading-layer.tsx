@@ -24,6 +24,19 @@ import type { Span } from "@/lib/segments"
 import { sorted } from "@/lib/sorted"
 import type { Player } from "@/speech/speech-player"
 
+/** The slides of a page, which shows one at a time. */
+export type Slides = {
+  /**
+   * Turns to the slide that holds what is read. Returns whether the page is
+   * to be left where it is, rather than scrolled there.
+   */
+  show: (target: Range) => boolean
+  /** Leaves the slides to the reader. */
+  stop: () => void
+  /** Whether a press was on what turns the slides. */
+  isTurnedBy: (event: Event) => boolean
+}
+
 /** A text that scrolls with the page around it rather than on its own. */
 export type OnPage = {
   /** How much of the top of the window the page's header covers. */
@@ -42,6 +55,7 @@ export type OnPage = {
   foreign?: boolean
   /** Opens what the page keeps folded, as the reading comes to it. */
   reveal?: (start: number, end: number) => void
+  slides?: Slides
 }
 
 // Half the width of the buttons a selection offers, which stay on the page.
@@ -144,6 +158,58 @@ function boxOf(
 }
 
 /**
+ * Brings what is read into sight in each part around it that scrolls
+ * sideways, as a wide table does, up to `within`.
+ */
+function bringAcross(within: HTMLElement | null, target: Range) {
+  const root = document.scrollingElement
+  for (
+    let element = target.startContainer.parentElement;
+    element !== null && element !== within;
+    element = element.parentElement
+  ) {
+    if (element.scrollWidth <= element.clientWidth + 1) {
+      continue
+    }
+    const { overflowX, scrollSnapType } = getComputedStyle(element)
+    const scrolls =
+      element === root
+        ? ![overflowX, getComputedStyle(document.body).overflowX].some((each) =>
+            /hidden|clip/.test(each)
+          )
+        : /auto|scroll/.test(overflowX)
+    const read = target.getBoundingClientRect()
+    if (!scrolls || read.width === 0) {
+      continue
+    }
+    const start = element === root ? 0 : element.getBoundingClientRect().left
+    const width = element.clientWidth
+    if (
+      read.left >= start - 1 &&
+      Math.min(read.right, read.left + width * 0.3) <= start + width + 1
+    ) {
+      continue
+    }
+    // Where the part stops only at what it holds, it is sent there.
+    const { startContainer: node } = target
+    const held =
+      scrollSnapType === "none"
+        ? undefined
+        : [...element.children].find((child) => child.contains(node))
+    const by =
+      held !== undefined && held.clientWidth <= width + 1
+        ? held.getBoundingClientRect().left - start
+        : read.left - start - width * 0.1
+    element.scrollBy({
+      left: by,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    })
+  }
+}
+
+/**
  * Holds the line being read a third of the way down where the text is seen:
  * scrolls there each time the reading goes on to a line below that, and
  * whenever it is out of sight above.
@@ -154,6 +220,11 @@ function hold(
   target: Range,
   glide: Glide
 ) {
+  if (onPage?.slides?.show(target) === true) {
+    glide.stop()
+    return
+  }
+  bringAcross(onPage === undefined ? view : null, target)
   const scroller = scrollerOf(view, onPage)
   // Words beside a part of the page that scrolls by itself.
   if (!scroller.contains(target.startContainer)) {
@@ -388,6 +459,10 @@ export function ReadingLayer({
     // Scrolling by hand stops the text following the reading, until Follow
     // reading or the next reading; scrolling done here does not.
     const away = (event: Event) => {
+      // The extension turns a page's slides with events of its own.
+      if (!event.isTrusted) {
+        return
+      }
       // A menu open over the page scrolls by itself, and so does what the bar
       // holds.
       if (
@@ -396,6 +471,7 @@ export function ReadingLayer({
       ) {
         strayed.current = true
         glide.stop()
+        onPage?.slides?.stop()
         scrolledAway()
       }
     }
@@ -413,6 +489,11 @@ export function ReadingLayer({
         away(event)
       }
     }
+    const awayByPress = (event: Event) => {
+      if (onPage?.slides?.isTurnedBy(event) === true) {
+        away(event)
+      }
+    }
     const heardBy = scroller === view ? view : window
     const listening = new AbortController()
     const passive = { passive: true, signal: listening.signal }
@@ -420,6 +501,11 @@ export function ReadingLayer({
     heardBy.addEventListener("touchmove", away, passive)
     heardBy.addEventListener("keydown", awayByKey, passive)
     heardBy.addEventListener("pointerdown", awayByScrollbar, passive)
+    // Before the page itself hears of it.
+    heardBy.addEventListener("click", awayByPress, {
+      ...passive,
+      capture: true,
+    })
 
     let shownKey = ""
     let frame = 0
@@ -476,6 +562,7 @@ export function ReadingLayer({
       cancelAnimationFrame(frame)
       latest.current = null
       glide.stop()
+      onPage?.slides?.stop()
       listening.abort()
       sentence.clear()
       word.clear()

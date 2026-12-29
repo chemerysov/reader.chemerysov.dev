@@ -22,6 +22,7 @@ import { sorted } from "@/lib/sorted"
 import { afterCell, afterName, isHeaded, SAID } from "@/lib/tables"
 
 import { type Fold, Folds } from "./folded"
+import { isCopy, isDeck, isShown, isSlide, type Slide } from "./slides"
 
 /** What of a page is read beside its running text. */
 export type PageReads = Pick<
@@ -51,6 +52,8 @@ export type PageText = {
   around: Span[]
   /** What of it is folded away until it is read. */
   folds: Fold[]
+  /** The slides it holds, shown or not. */
+  slides: Slide[]
 }
 
 // Never read on a page in the browser, beside what no page is read of.
@@ -100,8 +103,9 @@ const isUnsaid = (element: HTMLElement) =>
   namesOf(element, /\s+/).some((name) => UNSEEN_NAMES.has(name))
 
 /** What the page does not show for now. */
-const isShut = (element: HTMLElement, style: CSSStyleDeclaration) =>
-  element.hidden ||
+const isShut = (element: HTMLElement, style: CSSStyleDeclaration): boolean =>
+  // Or "until-found".
+  element.hidden !== false ||
   style.display === "none" ||
   style.visibility !== "visible" ||
   // Under something closed, as the text of a closed `details` is. What has
@@ -256,6 +260,7 @@ class Walk {
   runs: Run[] = []
   around: Span[] = []
   folds: Fold[] = []
+  slides: Slide[] = []
   #reads: PageReads
   #whole: number
   #named: boolean
@@ -459,6 +464,21 @@ class Walk {
     })
   }
 
+  /** Reads a slide, also one the page does not show for now. */
+  slide(element: HTMLElement, style: CSSStyleDeclaration) {
+    const away = isUnsaid(element) || isShut(element, style)
+    if (away && this.#outside) {
+      return
+    }
+    const { length: start } = this.text
+    const was = this.#folded
+    this.#folded = was || away
+    this.shown(element, style)
+    this.settle()
+    this.#folded = was
+    this.slides.push({ element, start, end: this.text.length })
+  }
+
   /** Reads what waited for the end of a block. */
   settle() {
     const waiting = this.#waiting
@@ -503,6 +523,13 @@ class Walk {
       }
       return
     }
+    if (isCopy(element)) {
+      return
+    }
+    if (isSlide(element) && !this.#leaves(element)) {
+      this.slide(element, style)
+      return
+    }
     if (this.#folded) {
       if (isUnsaid(element) || element.hidden || style.display === "none") {
         return
@@ -529,7 +556,9 @@ class Walk {
     }
     if (
       // What stays in the window as the page scrolls lies over the text.
-      style.position === "fixed" ||
+      (style.position === "fixed" &&
+        // A script holds it there while the page is scrolled past it.
+        element.parentElement?.classList.contains("pin-spacer") !== true) ||
       isLineNumber(element) ||
       isNamed(element, FOREIGN_NAMES, this.#whole) ||
       this.#leaves(element)
@@ -748,6 +777,7 @@ export function readPage(reads: PageReads): PageText {
       article,
       around: walk.around,
       folds: walk.folds,
+      slides: walk.slides,
     }
   }
   const page = read(false)
@@ -771,7 +801,20 @@ export function firstInSight(page: PageText, top: number): number {
     range.selectNodeContents(run.node)
     return range.getBoundingClientRect()
   }
-  const below = (run: Run) => boxOf(run).bottom > top
+  const away = page.slides.filter(({ element }) => !isShown(element))
+  const below = (run: Run) =>
+    !away.some(({ start, end }) => run.at >= start && run.at < end) &&
+    boxOf(run).bottom > top
+  // A page of slides that was turned is read from the slide it shows.
+  const [front] = page.slides
+  const turned =
+    front !== undefined && !isShown(front.element) && isDeck(page.slides)
+      ? page.slides.find(({ element }) => isShown(element))
+      : undefined
+  const onSlide =
+    turned === undefined
+      ? undefined
+      : page.runs.find((run) => run.at >= turned.start && run.at < turned.end)
   // The article's own text, before what stands around it.
   const own = page.runs.find(
     (run) =>
@@ -780,10 +823,11 @@ export function firstInSight(page: PageText, top: number): number {
       below(run)
   )
   const first =
-    own !== undefined &&
+    onSlide ??
+    (own !== undefined &&
     (window.scrollY < 1 || boxOf(own).top < window.innerHeight)
       ? own
-      : page.runs.find(below)
+      : page.runs.find(below))
   if (first === undefined) {
     return 0
   }
